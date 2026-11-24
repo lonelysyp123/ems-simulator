@@ -577,6 +577,10 @@ namespace EssSimulator.Configuration
         public double Efficiency { get; set; } = 0.99;
         public double DcVoltageRangeMin { get; set; } = 1000;
         public double DcVoltageRangeMax { get; set; } = 1500;
+        /// <summary>交流侧电压下限 (V)；0 表示不启用欠压异常判断。</summary>
+        public double AcVoltageRangeMin { get; set; }
+        /// <summary>交流侧电压上限 (V)；0 表示不启用过压异常判断。</summary>
+        public double AcVoltageRangeMax { get; set; }
         public double AcVoltageNominal { get; set; } = 690;
         public double FrequencyNominal { get; set; } = 50;
         public double MaxCurrent { get; set; } = 1588;

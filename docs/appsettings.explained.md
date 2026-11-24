@@ -66,6 +66,7 @@
 - **`Pcs`**
   - `RatedPower=1250`、`MaxPower=1250`、`Efficiency=0.99`
   - `DcVoltageRangeMin=1000`、`DcVoltageRangeMax=1500`
+  - `AcVoltageRangeMin=0`、`AcVoltageRangeMax=0`（0 表示不启用交流欠/过压判断）
   - `AcVoltageNominal=690`、`FrequencyNominal=50`
   - `MaxCurrent=1100`、`GridLossCoefficient=0.11`
   - 黑启动相关见 JSON（如 `BlackStartBusEnergizedFraction=0.99`）
@@ -261,6 +262,10 @@
 
 - `Pcs.DcVoltageRangeMin` / `DcVoltageRangeMax`（double，V）
   - **作用**：直流侧电压允许范围；越限触发保护路径。
+
+- `Pcs.AcVoltageRangeMin` / `AcVoltageRangeMax`（double，V）
+  - **作用**：交流侧电压下限/上限；低于下限置 `GridUnderVoltage`，高于上限置 `GridOverVoltage`（PCS 告警字 `AlarmSummary1` bit 4/bit 3）。
+  - **默认 0 表示不启用**；组态中对应 PCS 参数「交流侧电压下限/上限」。
 
 - `Pcs.AcVoltageNominal`（double，V）/ `FrequencyNominal`（double，Hz）
   - **作用**：交流额定线电压与频率基准。

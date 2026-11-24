@@ -17,6 +17,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 Efficiency = pcsCfg.Efficiency,
                 DcVoltageRangeMinV = pcsCfg.DcVoltageRangeMin,
                 DcVoltageRangeMaxV = pcsCfg.DcVoltageRangeMax,
+                AcVoltageRangeMinV = pcsCfg.AcVoltageRangeMin,
+                AcVoltageRangeMaxV = pcsCfg.AcVoltageRangeMax,
                 AcNominalLineVoltageV = pcsCfg.AcVoltageNominal,
                 FrequencyHz = pcsCfg.FrequencyNominal,
                 MaxCurrentA = pcsCfg.MaxCurrent,
