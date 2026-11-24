@@ -98,7 +98,7 @@ namespace EssSimulator.Web
 
         private async Task PushAll(CancellationToken ct)
         {
-            var mainLine = MainLineEnricher.Build(_topologyStore);
+            var mainLine = MainLineEnricher.Build(_topologyStore, _simCfg);
             await _hub.Clients.Group(RealtimeChannels.MainLine)
                 .SendAsync(RealtimeMethods.ReceiveMainLine, mainLine, ct);
 
