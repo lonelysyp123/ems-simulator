@@ -62,7 +62,7 @@ namespace EssSimulator.Protocol.Modbus
         {
             ArgumentNullException.ThrowIfNull(entry);
             string clr = ToClrType(entry);
-            object raw = applyScale ? ScaleToRaw(value, clr, entry.Scale, entry.Offset) : CoerceRaw(value, clr);
+            object raw = applyScale ? ScaleToRaw(value, clr, entry.Scale) : CoerceRaw(value, clr);
             byte[] littleEndian = Common.DataUnTranslation(raw, clr);
             if (clr == "System.Boolean")
                 return littleEndian;
@@ -80,16 +80,12 @@ namespace EssSimulator.Protocol.Modbus
             byte[] littleEndian = Common.ConverByteOrder(registerBytes, ByteOrder(clr));
             object raw = Common.DataTranslation(littleEndian, 0, entry.Size, clr);
             int scale = entry.Scale == 0 ? 1 : entry.Scale;
-            // 与 Encode 的 raw = engineering × scale + offset 互逆。
-            return (Convert.ToDouble(raw) - entry.Offset) / scale;
+            return Convert.ToDouble(raw) / scale;
         }
 
-        internal static object ScaleToRaw(object engineering, string clrType, int scale) =>
-            ScaleToRaw(engineering, clrType, scale, 0);
-
-        internal static object ScaleToRaw(object engineering, string clrType, int scale, int offset)
+        internal static object ScaleToRaw(object engineering, string clrType, int scale)
         {
-            double d = Convert.ToDouble(engineering) * (scale == 0 ? 1 : scale) + offset;
+            double d = Convert.ToDouble(engineering) * (scale == 0 ? 1 : scale);
             return CoerceNumeric(d, clrType, roundInteger: true);
         }
 
