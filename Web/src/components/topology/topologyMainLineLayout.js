@@ -1198,6 +1198,8 @@ export function buildTopologyMainLineLayout(topology) {
             } else {
               scene.wires.push({ x1: cx, y1: fromY, x2: cx, y2: yChild })
             }
+            // 单下游且下级母线被省略（如 35/0.38kV 变压器直供 PCS）时，
+            // 下级卡片的中心不一定与变压器中心重合；最终在布局完成后统一补横向连接。
           } else {
             const cxs = downs.map(d => d.cx)
             const yJoin = lvBrkAny ? fromY + LINK_STUB : (fromY + yChild) / 2
@@ -1408,6 +1410,28 @@ export function buildTopologyMainLineLayout(topology) {
     unitLayouts.push(built.unit)
     unitBottom = Math.max(unitBottom, built.unitBottom)
   })
+
+  // 2D 单元卡片若与上级变压器不在同一 x，补一段横向连接：
+  // 典型场景是 35/0.38kV 变压器直供 PCS、380V 母线被省略，若不补，
+  // 变压器竖线会停在单元顶部左侧/右侧而无法与 PCS 卡片相连。
+  for (const u of unitLayouts) {
+    if (!u.xfmrId) continue
+    const xf = scene.transformers.find(t => t.id === u.xfmrId)
+    if (!xf) continue
+    const originBus = scene.buses.find(b => Math.abs(b.y - u.originY) < 0.5)
+    const targetX = originBus
+      ? Math.min(Math.max(xf.x, originBus.x1), originBus.x2)
+      : (u.busCx ?? u.cx)
+    if (Math.abs(xf.x - targetX) <= 0.5) continue
+    const alreadyConnected = scene.wires.some(w =>
+      Math.abs(w.y1 - u.originY) < 0.5 &&
+      Math.abs(w.y2 - u.originY) < 0.5 &&
+      Math.min(w.x1, w.x2) <= Math.min(xf.x, targetX) + 0.5 &&
+      Math.max(w.x1, w.x2) >= Math.max(xf.x, targetX) - 0.5)
+    if (!alreadyConnected) {
+      scene.wires.push({ x1: xf.x, y1: u.originY, x2: targetX, y2: u.originY })
+    }
+  }
 
   // 分段 / 变压器支路断路器绑定了 EMU 时，实时分合闸遥信取自该 EMU 对应的运行时单元
   for (const tb of [...scene.tieBreakers, ...scene.branchBreakers]) {
