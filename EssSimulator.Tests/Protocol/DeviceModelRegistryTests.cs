@@ -42,6 +42,7 @@ public class DeviceModelRegistryTests
         Assert.Contains("standard", modelIds);
         Assert.Contains("g2_pro", modelIds);
         Assert.Contains("g2_4mwh", modelIds);
+        Assert.Contains("gt", modelIds);
         Assert.All(bms.Models, m =>
         {
             Assert.False(string.IsNullOrWhiteSpace(m.Name));
