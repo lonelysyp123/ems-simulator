@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -72,7 +72,8 @@ namespace EssSimulator.EssDeviceSimModel
                     InitialSoc = config.PackConfig.InitialSoc,
                     InitialSocRandomRange = config.PackConfig.InitialSocRandomRange,
                     PackInternalResistance = config.PackConfig.PackInternalResistance * (1 + (_random.NextDouble() - 0.5) * 0.05), // ±5%内阻差异
-                    CoolingEfficiency = config.PackConfig.CoolingEfficiency * (1 + (_random.NextDouble() - 0.5) * 0.1) // ±10%冷却效率差异
+                    CoolingEfficiency = config.PackConfig.CoolingEfficiency * (1 + (_random.NextDouble() - 0.5) * 0.1), // ±10%冷却效率差异
+                    CellModel = config.PackConfig.CellModel
                 };
 
                 _packs.Add(new BatteryPackSimulator(packConfig));

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace EssSimulator.EssDeviceSimModel
 {
-    // 电芯基本特性参数
+    // 电芯基本特性参数（由选中的电芯模型填充）
     public class CellSpecifications
     {
         public double NominalCapacity { get; set; }    // 额定容量 (Ah)
@@ -17,6 +17,21 @@ namespace EssSimulator.EssDeviceSimModel
         public double InternalResistance { get; set; } // 内阻 (Ohm)
         public double Mass { get; set; }               // 质量 (kg)
         public double Volume { get; set; }             // 体积 (m³)
+
+        /// <summary>OCV 曲线；为空时使用内置默认 LFP 曲线（兼容旧调用）。</summary>
+        public CellOcvProfile? OcvProfile { get; set; }
+        /// <summary>比热容 J/(kg·K)。</summary>
+        public double SpecificHeatJPerKgK { get; set; } = 900;
+        /// <summary>基准等效散热系数 W/K。</summary>
+        public double ThermalCoolingWPerK { get; set; } = 0.5;
+        /// <summary>热损耗系数：发热功率 = I²R × 该系数。</summary>
+        public double HeatGenerationScale { get; set; } = 1.0;
+        /// <summary>散热系数开始衰减的节点温度 (℃)。</summary>
+        public double CoolingFactorRefCelsius { get; set; } = 25;
+        /// <summary>散热系数衰减到最低值的节点温度 (℃)。</summary>
+        public double CoolingFactorMinAtCelsius { get; set; } = 55;
+        /// <summary>高温时散热系数相对基准的最低比例。</summary>
+        public double CoolingFactorMinFraction { get; set; } = 0.3;
     }
 
     // 电芯动态状态
@@ -46,6 +61,7 @@ namespace EssSimulator.EssDeviceSimModel
         //};
 
         private readonly CellSpecifications _specs;
+        private readonly CellOcvProfile _ocvProfile;
         private CellState _currentState;
         private double _totalAhThroughput;  // 累计安时吞吐量
         private double _chargeAhAccum;      // 累计充电安时，用于循环计数
@@ -56,11 +72,12 @@ namespace EssSimulator.EssDeviceSimModel
         public LiFePO4CellSimulator(CellSpecifications specs)
         {
             _specs = specs;
+            _ocvProfile = specs.OcvProfile ?? CellOcvProfile.Default;
             _currentState = new CellState
             {
                 SOC = specs.InitialSOC,
                 RemainingCapacity = specs.NominalCapacity * specs.InitialSOC,
-                Voltage = LiFePO4BatteryOCVModel.GetVoltageFromSOC(specs.InitialSOC, 0, false),
+                Voltage = _ocvProfile.GetVoltageFromSOC(specs.InitialSOC, 0, false),
                 Temperature = 25.0, // 默认室温
                 CycleCount = 0,
                 Age = 0,
@@ -83,7 +100,7 @@ namespace EssSimulator.EssDeviceSimModel
             soc = Math.Clamp(soc, 0.0, 1.0);
             _currentState.SOC = soc;
             _currentState.RemainingCapacity = _specs.NominalCapacity * soc;
-            _currentState.Voltage = LiFePO4BatteryOCVModel.GetVoltageFromSOC(soc, 0, false);
+            _currentState.Voltage = _ocvProfile.GetVoltageFromSOC(soc, 0, false);
             _currentState.Timestamp = DateTime.UtcNow;
         }
 
@@ -118,7 +135,7 @@ namespace EssSimulator.EssDeviceSimModel
             double cRate = Math.Abs(current) / _specs.NominalCapacity;
 
             // 获取OCV
-            double ocv = LiFePO4BatteryOCVModel.GetVoltageFromSOC(newSOC, cRate, isCharging);
+            double ocv = _ocvProfile.GetVoltageFromSOC(newSOC, cRate, isCharging);
 
             // 计算端电压 (考虑内阻)
             double voltage = ocv + current * _specs.InternalResistance;
@@ -134,12 +151,13 @@ namespace EssSimulator.EssDeviceSimModel
             //
             // 散热效率受「电池节点温度」影响：节点温度越高，散热越慢（h_eff 越小），
             // 电芯温度越容易被节点高温带高；电芯热环境即为电池节点温度。
-            double powerLoss    = current * current * _specs.InternalResistance; // W
-            const double hBase  = 0.5;   // 基准等效散热系数 W/°C
-            const double Cp     = 900.0; // 比热容 J/(kg·°C)
+            double powerLoss    = current * current * _specs.InternalResistance
+                                  * Math.Max(0, _specs.HeatGenerationScale); // W
+            double hBase  = Math.Max(1e-6, _specs.ThermalCoolingWPerK);  // 基准等效散热系数 W/°C
+            double cp     = Math.Max(1e-6, _specs.SpecificHeatJPerKgK);  // 比热容 J/(kg·°C)
             double coolingFactor = ComputeCoolingFactor(nodeTempC);              // 散热效率系数 0~1
             double hEff         = hBase * coolingFactor;                          // 有效散热系数 W/°C
-            double tau      = _specs.Mass * Cp / hEff;                 // 热时间常数(s)
+            double tau      = Math.Max(1e-6, _specs.Mass * cp / hEff);  // 热时间常数(s)
             double deltaTimeSec = deltaTimeHours * 3600.0;              // 步长(s)
             double T_ss     = nodeTempC + powerLoss / hEff;            // 稳态温度（环境=电池节点温度）
             double alpha    = Math.Exp(-deltaTimeSec / tau);            // 滤波系数
@@ -178,18 +196,18 @@ namespace EssSimulator.EssDeviceSimModel
 
         /// <summary>
         /// 散热效率系数：电池节点温度越高，电芯散热越慢（1.0 → MinFraction 线性下降）。
-        /// 25°C 及以下散热正常；55°C 及以上散热最差（MinFraction）。
+        /// 基准温度及以下散热正常；高温拐点及以上散热最差（MinFraction）。
         /// </summary>
-        private static double ComputeCoolingFactor(double nodeTempC)
+        private double ComputeCoolingFactor(double nodeTempC)
         {
-            const double refC = 25.0;
-            const double fullC = 55.0;
-            const double minFraction = 0.3;
+            double refC = _specs.CoolingFactorRefCelsius;
+            double fullC = _specs.CoolingFactorMinAtCelsius;
+            double minFraction = Math.Clamp(_specs.CoolingFactorMinFraction, 0.01, 1.0);
             if (nodeTempC <= refC)
                 return 1.0;
             if (nodeTempC >= fullC)
                 return minFraction;
-            double t = (nodeTempC - refC) / (fullC - refC);
+            double t = (nodeTempC - refC) / Math.Max(1e-6, fullC - refC);
             return 1.0 - t * (1.0 - minFraction);
         }
 

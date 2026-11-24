@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using EssSimulator.Configuration;
 
 namespace EssSimulator.EssDeviceSimModel
 {
@@ -18,6 +19,12 @@ namespace EssSimulator.EssDeviceSimModel
         public double InitialSocRandomRange { get; set; } = 0;
         public double PackInternalResistance { get; set; } // 模组总内阻(Ohm)
         public double CoolingEfficiency { get; set; } = 0.7; // 冷却系统效率(0-1)
+
+        /// <summary>
+        /// 选中的电芯模型；为空时沿用 <see cref="NominalVoltage"/>/<see cref="NominalCapacity"/>
+        /// 与内置默认 OCV 曲线（兼容旧配置与旧单测）。
+        /// </summary>
+        public CellModelConfig? CellModel { get; set; }
     }
 
     // 模组状态
@@ -48,11 +55,30 @@ namespace EssSimulator.EssDeviceSimModel
         private readonly Random _random = new Random();
         private PackState _currentState = new();
 
+        // 电芯模型覆盖后的单芯容量（Ah）：优先使用配置值（工厂已按模型填充，保留簇/包级差异）。
+        private double EffectiveCellCapacity =>
+            _config.NominalCapacity > 0
+                ? _config.NominalCapacity
+                : _config.CellModel?.NominalCapacityAh ?? 0;
+
         // 构造函数
         public BatteryPackSimulator(PackConfiguration config)
         {
             _config = config;
             _cells = new List<List<LiFePO4CellSimulator>>();
+
+            var model = config.CellModel;
+            var ocvProfile = model != null ? new CellOcvProfile(model) : null;
+            double baseCapacity = EffectiveCellCapacity > 0
+                ? EffectiveCellCapacity
+                : model?.NominalCapacityAh ?? 0;
+            double baseVoltage = _config.NominalVoltage > 0
+                ? _config.NominalVoltage
+                : model?.NominalVoltage ?? 3.2;
+            double minVoltage = model?.MinVoltage ?? 2.5;
+            double maxVoltage = model?.MaxVoltage ?? 3.65;
+            double baseResistance = model?.InternalResistanceOhm ?? 0.0002;
+            double mass = model?.MassKg ?? 0.05;
 
             // 初始化所有电芯
             for (int s = 0; s < config.SeriesCount; s++)
@@ -63,14 +89,21 @@ namespace EssSimulator.EssDeviceSimModel
                     // 创建电芯规格 - 添加随机差异模拟不一致性
                     var cellSpec = new CellSpecifications
                     {
-                        NominalCapacity = config.NominalCapacity * (1 + (_random.NextDouble() - 0.5) * 0.02), // ±2%容量差异
-                        NominalVoltage = config.NominalVoltage,
-                        MinVoltage = 2.5,
-                        MaxVoltage = 3.65,
+                        NominalCapacity = baseCapacity * (1 + (_random.NextDouble() - 0.5) * 0.02), // ±2%容量差异
+                        NominalVoltage = baseVoltage,
+                        MinVoltage = minVoltage,
+                        MaxVoltage = maxVoltage,
                         InitialSOC = Math.Clamp(config.InitialSoc, 0.0, 1.0),
-                        InternalResistance = 0.0002 * (1 + (_random.NextDouble() - 0.5) * 0.1), // ±10%内阻差异
-                        Mass = 0.05,
-                        Volume = 0.0001
+                        InternalResistance = baseResistance * (1 + (_random.NextDouble() - 0.5) * 0.1), // ±10%内阻差异
+                        Mass = mass,
+                        Volume = 0.0001,
+                        OcvProfile = ocvProfile,
+                        SpecificHeatJPerKgK = model?.SpecificHeatJPerKgK ?? 900,
+                        ThermalCoolingWPerK = model?.ThermalCoolingWPerK ?? 0.5,
+                        HeatGenerationScale = model?.HeatGenerationScale ?? 1.0,
+                        CoolingFactorRefCelsius = model?.CoolingFactorRefCelsius ?? 25,
+                        CoolingFactorMinAtCelsius = model?.CoolingFactorMinAtCelsius ?? 55,
+                        CoolingFactorMinFraction = model?.CoolingFactorMinFraction ?? 0.3
                     };
 
                     parallelCells.Add(new LiFePO4CellSimulator(cellSpec));
@@ -152,7 +185,7 @@ namespace EssSimulator.EssDeviceSimModel
                 AvgSOC = soc,
                 StateOfHealth = soh,
                 RemainingCapacity = cellRemainingAh * parallel,
-                TotalCapacity = _config.NominalCapacity * parallel * soh,
+                TotalCapacity = EffectiveCellCapacity * parallel * soh,
                 Timestamp = timeStamp,
                 CellStates = new List<CellState>()
             };
@@ -251,7 +284,7 @@ namespace EssSimulator.EssDeviceSimModel
                 if (s == 0 || seriesSegmentCapacity < remainingCapacity)
                     remainingCapacity = seriesSegmentCapacity;
             }
-            double totalCapacity = _config.NominalCapacity * _config.ParallelCount * cellStates.Average(c => 1 - c.Age);
+            double totalCapacity = EffectiveCellCapacity * _config.ParallelCount * cellStates.Average(c => 1 - c.Age);
 
             // 更新模组状态
             _currentState = new PackState

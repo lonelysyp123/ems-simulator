@@ -11,6 +11,7 @@ const routes = [
   { path: '/battery', name: 'battery', component: () => import('./views/BatteryView.vue'), meta: { title: '电池堆簇信息' } },
   { path: '/cells', name: 'cells', component: () => import('./views/CellsView.vue'), meta: { title: '电池单体信息' } },
   { path: '/thresholds', name: 'thresholds', component: () => import('./views/ThresholdsView.vue'), meta: { title: 'BMS 告警门限' } },
+  { path: '/cell-models', name: 'cell-models', component: () => import('./views/CellModelsView.vue'), meta: { title: '电芯模型' } },
   { path: '/alarms', name: 'alarms', component: () => import('./views/AlarmsView.vue'), meta: { title: '设备告警' } },
   { path: '/command', name: 'command', component: () => import('./views/CommandView.vue'), meta: { title: '命令输入' } },
   {

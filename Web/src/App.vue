@@ -56,6 +56,10 @@
             <el-icon><SetUp /></el-icon>
             <span>BMS 告警门限</span>
           </el-menu-item>
+          <el-menu-item index="/cell-models">
+            <el-icon><Cpu /></el-icon>
+            <span>电芯模型</span>
+          </el-menu-item>
           <el-menu-item index="/alarms">
             <el-icon><Warning /></el-icon>
             <span>设备告警</span>

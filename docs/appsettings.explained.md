@@ -218,7 +218,8 @@
 
 - `Name`：BMS 名称（占位）
 - `ClusterCount` / `PackCount` / `CellSeriesCount` / `CellParallelCount`：电池拓扑
-- `CellNominalVoltage`（V）/ `CellNominalCapacity`（Ah）：单体标称参数
+- `CellNominalVoltage`（V）/ `CellNominalCapacity`（Ah）：单体标称参数的兜底值；
+  当「电芯模型」页选中了模型时，以模型文件为准（见 `configs/cell-models/README.md`）
 - `CellInitialSoc`（0~1）：初始 SOC（精确取值）；`CellInitialSocRandomRange` 已废弃、忽略
 - `PackInternalResistance` / `ClusterInternalResistance` / `RackInternalResistance`：等效内阻（简化模型）
 

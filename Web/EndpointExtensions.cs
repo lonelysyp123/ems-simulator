@@ -4,6 +4,7 @@ using EssSimulator.Core;
 using EssSimulator.Display;
 using EssSimulator.EssSimModelApi.Mappers;
 using EssSimulator.LocalControl;
+using EssSimulator.Web.CellModels;
 using EssSimulator.Web.DroopSlices;
 using EssSimulator.Web.EmsStrategy;
 using EssSimulator.Web.ThirdPartyEms;
@@ -364,6 +365,8 @@ namespace EssSimulator.Web
 
             // 组态编辑：模板 / 工程 / 连线校验 / 设备库
             app.MapTopologyEndpoints();
+            // 电芯模型库：独立配置 / 全局默认选择 / 重新初始化
+            app.MapCellModelEndpoints();
             // 系统配置：工程模式 / 应用到仿真
             app.MapSystemConfigEndpoints();
             // 协议端口：设备端口/从站号配置、热重建

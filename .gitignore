@@ -489,5 +489,9 @@ configs/topology/runtime-mode.json
 configs/topology/generated/
 configs/topology/device-models.json
 
+# 电芯模型：型号文件入库，默认选择是本机运行态
+configs/cell-models/default.json
+configs/cell-models/*.tmp
+
 # gh CLI 的日志缓存（CI 排障时用 XDG_CACHE_HOME 指到仓库内，勿入库）
 .ghcache/

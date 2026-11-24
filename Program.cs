@@ -3,6 +3,7 @@ using EssSimulator.Core;
 using EssSimulator.DataExchange.Config;
 using EssSimulator.Display;
 using EssSimulator.EssDeviceSimModel;
+using EssSimulator.EssDeviceSimModel.CellModels;
 using EssSimulator.EssSimModelApi;
 using EssSimulator.LocalControl;
 using EssSimulator.Protocol.Modbus;
@@ -359,6 +360,11 @@ namespace EssSimulator
                 FiniteNumberJson.Apply(o.SerializerOptions);
             });
 
+            // 电芯模型库（configs/cell-models）：启动时加载；BMS 电池堆按全局选中的模型构建。
+            var cellModelCatalog = new CellModelCatalog(
+                CellModelCatalog.ResolveDirectory(builder.Environment.ContentRootPath));
+            builder.Services.AddSingleton(cellModelCatalog);
+
             // 核心仿真模型（单例 + 托管服务）
             builder.Services.AddSingleton<EnergyStorageSystem>(sp =>
             {
@@ -369,7 +375,9 @@ namespace EssSimulator
                 var loadCfg  = sp.GetRequiredService<IOptions<LoadConfig>>().Value;
                 var pccCfg   = sp.GetRequiredService<IOptions<PccConfig>>().Value;
                 var meterCfg = sp.GetRequiredService<IOptions<EssSimulator.EssDeviceSimModel.Model.MeterConfig>>().Value;
-                var ess = new EnergyStorageSystem(simCfg, pcsCfg, transCfg, unitTransCfg, loadCfg, pccCfg, meterCfg);
+                var ess = new EnergyStorageSystem(
+                    simCfg, pcsCfg, transCfg, unitTransCfg, loadCfg, pccCfg, meterCfg,
+                    sp.GetRequiredService<CellModelCatalog>());
                 SimulatorHost.Instance.Register("ess", ess);
                 for (int i = 0; i < ess.PvUnits.Count; i++)
                     SimulatorHost.Instance.Register($"pv{i + 1}", ess.PvUnits[i]);
@@ -382,7 +390,7 @@ namespace EssSimulator
             builder.Services.AddSingleton<BmsDataService>(sp =>
             {
                 var cfg = sp.GetRequiredService<IOptions<SimulatorConfig>>().Value;
-                return new BmsDataService(cfg);
+                return new BmsDataService(cfg, sp.GetRequiredService<CellModelCatalog>());
             });
 
             builder.Services.AddHostedService<BmsLinkService>();

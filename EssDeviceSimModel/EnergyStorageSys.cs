@@ -9,6 +9,7 @@ namespace EssSimulator.EssDeviceSimModel
 {
     using EssSimulator.Configuration;
     using EssSimulator.EssDeviceSimModel.Battery;
+    using EssSimulator.EssDeviceSimModel.CellModels;
     using EssSimulator.EssDeviceSimModel.Diagnostics;
     using EssSimulator.EssDeviceSimModel.Devices;
     using EssSimulator.EssDeviceSimModel.Model;
@@ -130,13 +131,16 @@ namespace EssSimulator.EssDeviceSimModel
             UnitTransformerConfig unitTransCfg,
             LoadConfig loadCfg,
             PccConfig pccCfg,
-            MeterConfig meterCfg)
+            MeterConfig meterCfg,
+            CellModelCatalog? cellModelCatalog = null)
         {
             var racks = new List<BatteryRackSimulator>();
             var bmsRackDevices = new List<BmsRackDevice>();
             var pcsList = new List<PcsDevice>();
             var bmsDeviceConfigs = simCfg.GetBmsDeviceConfigs();
             var pcsDeviceConfigs = simCfg.GetPcsDeviceConfigs();
+            // 全局电芯模型：所有 BMS 电池堆共用同一型号，启动时解析一次。
+            var cellModel = cellModelCatalog?.ResolveSelected();
             int unitCount = simCfg.EffectiveEssUnitCount;
             // 通道总数 = 各单元 PCS 台数之和（未配置时 GetPcsCountsPerUnit 回退每单元 2 台）
             int channelCount = Math.Max(pcsDeviceConfigs.Count, unitCount);
@@ -156,7 +160,7 @@ namespace EssSimulator.EssDeviceSimModel
             for (int i = 0; i < channelCount; i++)
             {
                 var bmsCfg = i < bmsDeviceConfigs.Count ? bmsDeviceConfigs[i] : new BmsDeviceConfig();
-                var rack = BmsRackFactory.CreateRack(bmsCfg);
+                var rack = BmsRackFactory.CreateRack(bmsCfg, cellModel);
                 racks.Add(rack);
                 int u = UnitIndexOfPcs(i);
                 int ch = i - PcsBaseIndexOfUnit(u);
