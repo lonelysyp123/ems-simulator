@@ -1018,3 +1018,50 @@ describe('buildTopologyMainLineLayout pv pcs chain', () => {
     assert.ok(cards[0].x < cards[1].x)
   })
 })
+
+describe('buildTopologyMainLineLayout transformer to PCS connection', () => {
+  it('adds a horizontal connector when the omitted LV bus sits at a different x', () => {
+    const topology = {
+      nodes: [
+        node('grid', 'grid', '电网', 400, { outputVoltage: 220000 }),
+        node('bus35', 'ac_bus', '35kV', 400, { nominalVoltage: 35000 }),
+        node('xf', 'transformer', '2级变压器', 400, {
+          emuId: 'emu1',
+          primaryVoltage: 35000,
+          secondaryVoltage: 380,
+          ratedPowerKva: 5000
+        }),
+        node('pcs', 'pcs', 'PCS-1', 380, { emuId: 'emu1', pcsRatedPowerKw: 125 }),
+        node('bms', 'bms', 'BMS-1', 380, {
+          name: 'BMS-1',
+          clusterCount: 1,
+          packCount: 5,
+          cellSeriesCount: 52,
+          cellParallelCount: 1
+        }),
+        node('emu1', 'emu', 'EMU-1', 100)
+      ],
+      edges: [
+        { fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus35', toPortId: 'a' },
+        { fromNodeId: 'bus35', fromPortId: 'a2', toNodeId: 'xf', toPortId: 'pri_a' },
+        { fromNodeId: 'xf', fromPortId: 'sec_a', toNodeId: 'pcs', toPortId: 'ac_a' },
+        { fromNodeId: 'pcs', fromPortId: 'dc_pos', toNodeId: 'bms', toPortId: 'dc_pos' },
+        { fromNodeId: 'pcs', fromPortId: 'dc_neg', toNodeId: 'bms', toPortId: 'dc_neg' }
+      ]
+    }
+
+    const layout = buildTopologyMainLineLayout(topology)
+    const unit = layout.units[0]
+    const xf = layout.transformers.find(t => t.id === 'xf')
+    assert.ok(xf)
+    assert.notEqual(xf.x, unit.cx, '测试前提：变压器与单元中心不在同一 x')
+
+    const connected = layout.wires.some(w =>
+      Math.abs(w.y1 - unit.originY) < 0.5 &&
+      Math.abs(w.y2 - unit.originY) < 0.5 &&
+      Math.min(w.x1, w.x2) <= Math.min(xf.x, unit.cx) + 0.5 &&
+      Math.max(w.x1, w.x2) >= Math.max(xf.x, unit.cx) - 0.5
+    )
+    assert.equal(connected, true, '变压器到 PCS 单元顶部应有横向连接线')
+  })
+})
