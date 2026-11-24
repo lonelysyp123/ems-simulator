@@ -44,6 +44,8 @@ namespace EssSimulator.EssDeviceSimModel
         public double Efficiency { get; set; }
         public double DcVoltageRangeMin { get; set; }
         public double DcVoltageRangeMax { get; set; }
+        public double AcVoltageRangeMin { get; set; }
+        public double AcVoltageRangeMax { get; set; }
         public double AcVoltageNominal { get; set; }
         public double FrequencyNominal { get; set; }
         public double MaxCurrent { get; set; }
@@ -88,6 +90,10 @@ namespace EssSimulator.EssDeviceSimModel
         public double DcLimitDsgPower { get; set; }
         public ushort FaultType { get; set; }
         public string? FaultMessage { get; set; }
+        /// <summary>电网过压异常（交流侧电压高于 AcVoltageRangeMax）。</summary>
+        public bool GridOverVoltage { get; set; }
+        /// <summary>电网欠压异常（交流侧电压低于 AcVoltageRangeMin）。</summary>
+        public bool GridUnderVoltage { get; set; }
         public double DailyChargeEnergy { get; set; }
         public double TotalChargeEnergy { get; set; }
         public double DailyDischargeEnergy { get; set; }

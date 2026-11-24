@@ -8,6 +8,10 @@ namespace EssSimulator.EssDeviceSimModel.Model
         public double Efficiency { get; set; } = 0.99;
         public double DcVoltageRangeMinV { get; set; } = 1000;
         public double DcVoltageRangeMaxV { get; set; } = 1500;
+        /// <summary>交流侧电压下限 (V)；0 表示不启用欠压异常判断。</summary>
+        public double AcVoltageRangeMinV { get; set; }
+        /// <summary>交流侧电压上限 (V)；0 表示不启用过压异常判断。</summary>
+        public double AcVoltageRangeMaxV { get; set; }
         public double AcNominalLineVoltageV { get; set; } = 690;
         public double FrequencyHz { get; set; } = 50;
         public double MaxCurrentA { get; set; } = 2200;

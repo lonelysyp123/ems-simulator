@@ -192,6 +192,8 @@ namespace EssSimulator.Web.Topology
                     Efficiency = TopologyParamHelper.GetDouble(pcsSource.Parameters, "pcsEfficiency", 0.99),
                     DcVoltageRangeMin = TopologyParamHelper.GetDouble(pcsSource.Parameters, "dcVoltageMin", 1000),
                     DcVoltageRangeMax = TopologyParamHelper.GetDouble(pcsSource.Parameters, "dcVoltageMax", 1500),
+                    AcVoltageRangeMin = TopologyParamHelper.GetDouble(pcsSource.Parameters, "acVoltageMin", 0),
+                    AcVoltageRangeMax = TopologyParamHelper.GetDouble(pcsSource.Parameters, "acVoltageMax", 0),
                     AcVoltageNominal = overlay.UnitTransformer.SecondaryVoltage
                 };
             }
