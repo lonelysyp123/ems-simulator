@@ -435,6 +435,8 @@ namespace EssSimulator.Web.Topology
                 new() { Key = "pcsEfficiency", Label = "PCS 效率", Type = "number", Min = 0.5, Max = 1 },
                 new() { Key = "dcVoltageMin", Label = "直流电压下限", Type = "number", Unit = "V" },
                 new() { Key = "dcVoltageMax", Label = "直流电压上限", Type = "number", Unit = "V" },
+                new() { Key = "acVoltageMin", Label = "交流侧电压下限", Type = "number", Unit = "V", Min = 0, Description = "低于该值置电网欠压异常；0 表示不启用" },
+                new() { Key = "acVoltageMax", Label = "交流侧电压上限", Type = "number", Unit = "V", Min = 0, Description = "高于该值置电网过压异常；0 表示不启用" },
                 new() { Key = "name", Label = "名称", Type = "string" }
             },
             DefaultParameters = new Dictionary<string, object?>
@@ -445,6 +447,8 @@ namespace EssSimulator.Web.Topology
                 ["pcsEfficiency"] = 0.99d,
                 ["dcVoltageMin"] = 1000d,
                 ["dcVoltageMax"] = 1500d,
+                ["acVoltageMin"] = 0d,
+                ["acVoltageMax"] = 0d,
                 ["name"] = "PCS变流器支路"
             }
         };

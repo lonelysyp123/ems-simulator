@@ -127,6 +127,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 Efficiency = deviceConfig.Efficiency,
                 DcVoltageRangeMin = deviceConfig.DcVoltageRangeMinV,
                 DcVoltageRangeMax = deviceConfig.DcVoltageRangeMaxV,
+                AcVoltageRangeMin = deviceConfig.AcVoltageRangeMinV,
+                AcVoltageRangeMax = deviceConfig.AcVoltageRangeMaxV,
                 AcVoltageNominal = deviceConfig.AcNominalLineVoltageV,
                 FrequencyNominal = deviceConfig.FrequencyHz,
                 MaxCurrent = deviceConfig.MaxCurrentA,
@@ -924,6 +926,15 @@ namespace EssSimulator.EssDeviceSimModel.Devices
 
             ushort instantFault = 0;
             var msg = new StringBuilder();
+
+            // 电网过/欠压异常：仅当电网实际带电时判断；0 表示该方向不启用。
+            bool gridVoltageValid = _gridState.IsAvailable;
+            _currentState.GridOverVoltage =
+                gridVoltageValid && _config.AcVoltageRangeMax > 0 &&
+                _currentState.AcVoltage > _config.AcVoltageRangeMax;
+            _currentState.GridUnderVoltage =
+                gridVoltageValid && _config.AcVoltageRangeMin > 0 &&
+                _currentState.AcVoltage < _config.AcVoltageRangeMin;
 
             if (_currentState.DcVoltage < _config.DcVoltageRangeMin * 0.9 ||
                 _currentState.DcVoltage > _config.DcVoltageRangeMax * 1.1)
