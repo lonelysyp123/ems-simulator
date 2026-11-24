@@ -1,0 +1,37 @@
+{
+  "words": {
+    "G2Pro.RackFaultSummary1": {
+      "width": 16,
+      "bits": {
+        "0":  { "signal": "OvervoltageFault", "description": "簇过压" },
+        "1":  { "signal": "UndervoltageFault", "description": "簇欠压" },
+        "2":  { "signal": "CellOverVoltageFault", "description": "单体过压" },
+        "3":  { "signal": "CellUnderVoltageFault", "description": "单体欠压" },
+        "4":  { "signal": "DischargeOvercurrentFault", "description": "放电过流" },
+        "5":  { "signal": "ChargeOvercurrentFault", "description": "充电过流" },
+        "6":  { "signal": "CellDischargeHighTempFault", "description": "放电过温" },
+        "7":  { "signal": "CellDischargeLowTempFault", "description": "放电欠温" },
+        "8":  { "signal": "CellChargeHighTempFault", "description": "充电过温" },
+        "9":  { "signal": "CellChargeLowTempFault", "description": "充电欠温" },
+        "10": { "signal": "InsulationFault", "description": "绝缘故障" },
+        "11": { "signal": "TerminalHighTempFault", "description": "端子高温" },
+        "12": { "signal": "HVBHighTempFault", "description": "高压箱连接器高温" },
+        "13": { "signal": "VoltageDifferenceFault", "description": "压差过大" },
+        "14": { "signal": "TempDifferenceFault", "description": "温差过大" },
+        "15": { "signal": "LowSOCFault", "description": "SOC 过低" }
+      }
+    },
+    "G2Pro.RackFaultSummary2": {
+      "width": 16,
+      "bits": {
+        "0": { "signal": "BatteryBoxOvervoltageFault", "description": "电池箱过压" },
+        "1": { "signal": "BatteryBoxUndervoltageFault", "description": "电池箱欠压" },
+        "2": { "signal": "BatteryBoxTempDifferenceFault", "description": "电池箱温差" },
+        "3": { "signal": "BatteryBoxPositivePoleTempDifferenceFault", "description": "正极柱温差" },
+        "4": { "signal": "BatteryBoxNegativePoleTempDifferenceFault", "description": "负极柱温差" },
+        "5": { "signal": "BatteryBoxBusbarHighTempFault", "description": "铜排高温" },
+        "6": { "signal": "BatteryBoxVoltageExtremaDifferenceFault", "description": "电池箱压差" }
+      }
+    }
+  }
+}
