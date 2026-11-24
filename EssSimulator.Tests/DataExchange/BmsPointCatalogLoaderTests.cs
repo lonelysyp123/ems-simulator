@@ -100,6 +100,10 @@ public class BmsPointCatalogLoaderTests
         Assert.Equal(3, totalSoc.Address);
         Assert.Equal("u16", totalSoc.Type);
         Assert.Contains("BatteryStacks[0].SOC", pointMap.ParamModelLookup["b1_3"].Arg1);
+        var current = pointMap.DataMaps.First(e => e.ParamName == "b1_2");
+        Assert.Equal(10, current.Scale);
+        Assert.Equal(16000, current.Offset);
+        Assert.Contains("BatteryStacks[0].Current", pointMap.ParamModelLookup["b1_2"].Arg1);
         var energy = pointMap.DataMaps.First(e => e.ParamName == "b1_75");
         Assert.Equal(59, energy.Address);
         Assert.Equal("u32", energy.Type);
