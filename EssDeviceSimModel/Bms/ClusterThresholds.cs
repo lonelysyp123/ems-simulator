@@ -6,8 +6,11 @@ namespace EssSimulator.EssDeviceSimModel.Bms
 {
 public class ClusterThresholds
     {
-        public ClusterThresholds()
+        public ClusterThresholds(int seriesCells = 416)
         {
+            // 簇总压门限 = 单体门限 × 实际串联芯数；不传参时保持历史 416 串行为。
+            int cells = seriesCells > 0 ? seriesCells : 416;
+
             // 单体欠压阈值: 保护/告警/故障
             CellUndervoltageThreshold1 = 3.1f;
             CellUndervoltageThreshold2 = 2.9f;
@@ -19,14 +22,14 @@ public class ClusterThresholds
             CellOvervoltageThreshold3 = 3.9f;
 
             // 簇欠压阈值: 保护/告警/故障
-            UndervoltageThreshold1 = 416*3.1f;
-            UndervoltageThreshold2 = 416*2.9f;
-            UndervoltageThreshold3 = 416*2.6f;
+            UndervoltageThreshold1 = cells*3.1f;
+            UndervoltageThreshold2 = cells*2.9f;
+            UndervoltageThreshold3 = cells*2.6f;
 
             // 簇过压阈值: 保护/告警/故障
-            OvervoltageThreshold1 = 416*3.4f;
-            OvervoltageThreshold2 = 416*3.6f;
-            OvervoltageThreshold3 = 416*3.9f;
+            OvervoltageThreshold1 = cells*3.4f;
+            OvervoltageThreshold2 = cells*3.6f;
+            OvervoltageThreshold3 = cells*3.9f;
 
             // 充电过流阈值: 保护/告警/故障
             ChargeOvercurrentThreshold1 = 300f;
