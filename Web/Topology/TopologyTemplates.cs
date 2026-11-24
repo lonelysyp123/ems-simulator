@@ -623,7 +623,7 @@ namespace EssSimulator.Web.Topology
             Id = "bms",
             Name = "BMS 电池堆",
             Category = "储能",
-            Description = "电池堆模型：电芯→Pack→簇→堆。参数对齐现有 BmsDeviceConfig。上方正/负两路 DC 拐角。",
+            Description = "电池堆模型：电芯→Pack→簇→堆。电芯的 OCV/容量/内阻/热特性由「电芯模型」统一选择；本模板的电芯电压/容量仅在未选模型时兜底。上方正/负两路 DC 拐角。",
             IsVoltageSource = false,
             Ports =
             {
@@ -637,8 +637,8 @@ namespace EssSimulator.Web.Topology
                 new() { Key = "packCount", Label = "每簇 Pack 数", Type = "number", Min = 1 },
                 new() { Key = "cellSeriesCount", Label = "Pack 串联电芯数", Type = "number", Min = 1 },
                 new() { Key = "cellParallelCount", Label = "并联数", Type = "number", Min = 1 },
-                new() { Key = "cellNominalVoltage", Label = "电芯标称电压", Type = "number", Unit = "V" },
-                new() { Key = "cellNominalCapacity", Label = "电芯标称容量", Type = "number", Unit = "Ah" },
+                new() { Key = "cellNominalVoltage", Label = "电芯标称电压（兜底）", Type = "number", Unit = "V", Description = "选中电芯模型后以模型为准" },
+                new() { Key = "cellNominalCapacity", Label = "电芯标称容量（兜底）", Type = "number", Unit = "Ah", Description = "选中电芯模型后以模型为准" },
                 new() { Key = "cellInitialSoc", Label = "初始 SOC", Type = "number", Min = 0, Max = 1 },
                 new() { Key = "rackInternalResistance", Label = "堆内阻", Type = "number", Unit = "Ω" }
             },

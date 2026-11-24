@@ -18,14 +18,7 @@ namespace EssSimulator.Web.Topology
         {
             var overlay = Mw300EssStation.ApplyToStore(store);
             if (req.ConfirmRestart)
-            {
-                _ = Task.Run(async () =>
-                {
-                    await Task.Delay(500);
-                    WriteRestartSentinel();
-                    lifetime.StopApplication();
-                });
-            }
+                AppRestart.Request(lifetime);
 
             return Results.Ok(new SystemApplyResponse
             {
@@ -37,20 +30,6 @@ namespace EssSimulator.Web.Topology
                     : "已写入 300MW 测试工程（需重启后生效）",
                 Details = overlay.Notes
             });
-        }
-
-        /// <summary>
-        /// 在程序目录下创建 .restart 哨兵文件，通知启动脚本（start.bat）本次退出属于
-        /// "重新初始化"而非手动关闭，脚本检测到后会自动拉起后端。
-        /// </summary>
-        private static void WriteRestartSentinel()
-        {
-            try
-            {
-                var path = Path.Combine(AppContext.BaseDirectory, ".restart");
-                File.WriteAllText(path, DateTime.UtcNow.ToString("O"));
-            }
-            catch { /* 哨兵写入失败不影响关闭流程 */ }
         }
 
         public static IEndpointRouteBuilder MapSystemConfigEndpoints(this IEndpointRouteBuilder app)
@@ -102,14 +81,7 @@ namespace EssSimulator.Web.Topology
                 });
 
                 if (req.ConfirmRestart)
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        await Task.Delay(400);
-                        WriteRestartSentinel();
-                        lifetime.StopApplication();
-                    });
-                }
+                    AppRestart.Request(lifetime, 400);
 
                 var names = BuildPointmapSummary()
                     .Select(p => $"{p.TypeName}: {(p.ModelName ?? p.ModelId ?? "legacy 兜底")}");
@@ -181,14 +153,7 @@ namespace EssSimulator.Web.Topology
                     });
 
                     if (req.ConfirmRestart)
-                    {
-                        _ = Task.Run(async () =>
-                        {
-                            await Task.Delay(400);
-                            WriteRestartSentinel();
-                            lifetime.StopApplication();
-                        });
-                    }
+                        AppRestart.Request(lifetime, 400);
 
                     return Results.Ok(new SystemApplyResponse
                     {
@@ -253,14 +218,7 @@ namespace EssSimulator.Web.Topology
                 });
 
                 if (req.ConfirmRestart)
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        await Task.Delay(500);
-                        WriteRestartSentinel();
-                        lifetime.StopApplication();
-                    });
-                }
+                    AppRestart.Request(lifetime);
 
                 return Results.Ok(new SystemApplyResponse
                 {

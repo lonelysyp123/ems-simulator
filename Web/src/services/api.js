@@ -79,6 +79,16 @@ export async function postSystemApply(body) { return (await api.post('/system/ap
 export async function getDeviceModels() { return (await api.get('/system/device-models')).data }
 export async function postDeviceModelsApply(body) { return (await api.post('/system/device-models/apply', body)).data }
 
+// 电芯模型库
+export async function getCellModels() { return (await api.get('/cell-models')).data }
+export async function getCellModel(id) { return (await api.get(`/cell-models/${id}`)).data }
+export async function putCellModel(model) { return (await api.put('/cell-models', model)).data }
+export async function deleteCellModel(id) { return (await api.delete(`/cell-models/${id}`)).data }
+export async function selectCellModel(id) { return (await api.post(`/cell-models/${id}/select`)).data }
+export async function applyCellModels(confirmRestart = true) {
+  return (await api.post('/cell-models/apply', { confirmRestart })).data
+}
+
 // 协议端口配置
 export async function getProtocolPorts() { return (await api.get('/protocol-ports')).data }
 export async function putProtocolPorts(entries) { return (await api.put('/protocol-ports', { entries })).data }

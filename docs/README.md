@@ -90,6 +90,7 @@ curl -s http://127.0.0.1:5050/api/health     # {"status":"ok","ready":true,...}
 
 - **点表驱动**：`FunctionCode / Address / Type / Scale / ParamName / ModelSim` 六列 CSV，`ModelSim` 支持 `model=4|arg1=<对象路径>` 直接绑定 DTO，另支持 `sum` / `max` 聚合；
 - **设备型号可选**：同一设备类型下多套点表（如 BMS 的 `standard` / `g2_pro` / `g2_4mwh`），界面切换、重启生效；
+- **电芯型号可选**：每个电芯型号独立 JSON（OCV 曲线、容量、电压窗口、内阻、热损耗/散热参数），新增产品不改代码；
 - **组态编辑器**：拖拽搭拓扑、一键生成 1–20 单元径向电站、多工程管理，保存后生成运行时 overlay 直接驱动仿真；
 - **开源可改**：GPL-3.0，点表、设备模型、协议映射都可以按现场需求自己扩。
 
@@ -125,6 +126,7 @@ curl -s http://127.0.0.1:5050/api/health     # {"status":"ok","ready":true,...}
 | 组态编辑 | 拖拽建模、拓扑校验、保存为工程并生成运行时配置 |
 | 工程配置 | 设备型号与点表选型、应用/回滚 |
 | 电池堆簇 / 电池单体 | SOC、电压、温度逐级下钻 |
+| 电芯模型 | 每种电芯型号独立配置 OCV / 容量 / 内阻 / 热损耗，全局选择后重新初始化生效 |
 | BMS 告警门限 | 簇级三级门限在线配置 |
 | 设备告警 / 连接信息 | 告警位、Modbus 客户端连接状态 |
 | 命令输入 | `esscmd` / `dpc` / `breaker` / `dpctest` 控制台 |
@@ -150,7 +152,7 @@ Web/                 ASP.NET 端点、SignalR、组态（Topology/）、快照�
 LocalControl/        LC 聚合协议与点表片段拼装
 Configuration/       配置类型定义（Runtime / Protocol / Web）
 pointmaps/           点表 CSV（models/{设备类型}/{型号}/）
-configs/             EMS 策略、组态工程、协议绑定、Modbus IP 白名单
+configs/             EMS 策略、组态工程、电芯模型、协议绑定、Modbus IP 白名单
 scripts/             开发与发布脚本（publish-windows.sh、dev-up.sh、test/）
 EssSimulator.Tests/  xUnit 测试
 ```

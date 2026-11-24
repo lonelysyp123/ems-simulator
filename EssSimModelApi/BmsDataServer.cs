@@ -2,6 +2,7 @@ using EssSimulator.EssDeviceSimModel;
 using EssSimulator.Configuration;
 using EssSimulator.Core;
 using EssSimulator.EssSimModelApi.BatteryManagementSystem;
+using EssSimulator.EssDeviceSimModel.CellModels;
 using EssSimulator.EssDeviceSimModel.Devices;
 using EssSimulator.EssSimModelApi.Mappers;
 using System.Linq;
@@ -17,12 +18,14 @@ namespace EssSimulator.EssSimModelApi
         private readonly BatteryManagementSystemData[] _bmsDataList;
         private readonly IReadOnlyList<int> _clusterCounts;
 
-        public BmsDataService(SimulatorConfig cfg)
+        public BmsDataService(SimulatorConfig cfg, CellModelCatalog? cellModels = null)
         {
             var bmsCfgList = cfg.GetBmsDeviceConfigs();
             _unitCount = bmsCfgList.Count;
             _bmsDataList = new BatteryManagementSystemData[_unitCount];
             _clusterCounts = bmsCfgList.Select(x => x.ClusterCount).ToList();
+            // 全局电芯模型：与 EnergyStorageSystem 使用同一选择，保证协议额定能量与物理模型一致。
+            var cellModel = cellModels?.ResolveSelected();
 
             var store = SimulatorHost.Instance;
             for (int i = 0; i < _unitCount; i++)
@@ -40,8 +43,8 @@ namespace EssSimulator.EssSimModelApi
                     bmsCfg.PackCount
                     * bmsCfg.CellSeriesCount
                     * bmsCfg.CellParallelCount
-                    * bmsCfg.CellNominalVoltage
-                    * bmsCfg.CellNominalCapacity
+                    * (cellModel?.NominalVoltage ?? bmsCfg.CellNominalVoltage)
+                    * (cellModel?.NominalCapacityAh ?? bmsCfg.CellNominalCapacity)
                     / 1000.0);
                 stack.NominalEnergyKWh = clusterEnergyKWh * bmsCfg.ClusterCount;
                 stack.MaxCRate = 0.5f;
