@@ -89,6 +89,50 @@ public class MainLineEnricherTests : SimulatorHostTestBase
     }
 
     [Fact]
+    public void EnrichUnit_exposes_unit_breaker_meter_presence_flags()
+    {
+        var cfg = new SimulatorConfig
+        {
+            Devices =
+            {
+                new EssUnitConfig
+                {
+                    HasUnitBreaker = false,
+                    HasUnitMeter = false,
+                    Pcs = { new EssSimulator.Configuration.PcsDeviceConfig() }
+                }
+            }
+        };
+        using var ess = new EnergyStorageSystem(
+            cfg,
+            new PcsPhysicalConfig { AcVoltageNominal = 380 },
+            new TransformerConfig(),
+            new UnitTransformerConfig(),
+            new LoadConfig(),
+            new PccConfig(),
+            new MeterConfig());
+        SimulatorHost.Instance.RegisterEss(ess);
+
+        var snap = new MainLineSnapshot
+        {
+            Units = new List<UnitBranchSnapshot>
+            {
+                new UnitBranchSnapshot(0, true, false, default, default, null,
+                    new List<PcsChannelSnapshot?>
+                    {
+                        new(0, 0, 0, default, 0, 0, 380, 0, 50, "GridConnected", "Inactive", false)
+                    })
+            }
+        };
+
+        var vm = MainLineEnricher.Build(snap, channelCountOverride: 1, simCfg: cfg);
+
+        var unit = Assert.Single(vm.Units);
+        Assert.False(unit.HasUnitBreaker);
+        Assert.False(unit.HasUnitMeter);
+    }
+
+    [Fact]
     public void EnrichUnit_copies_emu_meter_and_transformer_mirrors()
     {
         var cfg = new SimulatorConfig

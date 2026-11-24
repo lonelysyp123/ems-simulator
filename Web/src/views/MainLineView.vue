@@ -198,24 +198,28 @@
         <el-table-column prop="oil" label="油温" width="90" />
       </el-table>
 
-      <p class="section-title">单元断路器明细</p>
-      <el-table :data="breakerRows" size="small" border stripe>
-        <el-table-column prop="unit" label="UNIT" width="88" fixed />
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <span :class="row.tripped ? 'tag-offline' : (row.closed ? 'tag-online' : 'tag-offline')">{{ row.state }}</span>
-          </template>
-        </el-table-column>
-      </el-table>
+      <template v-if="hasBreakerRows">
+        <p class="section-title">单元断路器明细</p>
+        <el-table :data="breakerRows" size="small" border stripe>
+          <el-table-column prop="unit" label="UNIT" width="88" fixed />
+          <el-table-column label="状态" width="100">
+            <template #default="{ row }">
+              <span :class="row.tripped ? 'tag-offline' : (row.closed ? 'tag-online' : 'tag-offline')">{{ row.state }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
 
-      <p class="section-title">单元电表明细</p>
-      <el-table :data="meterRows" size="small" border stripe>
-        <el-table-column prop="unit" label="UNIT" width="88" fixed />
-        <el-table-column prop="voltages" label="线电压" min-width="220" />
-        <el-table-column prop="currents" label="相电流" min-width="200" />
-        <el-table-column prop="power" label="功率" min-width="220" />
-        <el-table-column prop="freq" label="频率" width="90" />
-      </el-table>
+      <template v-if="hasMeterRows">
+        <p class="section-title">单元电表明细</p>
+        <el-table :data="meterRows" size="small" border stripe>
+          <el-table-column prop="unit" label="UNIT" width="88" fixed />
+          <el-table-column prop="voltages" label="线电压" min-width="220" />
+          <el-table-column prop="currents" label="相电流" min-width="200" />
+          <el-table-column prop="power" label="功率" min-width="220" />
+          <el-table-column prop="freq" label="频率" width="90" />
+        </el-table>
+      </template>
     </div>
 
     <div v-if="pvRows.length" class="card">
@@ -373,20 +377,26 @@ const transformerRows = computed(() => (snap.value.units || []).map(u => ({
   oil: u.unitTransformerOilTemperatureC == null ? '—' : `${Number(u.unitTransformerOilTemperatureC).toFixed(1)} ℃`
 })))
 
-const breakerRows = computed(() => (snap.value.units || []).map(u => ({
-  unit: unitLabel(u),
-  state: u.unitBreakerLabel || fmtBreaker(u.unitBreakerClosed, u.unitBreakerTripped),
-  closed: !!u.unitBreakerClosed,
-  tripped: !!u.unitBreakerTripped
-})))
+const breakerRows = computed(() => (snap.value.units || [])
+  .filter(u => u.hasUnitBreaker !== false)
+  .map(u => ({
+    unit: unitLabel(u),
+    state: u.unitBreakerLabel || fmtBreaker(u.unitBreakerClosed, u.unitBreakerTripped),
+    closed: !!u.unitBreakerClosed,
+    tripped: !!u.unitBreakerTripped
+  })))
+const hasBreakerRows = computed(() => breakerRows.value.length > 0)
 
-const meterRows = computed(() => (snap.value.units || []).map(u => ({
-  unit: unitLabel(u),
-  voltages: fmtLineVoltages(u.unitMeterThreePhase),
-  currents: fmtPhaseCurrents(u.unitMeterThreePhase),
-  power: `P ${fmtKw(u.unitMeterActivePowerKw)}  Q ${fmtKvar(u.unitMeterReactivePowerKvar)}  PF ${fmtPf(u.unitMeterPowerFactor)}`,
-  freq: fmtHz(u.unitMeterFrequencyHz)
-})))
+const meterRows = computed(() => (snap.value.units || [])
+  .filter(u => u.hasUnitMeter !== false)
+  .map(u => ({
+    unit: unitLabel(u),
+    voltages: fmtLineVoltages(u.unitMeterThreePhase),
+    currents: fmtPhaseCurrents(u.unitMeterThreePhase),
+    power: `P ${fmtKw(u.unitMeterActivePowerKw)}  Q ${fmtKvar(u.unitMeterReactivePowerKvar)}  PF ${fmtPf(u.unitMeterPowerFactor)}`,
+    freq: fmtHz(u.unitMeterFrequencyHz)
+  })))
+const hasMeterRows = computed(() => meterRows.value.length > 0)
 
 const breakerLabel = computed(() =>
   snap.value.mainBreakerLabel || fmtBreaker(snap.value.mainBreakerClosed, snap.value.mainBreakerTripped)

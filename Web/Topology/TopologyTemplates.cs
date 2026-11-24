@@ -432,6 +432,7 @@ namespace EssSimulator.Web.Topology
                 new() { Key = "acVoltage", Label = "交流侧线电压", Type = "number", Unit = "V", Min = 100, Description = "接入 AC 母线侧额定，默认 35kV" },
                 new() { Key = "pcsRatedPowerKw", Label = "PCS 额定功率", Type = "number", Unit = "kW" },
                 new() { Key = "pcsMaxPowerKw", Label = "PCS 最大功率", Type = "number", Unit = "kW" },
+                new() { Key = "maxCurrent", Label = "交流最大电流", Type = "number", Unit = "A", Min = 0, Description = "0 表示按最大功率/额定交流电压自动估算" },
                 new() { Key = "pcsEfficiency", Label = "PCS 效率", Type = "number", Min = 0.5, Max = 1 },
                 new() { Key = "dcVoltageMin", Label = "直流电压下限", Type = "number", Unit = "V" },
                 new() { Key = "dcVoltageMax", Label = "直流电压上限", Type = "number", Unit = "V" },
@@ -444,6 +445,7 @@ namespace EssSimulator.Web.Topology
                 ["acVoltage"] = 35000d,
                 ["pcsRatedPowerKw"] = 1725d,
                 ["pcsMaxPowerKw"] = 1897.5d,
+                ["maxCurrent"] = 0d,
                 ["pcsEfficiency"] = 0.99d,
                 ["dcVoltageMin"] = 1000d,
                 ["dcVoltageMax"] = 1500d,
@@ -644,7 +646,9 @@ namespace EssSimulator.Web.Topology
                 new() { Key = "cellNominalVoltage", Label = "电芯标称电压（兜底）", Type = "number", Unit = "V", Description = "选中电芯模型后以模型为准" },
                 new() { Key = "cellNominalCapacity", Label = "电芯标称容量（兜底）", Type = "number", Unit = "Ah", Description = "选中电芯模型后以模型为准" },
                 new() { Key = "cellInitialSoc", Label = "初始 SOC", Type = "number", Min = 0, Max = 1 },
-                new() { Key = "rackInternalResistance", Label = "堆内阻", Type = "number", Unit = "Ω" }
+                new() { Key = "rackInternalResistance", Label = "堆内阻", Type = "number", Unit = "Ω" },
+                new() { Key = "packInternalResistance", Label = "Pack 内阻", Type = "number", Unit = "Ω" },
+                new() { Key = "clusterInternalResistance", Label = "簇内阻", Type = "number", Unit = "Ω" }
             },
             DefaultParameters = new Dictionary<string, object?>
             {
@@ -656,7 +660,9 @@ namespace EssSimulator.Web.Topology
                 ["cellNominalVoltage"] = 3.2d,
                 ["cellNominalCapacity"] = 314d,
                 ["cellInitialSoc"] = 0.5d,
-                ["rackInternalResistance"] = 0.02d
+                ["rackInternalResistance"] = 0.02d,
+                ["packInternalResistance"] = 0.05d,
+                ["clusterInternalResistance"] = 0.1d
             }
         };
 
