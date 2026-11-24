@@ -295,6 +295,8 @@ FakesAssemblies/
 # Node.js Tools for Visual Studio
 .ntvs_analysis.dat
 node_modules/
+# pnpm 本机内容寻址仓库（依赖缓存，随 pnpm install/build 自动生成）
+.pnpm-store/
 
 # Visual Studio 6 build log
 *.plg
