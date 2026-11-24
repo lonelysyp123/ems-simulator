@@ -1,0 +1,14 @@
+{
+  // 本机访问不到 api.nuget.org：项目加载时自动还原会卡在漏洞数据请求上（NU1900），
+  // 偶发导致 "加载项目 ... 时出现问题"。依赖都已缓存在本地，改为手动还原：
+  //   dotnet restore EssSimulator.sln
+  "dotnet.projects.enableAutomaticRestore": false,
+
+  // bin/obj 里的文件频繁变动会让 C# 项目系统反复重载（日志中每几秒一次），排除掉。
+  "files.watcherExclude": {
+    "**/bin/**": true,
+    "**/obj/**": true,
+    "**/dist/**": true,
+    "**/node_modules/**": true
+  }
+}
