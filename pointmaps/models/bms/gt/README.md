@@ -11,10 +11,9 @@
 - 分组：real1~real4、alarm1~alarm4、set1~set6、new1~new4，共 18 组、460 个参数。
 - 功能码：遥测 `4`、告警 `2`、写参数 `16`（工作簿 `WriteFunCode`）。
 - 数据类型：`UInt_AB -> u16`、`Int_AB -> int16`、`Long_ABCD -> u32/32bit`、`yx -> bool/1bit`。
-- 已绑定核心遥测：总压、总电流、总 SOC、总 SOH、绝缘 R+/R-、单体电压/SOC/SOH 极值、累计充放电量等 19 点。
-- 电池簇电流按工作簿公式 `(t)/10-1600` 配置为 `Scale=10, Offset=16000`：模型电流 50A → 寄存器 16500。
+- 已绑定核心遥测：总压、总 SOC、总 SOH、绝缘 R+/R-、单体电压/SOC/SOH 极值、累计充放电量等 18 点。
 - 其余点位先保留地址、名称、类型、缩放，`ModelSim=0`，后续按 DTO 字段逐点绑定。
-- 工作簿中的 `BitOffset`、`Formula` 尚未进入 CSV schema；带位偏移/公式的点位暂时只保留地址和说明，运行时不做位提取或公式换算。
+- 工作簿中的 `BitOffset`、`Formula`、`Offset` 尚未进入 CSV schema；带位偏移/公式的点位暂时只保留地址和说明，运行时不做位提取或偏移换算。
 
 ## bms_rack 地址范围
 
