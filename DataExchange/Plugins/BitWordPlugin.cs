@@ -25,16 +25,24 @@ namespace EssSimulator.DataExchange.Plugins
             int value = 0;
             foreach (var (bitKey, signal) in profile.Bits)
             {
-                if (signal.Unsupported || string.IsNullOrWhiteSpace(signal.Signal))
+                if (signal.Unsupported)
                     continue;
                 if (!int.TryParse(bitKey, out int bit) || bit < 0 || bit >= profile.Width)
                     continue;
 
-                object? raw = simulation.Read($"{deviceRoot}.{signal.Signal}");
-                if (raw == null)
-                    continue;
+                bool active = false;
+                foreach (string signalPath in signal.EffectiveSignals)
+                {
+                    object? raw = simulation.Read($"{deviceRoot}.{signalPath}");
+                    if (raw == null)
+                        continue;
+                    if (ToBool(raw))
+                    {
+                        active = true;
+                        break;
+                    }
+                }
 
-                bool active = ToBool(raw);
                 if (signal.ActiveLow)
                     active = !active;
                 if (active)

@@ -20,11 +20,26 @@ namespace EssSimulator.DataExchange.Plugins
     /// <summary>聚合字中的一位：对应仿真模型中的布尔信号。</summary>
     public sealed class BitWordSignal
     {
+        /// <summary>单信号写法，兼容既有 Profile。</summary>
         public string Signal { get; set; } = string.Empty;
+        /// <summary>多信号写法：任一路为 true 即置位。</summary>
+        public List<string> Signals { get; set; } = new();
         public bool ActiveLow { get; set; }
         /// <summary>仿真暂不支持该位；输出恒 0。</summary>
         public bool Unsupported { get; set; }
         public string Description { get; set; } = string.Empty;
+
+        public IReadOnlyList<string> EffectiveSignals
+        {
+            get
+            {
+                if (Signals.Count > 0)
+                    return Signals;
+                return string.IsNullOrWhiteSpace(Signal)
+                    ? Array.Empty<string>()
+                    : new[] { Signal };
+            }
+        }
     }
 
     internal sealed class BitWordProfileFile
@@ -53,48 +68,55 @@ namespace EssSimulator.DataExchange.Plugins
             if (string.IsNullOrWhiteSpace(root))
                 return result;
 
-            var modelsRoot = Path.Combine(root, DeviceModelRegistry.ModelsRelativeDir);
-            if (!Directory.Exists(modelsRoot))
-                return result;
-
-            foreach (var file in Directory.EnumerateFiles(modelsRoot, "word-profiles.json", SearchOption.AllDirectories))
+            foreach (var type in DeviceModelRegistry.ListTypes(root))
             {
-                BitWordProfileFile? doc;
-                try
+                foreach (var model in type.Models)
                 {
-                    doc = JsonSerializer.Deserialize<BitWordProfileFile>(File.ReadAllText(file), JsonOpts);
-                }
-                catch (Exception ex)
-                {
-                    throw new InvalidOperationException($"聚合字 Profile 解析失败: {file}", ex);
-                }
+                    if (string.IsNullOrWhiteSpace(model.WordProfiles))
+                        continue;
 
-                if (doc?.Words == null)
-                    continue;
+                    string file = Path.Combine(model.Directory, model.WordProfiles);
+                    if (!File.Exists(file))
+                        throw new InvalidOperationException($"型号 {type.Id}/{model.Id} 声明的 Profile 不存在: {file}");
 
-                foreach (var pair in doc.Words)
-                {
-                    var profile = pair.Value;
-                    if (string.IsNullOrWhiteSpace(pair.Key))
-                        throw new InvalidOperationException($"聚合字 Profile 缺少 wordKey: {file}");
-                    if (profile.Width is <= 0 or > 16)
-                        throw new InvalidOperationException($"聚合字 {pair.Key} 的 Width 必须在 1..16: {file}");
-
-                    profile.WordKey = pair.Key;
-                    var seenBits = new HashSet<int>();
-                    foreach (var (bitKey, signal) in profile.Bits)
+                    BitWordProfileFile? doc;
+                    try
                     {
-                        if (!int.TryParse(bitKey, out int bit) || bit < 0 || bit >= profile.Width)
-                            throw new InvalidOperationException($"聚合字 {pair.Key} 的位号 {bitKey} 越界: {file}");
-                        if (!seenBits.Add(bit))
-                            throw new InvalidOperationException($"聚合字 {pair.Key} 的位号 {bit} 重复: {file}");
-                        if (!signal.Unsupported && string.IsNullOrWhiteSpace(signal.Signal))
-                            throw new InvalidOperationException($"聚合字 {pair.Key} bit{bit} 缺少 signal: {file}");
+                        doc = JsonSerializer.Deserialize<BitWordProfileFile>(File.ReadAllText(file), JsonOpts);
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new InvalidOperationException($"聚合字 Profile 解析失败: {file}", ex);
                     }
 
-                    if (result.ContainsKey(pair.Key))
-                        throw new InvalidOperationException($"聚合字 wordKey 重复: {pair.Key} ({file})");
-                    result[pair.Key] = profile;
+                    if (doc?.Words == null)
+                        continue;
+
+                    foreach (var pair in doc.Words)
+                    {
+                        var profile = pair.Value;
+                        if (string.IsNullOrWhiteSpace(pair.Key))
+                            throw new InvalidOperationException($"聚合字 Profile 缺少 wordKey: {file}");
+                        if (profile.Width is <= 0 or > 16)
+                            throw new InvalidOperationException($"聚合字 {pair.Key} 的 Width 必须在 1..16: {file}");
+
+                        profile.WordKey = pair.Key;
+                        profile.Bits ??= new Dictionary<string, BitWordSignal>(StringComparer.Ordinal);
+                        var seenBits = new HashSet<int>();
+                        foreach (var (bitKey, signal) in profile.Bits)
+                        {
+                            if (!int.TryParse(bitKey, out int bit) || bit < 0 || bit >= profile.Width)
+                                throw new InvalidOperationException($"聚合字 {pair.Key} 的位号 {bitKey} 越界: {file}");
+                            if (!seenBits.Add(bit))
+                                throw new InvalidOperationException($"聚合字 {pair.Key} 的位号 {bit} 重复: {file}");
+                            if (!signal.Unsupported && signal.EffectiveSignals.Count == 0)
+                                throw new InvalidOperationException($"聚合字 {pair.Key} bit{bit} 缺少 signal/signals: {file}");
+                        }
+
+                        if (result.ContainsKey(pair.Key))
+                            throw new InvalidOperationException($"聚合字 wordKey 重复: {pair.Key} ({file})");
+                        result[pair.Key] = profile;
+                    }
                 }
             }
 

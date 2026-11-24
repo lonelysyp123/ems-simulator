@@ -1,0 +1,26 @@
+{
+  "words": {
+    "ModuleWarningWord1": {
+      "width": 16,
+      "bits": {
+        "0":  { "signals": ["InsulationAlarm"], "description": "总线1绝缘低" },
+        "1":  { "signals": ["InsulationAlarm"], "description": "总线2绝缘低" },
+        "5":  { "signals": ["InternalOverTemp"], "description": "J板过温" },
+        "6":  { "signals": ["DriveFault"], "description": "相R驱动线松动" },
+        "7":  { "signals": ["DriveFault"], "description": "相S驱动线松动" },
+        "8":  { "signals": ["DriveFault"], "description": "相T驱动线松动" },
+        "10": { "signals": ["DcSurgeProtectorAbnormal"], "description": "DC SPD" },
+        "12": { "signals": ["AcSurgeProtectorAbnormal"], "description": "AC SPD" }
+      }
+    },
+    "ModuleWarningWord2": {
+      "width": 16,
+      "bits": {
+        "0": { "signals": ["InverterSoftwareOverCurrent"], "description": "CBC警告R" },
+        "1": { "signals": ["InverterSoftwareOverCurrent"], "description": "CBC警告S" },
+        "2": { "signals": ["InverterSoftwareOverCurrent"], "description": "CBC警告T" },
+        "4": { "signals": ["AcFanAbnormal"], "description": "外部风扇欠流保护" }
+      }
+    }
+  }
+}
