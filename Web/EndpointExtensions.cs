@@ -28,8 +28,8 @@ namespace EssSimulator.Web
                 ready = IsSimulatorReady()
             }));
 
-            app.MapGet("/api/mainline", (TopologyStore topologyStore) =>
-                Results.Ok(MainLineEnricher.Build(topologyStore)));
+            app.MapGet("/api/mainline", (TopologyStore topologyStore, IOptions<SimulatorConfig> simCfg) =>
+                Results.Ok(MainLineEnricher.Build(topologyStore, simCfg.Value)));
 
             app.MapGet("/api/battery/calc-mode", () =>
                 Results.Ok(new { cellPhysicsEnabled = BatteryCalcMode.CellPhysicsEnabled }));

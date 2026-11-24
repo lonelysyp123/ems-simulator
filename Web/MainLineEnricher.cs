@@ -1,3 +1,4 @@
+using EssSimulator.Configuration;
 using EssSimulator.Core;
 using EssSimulator.Display;
 using EssSimulator.EssDeviceSimModel;
@@ -11,14 +12,14 @@ namespace EssSimulator.Web
     /// <summary>为主接线 Web 视图补充 PCS/BMS 展示字段（对齐原 TUI 主接线图信息量）。</summary>
     public static class MainLineEnricher
     {
-        public static MainLineViewModel Build(TopologyStore? topologyStore = null)
+        public static MainLineViewModel Build(TopologyStore? topologyStore = null, SimulatorConfig? simCfg = null)
         {
             int channelCount = ResolveEssChannelCount(
                 GuiSimDataAccess.GetEssUnitCount(),
                 GuiSimDataAccess.GetPvUnitCount());
             int unitCount = channelCount <= 0 ? 0 : GuiSimDataAccess.GetPhysicalUnitCount();
             var snap = GuiElectricalReader.ReadMainLine(0, unitCount);
-            return Build(snap, channelCount, topologyStore);
+            return Build(snap, channelCount, topologyStore, simCfg);
         }
 
         /// <summary>
@@ -38,7 +39,8 @@ namespace EssSimulator.Web
         public static MainLineViewModel Build(
             MainLineSnapshot snap,
             int? channelCountOverride = null,
-            TopologyStore? topologyStore = null)
+            TopologyStore? topologyStore = null,
+            SimulatorConfig? simCfg = null)
         {
             int channelCount = channelCountOverride ?? ResolveEssChannelCount(
                 GuiSimDataAccess.GetEssUnitCount(),
@@ -72,7 +74,7 @@ namespace EssSimulator.Web
                 MeterThreePhase = snap.MeterThreePhase,
                 BlackStartSummary = GuiStatusFormatters.BuildBlackStartSwitchSummary(0, channelCount),
                 MainBreakerLabel = FormatBreaker(snap.MainBreakerClosed, snap.MainBreakerTripped),
-                Units = snap.Units.Select(u => EnrichUnit(u, channelCount)).ToList(),
+                Units = snap.Units.Select(u => EnrichUnit(u, channelCount, simCfg)).ToList(),
                 PvUnits = ReadPvUnits(),
                 MvBreakerClosed = MvBreakerProtocolState.Copy()
             };
@@ -116,7 +118,7 @@ namespace EssSimulator.Web
             }
         }
 
-        private static MainLineUnitViewModel EnrichUnit(UnitBranchSnapshot u, int channelCount)
+        private static MainLineUnitViewModel EnrichUnit(UnitBranchSnapshot u, int channelCount, SimulatorConfig? simCfg)
         {
             var layout = GuiSimDataAccess.GetPcsPerUnit();
             int baseIdx = EssDeviceSimModel.PcsUnitLayout.BaseIndexOfUnit(layout, u.UnitIndex);
@@ -128,10 +130,15 @@ namespace EssSimulator.Web
                 if (idx >= channelCount) break;
                 channels.Add(BuildChannel(idx, u.UnitIndex, s, u.PcsChannels[s]));
             }
+            var unitCfg = simCfg?.Devices is { Count: > 0 } devices && u.UnitIndex < devices.Count
+                ? devices[u.UnitIndex]
+                : null;
             var vm = new MainLineUnitViewModel
             {
                 UnitIndex = u.UnitIndex,
                 UnitNumber = u.UnitIndex + 1,
+                HasUnitBreaker = unitCfg?.HasUnitBreaker ?? true,
+                HasUnitMeter = unitCfg?.HasUnitMeter ?? true,
                 UnitBreakerClosed = u.UnitBreakerClosed,
                 UnitBreakerTripped = u.UnitBreakerTripped,
                 UnitBreakerLabel = FormatBreaker(u.UnitBreakerClosed, u.UnitBreakerTripped),
@@ -409,6 +416,10 @@ namespace EssSimulator.Web
     {
         public int UnitIndex { get; set; }
         public int UnitNumber { get; set; }
+        /// <summary>组态/配置是否绑定单元断路器；false 时前端不再显示合成单元断路器。</summary>
+        public bool HasUnitBreaker { get; set; } = true;
+        /// <summary>组态/配置是否绑定单元电表；false 时前端不再显示合成单元电表。</summary>
+        public bool HasUnitMeter { get; set; } = true;
         public bool UnitBreakerClosed { get; set; }
         public bool UnitBreakerTripped { get; set; }
         public string UnitBreakerLabel { get; set; } = "";

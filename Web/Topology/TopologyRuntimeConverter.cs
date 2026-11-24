@@ -169,6 +169,15 @@ namespace EssSimulator.Web.Topology
                         TopologyParamHelper.GetString(n.Parameters, "emuId") == emuSource.Id)
                     .OrderBy(n => n.Y).ThenBy(n => n.X)
                     .FirstOrDefault();
+                // 非双耳单元变：优先使用组态中绑定到该 EMU 的变压器节点，
+                // 保证图上容量/变比/损耗与运行时模型是同一份参数。
+                var unitXfNode = project.Nodes
+                    .Where(n =>
+                        string.Equals(n.TemplateId, "transformer", StringComparison.OrdinalIgnoreCase) &&
+                        TopologyParamHelper.GetString(n.Parameters, "emuId") == emuSource.Id)
+                    .OrderBy(n => n.Y).ThenBy(n => n.X)
+                    .FirstOrDefault();
+                var unitXfParams = unitXfNode?.Parameters ?? new Dictionary<string, object?>();
                 overlay.UnitTransformer = firstSplit != null
                     ? new UnitTransformerConfig
                     {
@@ -181,20 +190,35 @@ namespace EssSimulator.Web.Topology
                     }
                     : new UnitTransformerConfig
                     {
-                        PrimaryVoltage = TopologyParamHelper.GetDouble(emuSource.Parameters, "unitXfPrimaryV", 35000),
-                        SecondaryVoltage = TopologyParamHelper.GetDouble(emuSource.Parameters, "unitXfSecondaryV", 690),
-                        RatedPower = TopologyParamHelper.GetDouble(emuSource.Parameters, "unitXfRatedKva", 6300)
+                        PrimaryVoltage = TopologyParamHelper.GetDouble(unitXfParams, "primaryVoltage",
+                            TopologyParamHelper.GetDouble(emuSource.Parameters, "unitXfPrimaryV", 35000)),
+                        SecondaryVoltage = TopologyParamHelper.GetDouble(unitXfParams, "secondaryVoltage",
+                            TopologyParamHelper.GetDouble(emuSource.Parameters, "unitXfSecondaryV", 690)),
+                        RatedPower = TopologyParamHelper.GetDouble(unitXfParams, "ratedPowerKva",
+                            TopologyParamHelper.GetDouble(emuSource.Parameters, "unitXfRatedKva", 6300)),
+                        ImpedancePercent = TopologyParamHelper.GetDouble(unitXfParams, "impedancePercent", 4),
+                        NoLoadLoss = TopologyParamHelper.GetDouble(unitXfParams, "noLoadLossW", 100),
+                        LoadLoss = TopologyParamHelper.GetDouble(unitXfParams, "loadLossW", 200)
                     };
+                double acNominal = overlay.UnitTransformer.SecondaryVoltage;
+                double pcsMaxKw = TopologyParamHelper.GetDouble(pcsSource.Parameters, "pcsMaxPowerKw", 1250);
+                double maxCurrent = TopologyParamHelper.GetDouble(pcsSource.Parameters, "maxCurrent", 0);
+                if (maxCurrent <= 0)
+                {
+                    // 未配置时按最大功率与交流额定电压估算，并留 10% 裕量。
+                    maxCurrent = pcsMaxKw * 1000 / (Math.Sqrt(3) * Math.Max(acNominal, 1)) * 1.1;
+                }
                 overlay.Pcs = new PcsPhysicalConfig
                 {
                     RatedPower = TopologyParamHelper.GetDouble(pcsSource.Parameters, "pcsRatedPowerKw", 1250),
-                    MaxPower = TopologyParamHelper.GetDouble(pcsSource.Parameters, "pcsMaxPowerKw", 1250),
+                    MaxPower = pcsMaxKw,
                     Efficiency = TopologyParamHelper.GetDouble(pcsSource.Parameters, "pcsEfficiency", 0.99),
                     DcVoltageRangeMin = TopologyParamHelper.GetDouble(pcsSource.Parameters, "dcVoltageMin", 1000),
                     DcVoltageRangeMax = TopologyParamHelper.GetDouble(pcsSource.Parameters, "dcVoltageMax", 1500),
                     AcVoltageRangeMin = TopologyParamHelper.GetDouble(pcsSource.Parameters, "acVoltageMin", 0),
                     AcVoltageRangeMax = TopologyParamHelper.GetDouble(pcsSource.Parameters, "acVoltageMax", 0),
-                    AcVoltageNominal = overlay.UnitTransformer.SecondaryVoltage
+                    MaxCurrent = maxCurrent,
+                    AcVoltageNominal = acNominal
                 };
             }
             else if (pvBranches.Count > 0)
@@ -615,6 +639,8 @@ namespace EssSimulator.Web.Topology
                 CellNominalVoltage = TopologyParamHelper.GetDouble(p, "cellNominalVoltage", 3.2),
                 CellNominalCapacity = TopologyParamHelper.GetDouble(p, "cellNominalCapacity", 314),
                 CellInitialSoc = TopologyParamHelper.GetDouble(p, "cellInitialSoc", 0.5),
+                PackInternalResistance = TopologyParamHelper.GetDouble(p, "packInternalResistance", 0.05),
+                ClusterInternalResistance = TopologyParamHelper.GetDouble(p, "clusterInternalResistance", 0.1),
                 RackInternalResistance = TopologyParamHelper.GetDouble(p, "rackInternalResistance", 0.02)
             };
         }
