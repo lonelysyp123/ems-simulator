@@ -82,9 +82,35 @@ public class BmsPointCatalogLoaderTests
     {
         var pointMap = new ModbusPointMap(GtBankCsvPath, "simBms1", clusterCount: 1);
 
-        Assert.Empty(pointMap.DataMaps);
+        Assert.Equal(460, pointMap.RawMaps[0].Length);
+        Assert.Equal(146, pointMap.DataMaps.Count);
+        Assert.Equal(152, pointMap.ControlMaps.Count);
         Assert.Equal(920, pointMap.RackDataMaps.Count);
         Assert.Equal(920, pointMap.RackParamModelLookup.Count);
+
+        var bankFirst = pointMap.DataMaps[0];
+        Assert.Equal(4, bankFirst.FunctionCode);
+        Assert.Equal(1, bankFirst.Address);
+        Assert.Equal("u16", bankFirst.Type);
+        Assert.Equal(16, bankFirst.Size);
+        Assert.Equal(10, bankFirst.Scale);
+        Assert.Equal("电池簇电压", bankFirst.Description);
+
+        var totalSoc = pointMap.DataMaps.First(e => e.ParamName == "b1_3");
+        Assert.Equal(3, totalSoc.Address);
+        Assert.Equal("u16", totalSoc.Type);
+        Assert.Contains("BatteryStacks[0].SOC", pointMap.ParamModelLookup["b1_3"].Arg1);
+        var energy = pointMap.DataMaps.First(e => e.ParamName == "b1_75");
+        Assert.Equal(59, energy.Address);
+        Assert.Equal("u32", energy.Type);
+        Assert.Equal(32, energy.Size);
+        Assert.Equal(16, pointMap.ControlMaps.First(e => e.ParamName == "b7_297").FunctionCode);
+        var alarm = pointMap.RawMaps[0].First(e => e.ParamName == "b4_146");
+        Assert.Equal(2, alarm.FunctionCode);
+        Assert.Equal("bool", alarm.Type);
+        Assert.Equal(1, alarm.Size);
+        Assert.Equal(266, pointMap.RawMaps[0][^1].Address);
+        Assert.Equal("b18_1380", pointMap.RawMaps[0][^1].ParamName);
 
         var first = pointMap.RackDataMaps[0];
         Assert.Equal(4, first.FunctionCode);
