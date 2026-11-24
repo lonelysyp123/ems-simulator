@@ -26,6 +26,22 @@ public class BmsPointCatalogLoaderTests
         }
     }
 
+    private static string GtBankCsvPath
+    {
+        get
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "EssSimulator.sln")))
+                    return Path.Combine(dir.FullName, "pointmaps", "models", "bms", "gt", "bms_bank.csv");
+                dir = dir.Parent;
+            }
+
+            throw new DirectoryNotFoundException("找不到仓库根目录");
+        }
+    }
+
     [Fact]
     public void FromPointMap_simBms1_HasGridConnectControlForYt0()
     {
@@ -59,5 +75,42 @@ public class BmsPointCatalogLoaderTests
         Assert.Equal(
             "bms1.BatteryStacks[0].Cluseter[0].Thresholds.CellOvervoltageThreshold1",
             threshold.ResolvePath(0));
+    }
+
+    [Fact]
+    public void GtModel_Loads_260_Cell_Voltage_Temp_Soc_Soh_RackBlock()
+    {
+        var pointMap = new ModbusPointMap(GtBankCsvPath, "simBms1", clusterCount: 1);
+
+        Assert.Empty(pointMap.DataMaps);
+        Assert.Equal(920, pointMap.RackDataMaps.Count);
+        Assert.Equal(920, pointMap.RackParamModelLookup.Count);
+
+        var first = pointMap.RackDataMaps[0];
+        Assert.Equal(4, first.FunctionCode);
+        Assert.Equal(1000, first.Address);
+        Assert.Equal("int16", first.Type);
+        Assert.Equal(16, first.Size);
+        Assert.Equal(1000, first.Scale);
+        Assert.Equal("单体电压1", first.Description);
+
+        Assert.Contains("CellVoltages[0]", pointMap.RackParamModelLookup["rack1"].Arg1);
+        Assert.Contains("CellVoltages[99]", pointMap.RackParamModelLookup["rack100"].Arg1);
+        Assert.Contains("CellVoltages[100]", pointMap.RackParamModelLookup["rack101"].Arg1);
+        Assert.Contains("CellVoltages[259]", pointMap.RackParamModelLookup["rack260"].Arg1);
+
+        Assert.Equal(2000, pointMap.RackDataMaps.First(e => e.ParamName == "rack261").Address);
+        Assert.Equal(2100, pointMap.RackDataMaps.First(e => e.ParamName == "rack361").Address);
+        Assert.Equal(500, pointMap.RackDataMaps.First(e => e.ParamName == "rack391").Address);
+        Assert.Equal(3000, pointMap.RackDataMaps.First(e => e.ParamName == "rack401").Address);
+        Assert.Equal(4000, pointMap.RackDataMaps.First(e => e.ParamName == "rack661").Address);
+        Assert.Equal(4259, pointMap.RackDataMaps[^1].Address);
+
+        var catalog = PointCatalogLoader.FromPointMap(pointMap, "simBms1");
+        Assert.Equal(920, catalog.RackTelemetryPoints.Count);
+        Assert.Empty(catalog.RackControlPoints);
+        Assert.Contains("rackId", catalog.RackTelemetryPoints[0].BindingPathTemplate, StringComparison.Ordinal);
+        Assert.Contains("Measurements.SOC", catalog.RackTelemetryPoints.First(p => p.ParamName == "rack401").BindingPathTemplate);
+        Assert.Contains("Measurements.SOH", catalog.RackTelemetryPoints.First(p => p.ParamName == "rack661").BindingPathTemplate);
     }
 }

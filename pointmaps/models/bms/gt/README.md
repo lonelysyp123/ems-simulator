@@ -1,0 +1,30 @@
+# GT BMS 点表模板
+
+## 文件
+
+- `bms_rack.csv`：按单体电压、单体温度、电池箱温度、单体 SOC、单体 SOH 分组展开的 Rack 级点表。
+- `bms_bank.csv`：暂只保留表头，Bank 级点位后续补充。
+- `model.json`：模板元数据。
+
+## bms_rack 地址范围
+
+| 分组 | 地址范围 | 点数 | 说明 |
+|---|---|---:|---|
+| 单体电压 1–100 | 1000–1099 | 100 | `CellVoltages[0..99]` |
+| 单体电压 101–200 | 1100–1199 | 100 | `CellVoltages[100..199]` |
+| 单体电压 201–260 | 1200–1259 | 60 | `CellVoltages[200..259]` |
+| 单体温度 1–100 | 2000–2099 | 100 | `CellTemperatures[0..99]` |
+| 单体温度 101–130 | 2100–2129 | 30 | `CellTemperatures[100..129]` |
+| 电池箱温度 1–10 | 500–509 | 10 | `PositivePoleTemperatures[0..9]` |
+| 单体 SOC 1–100 | 3000–3099 | 100 | `Measurements.SOC` |
+| 单体 SOC 101–200 | 3100–3199 | 100 | `Measurements.SOC` |
+| 单体 SOC 201–260 | 3200–3259 | 60 | `Measurements.SOC` |
+| 单体 SOH 1–100 | 4000–4099 | 100 | `Measurements.SOH` |
+| 单体 SOH 101–200 | 4100–4199 | 100 | `Measurements.SOH` |
+| 单体 SOH 201–260 | 4200–4259 | 60 | `Measurements.SOH` |
+
+## 说明
+
+- 截图中「单体温度 101–130」的寄存器数量为 40，但只有 30 个单体温度点；本模板先填 2100–2129 的 30 个实际点，2130–2139 作为预留寄存器未写入 CSV。
+- 当前 BMS DTO 没有单体级 SOC/SOH 字典，SOC/SOH 行暂时统一绑定到簇级 `Measurements.SOC` / `Measurements.SOH`；后续模型增加单体级字段后再替换 `ModelSim`。
+- 单体电压/温度按 `int16`、缩放 1000/10 配置；SOC/SOH 按 `u16`、缩放 1000 配置。
