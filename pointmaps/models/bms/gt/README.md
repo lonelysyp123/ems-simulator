@@ -3,8 +3,17 @@
 ## 文件
 
 - `bms_rack.csv`：按单体电压、单体温度、电池箱温度、单体 SOC、单体 SOH 分组展开的 Rack 级点表。
-- `bms_bank.csv`：暂只保留表头，Bank 级点位后续补充。
+- `bms_bank.csv`：按《4-高特BMS-Cluster-2026.9.2-已确认.xlsx》参数列表导入的 Bank 级点表，共 460 点。
 - `model.json`：模板元数据。
+
+## bms_bank 内容
+
+- 分组：real1~real4、alarm1~alarm4、set1~set6、new1~new4，共 18 组、460 个参数。
+- 功能码：遥测 `4`、告警 `2`、写参数 `16`（工作簿 `WriteFunCode`）。
+- 数据类型：`UInt_AB -> u16`、`Int_AB -> int16`、`Long_ABCD -> u32/32bit`、`yx -> bool/1bit`。
+- 已绑定核心遥测：总压、总 SOC、总 SOH、绝缘 R+/R-、单体电压/SOC/SOH 极值、累计充放电量等 18 点。
+- 其余点位先保留地址、名称、类型、缩放，`ModelSim=0`，后续按 DTO 字段逐点绑定。
+- 工作簿中的 `BitOffset`、`Formula`、`Offset` 尚未进入 CSV schema；带位偏移/公式的点位暂时只保留地址和说明，运行时不做位提取或偏移换算。
 
 ## bms_rack 地址范围
 

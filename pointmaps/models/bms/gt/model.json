@@ -1,5 +1,5 @@
 {
   "id": "gt",
   "name": "GT",
-  "description": "GT BMS 点表模板：bms_rack 按单体电压、单体温度、电池箱温度、单体 SOC、单体 SOH 分组；bms_bank 待补"
+  "description": "GT BMS 点表模板：bms_bank 460 点（real/alarm/set）、bms_rack 单体电压/温度/SOC/SOH；核心遥测已绑定，其余待逐点补 ModelSim"
 }
