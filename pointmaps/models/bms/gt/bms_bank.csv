@@ -26,13 +26,13 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Offset,Description,ModelSim
 4,10,u16,16,b1_25,1,0,DO7户外柜故障指示灯状态 (bit6),0
 4,10,u16,16,b1_26,1,0,DO8PCS急停 (bit7),0
 4,11,u16,16,b1_27,1,0,实际温度采集点数,0
-4,12,u16,16,b1_28,1,0,电池最高温度,0
+4,12,u16,16,b1_28,10,400,电池最高温度,model=4|arg1=bmsdeviceId.BatteryStacks[0].MaxCellTemp|arg2=|arg3=|arg4=10
 4,13,u16,16,b1_29,1,0,电池最高温度所在模块号,0
 4,14,u16,16,b1_30,1,0,电池最高温度模块内序号,0
-4,15,u16,16,b1_31,1,0,电池最低温度,0
+4,15,u16,16,b1_31,10,400,电池最低温度,model=4|arg1=bmsdeviceId.BatteryStacks[0].MinCellTemp|arg2=|arg3=|arg4=10
 4,16,u16,16,b1_32,1,0,电池最低温度所在模块号,0
 4,17,u16,16,b1_33,1,0,电池最低温度模块内序号,0
-4,18,u16,16,b1_34,1,0,电池平均温度,0
+4,18,u16,16,b1_34,10,400,电池平均温度,model=4|arg1=bmsdeviceId.BatteryStacks[0].AvgCellTemp|arg2=|arg3=|arg4=10
 4,19,u16,16,b1_35,1,0,电池组电池总节数,model=4|arg1=bmsdeviceId.BatteryStacks[0].ManagedCellCount|arg2=|arg3=|arg4=1
 4,20,u16,16,b1_36,1000,0,单体平均电压,model=4|arg1=bmsdeviceId.BatteryStacks[0].AvgCellVoltage|arg2=|arg3=|arg4=1000
 4,21,u16,16,b1_37,1000,0,最高单体电压,model=4|arg1=bmsdeviceId.BatteryStacks[0].MaxCellVoltage|arg2=|arg3=|arg4=1000
@@ -62,13 +62,13 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Offset,Description,ModelSim
 4,45,u16,16,b1_61,1,0,最低单体内阻,0
 4,46,u16,16,b1_62,1,0,最低单体内阻所在模块号,0
 4,47,u16,16,b1_63,1,0,最低单体内阻模块内序号,0
-4,48,u16,16,b1_64,1,0,电池箱最高温度,0
+4,48,u16,16,b1_64,10,400,电池箱最高温度,model=4|arg1=bmsdeviceId.BatteryStacks[0].MaxCellTemp|arg2=|arg3=|arg4=10
 4,49,u16,16,b1_65,1,0,电池箱最高温度所在模块号,0
 4,50,u16,16,b1_66,1,0,电池箱最高温度模块内序号,0
-4,51,u16,16,b1_67,1,0,电池箱最低温度,0
+4,51,u16,16,b1_67,10,400,电池箱最低温度,model=4|arg1=bmsdeviceId.BatteryStacks[0].MinCellTemp|arg2=|arg3=|arg4=10
 4,52,u16,16,b1_68,1,0,电池箱最低温度所在模块号,0
 4,53,u16,16,b1_69,1,0,电池箱最低温度模块内序号,0
-4,54,u16,16,b1_70,1,0,电池箱箱平均温度,0
+4,54,u16,16,b1_70,10,400,电池箱箱平均温度,model=4|arg1=bmsdeviceId.BatteryStacks[0].AvgCellTemp|arg2=|arg3=|arg4=10
 4,55,u16,16,b1_71,10,0,电池模组最高电压值,0
 4,56,u16,16,b1_72,1,0,电池模组最高电压序号,0
 4,57,u16,16,b1_73,10,0,电池模组最低电压值,0
@@ -81,8 +81,8 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Offset,Description,ModelSim
 4,66,u16,16,b1_80,1,0,累计放电次数,0
 4,67,u16,16,b1_81,10,0,电池组负载电压,0
 4,68,u16,16,b1_82,10,0,电池组总电压-备用1,0
-4,69,u16,16,b1_83,1,0,电池组电流值-备用1,0
-4,70,u16,16,b1_84,1,0,电池组电流值-备用2,0
+4,69,u16,16,b1_83,10,16000,电池组电流值-备用1,model=4|arg1=bmsdeviceId.BatteryStacks[0].Current|arg2=|arg3=|arg4=10
+4,70,u16,16,b1_84,10,16000,电池组电流值-备用2,model=4|arg1=bmsdeviceId.BatteryStacks[0].Current|arg2=|arg3=|arg4=10
 4,71,u16,16,b1_85,1,0,系统运行心跳,0
 4,72,u16,16,b1_86,1,0,绝缘采集状态,0
 4,73,u16,16,b1_87,1,0,系统禁充 (bit0),0
@@ -123,7 +123,7 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Offset,Description,ModelSim
 4,164,u32,32,b2_122,10,0,单日累计充电电量,0
 4,166,u32,32,b2_123,10,0,单日累计放电电量,0
 4,168,u16,16,b2_124,1,0,熔断器温度,0
-4,169,u16,16,b2_125,1,0,高压箱温度,0
+4,169,u16,16,b2_125,1,40,高压箱温度,model=4|arg1=bmsdeviceId.BatteryStacks[0].Cluseter[0].Measurements.HVB1Temp|arg2=|arg3=|arg4=1
 4,170,u16,16,b2_126,1,0,预留,0
 4,171,u16,16,b2_127,1,0,预留,0
 4,200,u16,16,b3_128,1,0,通讯协议版本号主版本,0

@@ -104,6 +104,17 @@ public class BmsPointCatalogLoaderTests
         Assert.Equal(10, current.Scale);
         Assert.Equal(16000, current.Offset);
         Assert.Contains("BatteryStacks[0].Current", pointMap.ParamModelLookup["b1_2"].Arg1);
+        var maxTemp = pointMap.DataMaps.First(e => e.ParamName == "b1_28");
+        Assert.Equal(10, maxTemp.Scale);
+        Assert.Equal(400, maxTemp.Offset);
+        Assert.Contains("BatteryStacks[0].MaxCellTemp", pointMap.ParamModelLookup["b1_28"].Arg1);
+        var backupCurrent = pointMap.DataMaps.First(e => e.ParamName == "b1_83");
+        Assert.Equal(16000, backupCurrent.Offset);
+        Assert.Contains("BatteryStacks[0].Current", pointMap.ParamModelLookup["b1_83"].Arg1);
+        var hvBoxTemp = pointMap.DataMaps.First(e => e.ParamName == "b2_125");
+        Assert.Equal(1, hvBoxTemp.Scale);
+        Assert.Equal(40, hvBoxTemp.Offset);
+        Assert.Contains("HVB1Temp", pointMap.ParamModelLookup["b2_125"].Arg1);
         var energy = pointMap.DataMaps.First(e => e.ParamName == "b1_75");
         Assert.Equal(59, energy.Address);
         Assert.Equal("u32", energy.Type);
