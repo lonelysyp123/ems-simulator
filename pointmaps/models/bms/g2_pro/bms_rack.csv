@@ -8,8 +8,8 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
 4,53,u16,16,rack7,1,对外报警,model=4|arg1=bmsdeviceId.BatteryStacks[0].Cluseter[rackId].Alarms.RackAlarmSummary1|arg2=|arg3=|arg4=1
 4,54,u16,16,rack8,1,对外报警2,model=4|arg1=bmsdeviceId.BatteryStacks[0].Cluseter[rackId].Alarms.RackAlarmSummary2|arg2=|arg3=|arg4=1
 4,55,u16,16,rack9,1,新增告警,0
-4,88,u16,16,rack10,1,对外预警,model=4|arg1=bmsdeviceId.BatteryStacks[0].Cluseter[rackId].Alarms.RackFaultSummary1|arg2=|arg3=|arg4=1
-4,89,u16,16,rack11,1,对外预警2,model=4|arg1=bmsdeviceId.BatteryStacks[0].Cluseter[rackId].Alarms.RackFaultSummary2|arg2=|arg3=|arg4=1
+4,88,u16,16,rack10,1,对外预警,model=bits|arg1=G2Pro.RackFaultSummary1|arg2=bmsdeviceId.BatteryStacks[0].Cluseter[rackId].Alarms
+4,89,u16,16,rack11,1,对外预警2,model=bits|arg1=G2Pro.RackFaultSummary2|arg2=bmsdeviceId.BatteryStacks[0].Cluseter[rackId].Alarms
 4,90,u16,16,rack12,1,新增预警,0
 4,123,u16,16,rack13,1,DO状态,0
 4,124,u16,16,rack14,1,DI状态,0

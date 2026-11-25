@@ -66,6 +66,7 @@ namespace EssSimulator.DataExchange
 
             _effects = new ControlEffectRegistry();
             var telemetryPlugins = new TelemetryPluginRegistry();
+            telemetryPlugins.Register(new BitWordPlugin(BitWordProfileCatalog.Load()));
             string serverName = deviceInfo.name ?? string.Empty;
             if (IsEmuLikeDevice(serverName))
             {
@@ -103,7 +104,9 @@ namespace EssSimulator.DataExchange
                     _simulation,
                     _modbusAdapter,
                     clusterCount,
-                    deviceInfo.slaveId);
+                    deviceInfo.slaveId,
+                    catalog.RackPluginPoints,
+                    telemetryPlugins);
             }
 
             _controlPipeline = new ControlPipeline(

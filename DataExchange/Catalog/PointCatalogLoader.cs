@@ -87,6 +87,21 @@ namespace EssSimulator.DataExchange.Catalog
                 if (string.IsNullOrWhiteSpace(model.Arg1))
                     continue;
 
+                // model=bits：按 word-profiles.json 的位定义，从仿真布尔量组字。
+                if (string.Equals(model.ModelType, "bits", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrWhiteSpace(model.Arg2))
+                        continue;
+                    pluginPoints.Add(new PluginPointBinding
+                    {
+                        Entry = entry,
+                        ParamName = entry.ParamName,
+                        WordKey = model.Arg1,
+                        DeviceRoot = model.Arg2
+                    });
+                    continue;
+                }
+
                 // model=sum：遥测值 = 各路径之和（arg1 支持分号分隔多路径，arg2 为经典第二路径），不走单路径反射绑定
                 if (string.Equals(model.ModelType, SumPointBinding.ModelType, StringComparison.OrdinalIgnoreCase))
                 {
@@ -176,7 +191,8 @@ namespace EssSimulator.DataExchange.Catalog
 
                 // sum/max 点位仅供遥测，不作为控制目标
                 if (string.Equals(model.ModelType, SumPointBinding.ModelType, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(model.ModelType, MaxPointBinding.ModelType, StringComparison.OrdinalIgnoreCase))
+                    string.Equals(model.ModelType, MaxPointBinding.ModelType, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(model.ModelType, "bits", StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 var target = DataTarget.ParseBindingPath(model.Arg1);
@@ -198,6 +214,7 @@ namespace EssSimulator.DataExchange.Catalog
 
             var rackTelemetry = new List<RackPointBinding>();
             var rackControl = new List<RackPointBinding>();
+            var rackPluginPoints = new List<RackPluginPointBinding>();
             if (isBms)
             {
                 foreach (var entry in pointMap.RackDataMaps)
@@ -208,6 +225,20 @@ namespace EssSimulator.DataExchange.Catalog
                         continue;
                     if (string.IsNullOrWhiteSpace(model.Arg1))
                         continue;
+
+                    if (string.Equals(model.ModelType, "bits", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (string.IsNullOrWhiteSpace(model.Arg2))
+                            continue;
+                        rackPluginPoints.Add(new RackPluginPointBinding
+                        {
+                            Entry = entry,
+                            ParamName = entry.ParamName,
+                            WordKey = model.Arg1,
+                            DeviceRootTemplate = model.Arg2
+                        });
+                        continue;
+                    }
 
                     // sum/max 仅支持 bank 级点位，rack 级跳过
                     if (string.Equals(model.ModelType, SumPointBinding.ModelType, StringComparison.OrdinalIgnoreCase) ||
@@ -232,7 +263,8 @@ namespace EssSimulator.DataExchange.Catalog
                         continue;
 
                     if (string.Equals(model.ModelType, SumPointBinding.ModelType, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(model.ModelType, MaxPointBinding.ModelType, StringComparison.OrdinalIgnoreCase))
+                        string.Equals(model.ModelType, MaxPointBinding.ModelType, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(model.ModelType, "bits", StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     rackControl.Add(new RackPointBinding
@@ -251,6 +283,7 @@ namespace EssSimulator.DataExchange.Catalog
                 ControlPoints = control,
                 RackTelemetryPoints = rackTelemetry,
                 RackControlPoints = rackControl,
+                RackPluginPoints = rackPluginPoints,
                 PluginPoints = pluginPoints,
                 SumPoints = sumPoints,
                 MaxPoints = maxPoints,
