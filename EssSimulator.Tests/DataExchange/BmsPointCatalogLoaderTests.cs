@@ -82,9 +82,9 @@ public class BmsPointCatalogLoaderTests
     {
         var pointMap = new ModbusPointMap(GtBankCsvPath, "simBms1", clusterCount: 1);
 
-        Assert.Equal(460, pointMap.RawMaps[0].Length);
-        Assert.Equal(146, pointMap.DataMaps.Count);
-        Assert.Equal(152, pointMap.ControlMaps.Count);
+        Assert.Equal(431, pointMap.RawMaps[0].Length);
+        Assert.Equal(126, pointMap.DataMaps.Count);
+        Assert.Equal(143, pointMap.ControlMaps.Count);
         Assert.Equal(920, pointMap.RackDataMaps.Count);
         Assert.Equal(920, pointMap.RackParamModelLookup.Count);
 
@@ -123,6 +123,22 @@ public class BmsPointCatalogLoaderTests
         Assert.Equal(1, minVoltageCell.Scale);
         Assert.Equal(1, minVoltageCell.Offset);
         Assert.Contains("MinCellVoltageCellId", pointMap.ParamModelLookup["b1_42"].Arg1);
+
+        var diWord = pointMap.DataMaps.Single(e => e.FunctionCode == 4 && e.Address == 9);
+        Assert.Equal("u16", diWord.Type);
+        Assert.Contains("DI状态字", diWord.Description);
+        Assert.Contains("bit0=DI1总正继电器反馈", diWord.Description);
+        Assert.Contains("bit7=DI8户外柜气溶胶状态", diWord.Description);
+        Assert.Single(pointMap.DataMaps.Where(e => e.FunctionCode == 4 && e.Address == 10));
+        Assert.Single(pointMap.DataMaps.Where(e => e.FunctionCode == 4 && e.Address == 73));
+
+        var doControl = pointMap.ControlMaps.Single(e => e.FunctionCode == 16 && e.Address == 101);
+        Assert.Contains("DO控制字", doControl.Description);
+        Assert.Contains("bit7=DO8控制", doControl.Description);
+        var powerCommand = pointMap.ControlMaps.Single(e => e.FunctionCode == 16 && e.Address == 100);
+        Assert.Contains("85=上电", powerCommand.Description);
+        Assert.Contains("170=下电", powerCommand.Description);
+
         var energy = pointMap.DataMaps.First(e => e.ParamName == "b1_75");
         Assert.Equal(59, energy.Address);
         Assert.Equal("u32", energy.Type);

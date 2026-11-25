@@ -3,12 +3,15 @@
 ## 文件
 
 - `bms_rack.csv`：按单体电压、单体温度、电池箱温度、单体 SOC、单体 SOH 分组展开的 Rack 级点表。
-- `bms_bank.csv`：按《4-高特BMS-Cluster-2026.9.2-已确认.xlsx》参数列表导入的 Bank 级点表，共 460 点。
+- `bms_bank.csv`：按《4-高特BMS-Cluster-2026.9.2-已确认.xlsx》参数列表导入的 Bank 级点表，合并 bit 点后共 431 行。
 - `model.json`：模板元数据。
 
 ## bms_bank 内容
 
-- 分组：real1~real4、alarm1~alarm4、set1~set6、new1~new4，共 18 组、460 个参数。
+- 分组：real1~real4、alarm1~alarm4、set1~set6、new1~new4，共 18 组。
+- 原 460 个参数中，同一功能码/地址的 bit 点已合并为 431 个寄存器点。
+- 合并示例：地址 9 的 DI 状态字、地址 10 的 DO 状态字、地址 73 的系统状态字、地址 101 的 DO 控制字；Description 中列出 `bitN=含义`。
+- 地址 100 的三个上下电命令合并为一个点，Description 说明 `85=上电, 170=下电`。
 - 功能码：遥测 `4`、告警 `2`、写参数 `16`（工作簿 `WriteFunCode`）。
 - 数据类型：`UInt_AB -> u16`、`Int_AB -> int16`、`Long_ABCD -> u32/32bit`、`yx -> bool/1bit`。
 - 已绑定核心遥测：总压、总电流、总 SOC、总 SOH、绝缘 R+/R-、单体电压/SOC/SOH 极值、温度极值/平均、累计充放电量等 28 点。
