@@ -106,31 +106,34 @@
           </p>
           <el-form label-width="140px" size="default" class="form" :disabled="busy">
             <el-form-item v-for="t in selectableDeviceTypes" :key="t.id" :label="t.name">
-              <el-select
-                v-model="deviceSelection[t.id]"
-                :placeholder="t.id === 'lc' ? '未选型（片段拼装）' : '未选型（兜底点表）'"
-                clearable
-                style="width: 360px"
-                :disabled="busy"
-              >
-                <el-option
-                  v-for="m in t.models"
-                  :key="m.id"
-                  :label="m.name"
-                  :value="m.id"
+              <div class="device-model-control">
+                <el-select
+                  v-model="deviceSelection[t.id]"
+                  :placeholder="t.id === 'lc' ? '未选型（片段拼装）' : '未选型（兜底点表）'"
+                  clearable
+                  style="width: 360px; flex: 1 1 360px; min-width: 180px"
+                  :disabled="busy"
                 >
-                  <span>{{ m.name }}</span>
-                  <span v-if="m.description" style="float:right; color:#909399; font-size:12px">{{ m.description }}</span>
-                </el-option>
-              </el-select>
-              <el-tag
-                v-if="pointmapEntry(t.id)"
-                :type="pointmapEntry(t.id).source === 'selection' ? 'success' : 'info'"
-                size="small"
-                style="margin-left:8px"
-              >
-                当前：{{ pointmapEntry(t.id).modelName || pointmapEntry(t.id).modelId || '兜底点表' }}
-              </el-tag>
+                  <el-option
+                    v-for="m in t.models"
+                    :key="m.id"
+                    :label="m.name"
+                    :value="m.id"
+                  >
+                    <span>{{ m.name }}</span>
+                    <span v-if="m.description" style="float:right; color:#909399; font-size:12px">{{ m.description }}</span>
+                  </el-option>
+                </el-select>
+                <el-tag
+                  v-if="pointmapEntry(t.id)"
+                  :type="pointmapEntry(t.id).source === 'selection' ? 'success' : 'info'"
+                  size="small"
+                  class="current-model-tag"
+                  :title="`当前：${pointmapEntry(t.id).modelName || pointmapEntry(t.id).modelId || '兜底点表'}`"
+                >
+                  当前：{{ pointmapEntry(t.id).modelName || pointmapEntry(t.id).modelId || '兜底点表' }}
+                </el-tag>
+              </div>
             </el-form-item>
             <el-form-item>
               <el-button
@@ -587,6 +590,26 @@ onMounted(reloadAll)
 .desc code, .tips code { background: #f4f4f5; padding: 1px 6px; border-radius: 3px; }
 .actions { display: flex; gap: 8px; flex-shrink: 0; }
 .form { max-width: 640px; margin-top: 8px; }
+.device-model-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.current-model-tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 46%;
+  overflow: hidden;
+}
+.current-model-tag :deep(.el-tag__content) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .tips {
   margin: 0;
   padding-left: 18px;
