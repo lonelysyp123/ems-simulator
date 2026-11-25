@@ -115,6 +115,14 @@ public class BmsPointCatalogLoaderTests
         Assert.Equal(1, hvBoxTemp.Scale);
         Assert.Equal(40, hvBoxTemp.Offset);
         Assert.Contains("HVB1Temp", pointMap.ParamModelLookup["b2_125"].Arg1);
+        var maxTempPack = pointMap.DataMaps.First(e => e.ParamName == "b1_29");
+        Assert.Equal(1, maxTempPack.Scale);
+        Assert.Equal(1, maxTempPack.Offset);
+        Assert.Contains("MaxCellTempPackId", pointMap.ParamModelLookup["b1_29"].Arg1);
+        var minVoltageCell = pointMap.DataMaps.First(e => e.ParamName == "b1_42");
+        Assert.Equal(1, minVoltageCell.Scale);
+        Assert.Equal(1, minVoltageCell.Offset);
+        Assert.Contains("MinCellVoltageCellId", pointMap.ParamModelLookup["b1_42"].Arg1);
         var energy = pointMap.DataMaps.First(e => e.ParamName == "b1_75");
         Assert.Equal(59, energy.Address);
         Assert.Equal("u32", energy.Type);
