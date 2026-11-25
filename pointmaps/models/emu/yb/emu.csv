@@ -28,8 +28,8 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
 4,229,int16,16,yc27,1,当前进度,0
 4,230,u32,32,yc28,1000,交流累计充电电量,model=4|arg1=emuDeviceId.PcsList[pcsIndex].TotalChargeEnergy|arg2=|arg3=|arg4=1000
 4,232,u32,32,yc29,1000,交流累计放电电量,model=4|arg1=emuDeviceId.PcsList[pcsIndex].TotalDischargeEnergy|arg2=|arg3=|arg4=1000
-4,234,u32,32,yc30,1000,直流累计充电电量,0
-4,236,u32,32,yc31,1000,直流累计放电电量,0
+4,234,u32,32,yc30,1000,直流累计充电电量,model=4|arg1=emuDeviceId.PcsList[pcsIndex].DcTotalChargeEnergy|arg2=|arg3=|arg4=1000
+4,236,u32,32,yc31,1000,直流累计放电电量,model=4|arg1=emuDeviceId.PcsList[pcsIndex].DcTotalDischargeEnergy|arg2=|arg3=|arg4=1000
 4,238,u16,16,yc32,1,通讯状态字,0
 4,239,u16,16,yc33,1,系统时钟-秒,0
 4,240,u16,16,yc34,1,系统时钟:分,0

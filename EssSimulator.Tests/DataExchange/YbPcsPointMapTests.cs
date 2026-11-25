@@ -79,8 +79,20 @@ public class YbPcsPointMapTests
         var pfC = pointMap.DataMaps.First(e => e.Address == 222);
         Assert.Contains("PhaseCPowerFactor", pointMap.ParamModelLookup[pfC.ParamName].Arg1);
 
+        var dcCharge = pointMap.DataMaps.First(e => e.Address == 234);
+        Assert.Equal(1000, dcCharge.Scale);
+        Assert.Contains("DcTotalChargeEnergy", pointMap.ParamModelLookup[dcCharge.ParamName].Arg1);
+        var dcDischarge = pointMap.DataMaps.First(e => e.Address == 236);
+        Assert.Contains("DcTotalDischargeEnergy", pointMap.ParamModelLookup[dcDischarge.ParamName].Arg1);
+
         var pcs = new PcsData();
-        PcsMapper.MapPcsState(new PcsState { ActivePower = 300, ReactivePower = 150 }, pcs, null);
+        PcsMapper.MapPcsState(new PcsState
+        {
+            ActivePower = 300,
+            ReactivePower = 150,
+            DcTotalChargeEnergy = 12.3,
+            DcTotalDischargeEnergy = 4.5
+        }, pcs, null);
         Assert.Equal(100f, pcs.PhaseAActivePower, precision: 3);
         Assert.Equal(100f, pcs.PhaseBActivePower, precision: 3);
         Assert.Equal(100f, pcs.PhaseCActivePower, precision: 3);
@@ -93,6 +105,8 @@ public class YbPcsPointMapTests
         Assert.Equal(pcs.PowerFactor, pcs.PhaseAPowerFactor, precision: 5);
         Assert.Equal(pcs.PowerFactor, pcs.PhaseBPowerFactor, precision: 5);
         Assert.Equal(pcs.PowerFactor, pcs.PhaseCPowerFactor, precision: 5);
+        Assert.Equal(12.3f, pcs.DcTotalChargeEnergy, precision: 3);
+        Assert.Equal(4.5f, pcs.DcTotalDischargeEnergy, precision: 3);
 
         var alarm = pointMap.RawMaps[0].First(e => e.FunctionCode == 4 && e.Address == 609);
         Assert.Equal("yx1", alarm.ParamName);

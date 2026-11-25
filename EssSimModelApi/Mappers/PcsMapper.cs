@@ -81,6 +81,8 @@ namespace EssSimulator.EssSimModelApi.Mappers
 
             dst.TotalChargeEnergy    = (float)src.TotalChargeEnergy;
             dst.TotalDischargeEnergy = (float)src.TotalDischargeEnergy;
+            dst.DcTotalChargeEnergy    = (float)src.DcTotalChargeEnergy;
+            dst.DcTotalDischargeEnergy = (float)src.DcTotalDischargeEnergy;
             dst.DailyChargeEnergy    = (float)src.DailyChargeEnergy;
             dst.DailyDischargeEnergy = (float)src.DailyDischargeEnergy;
 

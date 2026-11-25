@@ -46,6 +46,8 @@ namespace EssSimulator.EssSimModelApi.EnergyManagementSystem
         // 能量统计
         public float TotalChargeEnergy { get; set; }       // 总充电量
         public float TotalDischargeEnergy { get; set; }    // 总放电量
+        public float DcTotalChargeEnergy { get; set; }     // 直流侧累计充电量
+        public float DcTotalDischargeEnergy { get; set; }  // 直流侧累计放电量
         public float DailyChargeEnergy { get; set; }       // 日充电量
         public float DailyDischargeEnergy { get; set; }    // 日放电量
 
