@@ -60,6 +60,10 @@ namespace EssSimulator.EssSimModelApi.Mappers
             dst.PhaseBActivePower = phaseActivePower;
             dst.PhaseCActivePower = phaseActivePower;
             dst.ReactivePower      = (float)src.ReactivePower;
+            float phaseReactivePower = (float)src.ReactivePower / 3f;
+            dst.PhaseAReactivePower = phaseReactivePower;
+            dst.PhaseBReactivePower = phaseReactivePower;
+            dst.PhaseCReactivePower = phaseReactivePower;
             // 可用容量（%）：从所属电池堆 SOC 推导（无 BMS 关联时回退 100）
             dst.AvailableCapacity  = bms != null ? (float)Math.Clamp(bms.GetRackSOC() * 100.0, 0, 100) : 100f;
 

@@ -10,9 +10,9 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
 4,209,int16,16,yc9,-10,B相输出有功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseBActivePower|arg2=|arg3=|arg4=-10
 4,210,int16,16,yc10,-10,C相输出有功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseCActivePower|arg2=|arg3=|arg4=-10
 4,211,int16,16,yc11,-10,总输出有功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].ActivePower|arg2=|arg3=|arg4=-10
-4,212,int16,16,yc12,-10,A相输出无功功率,0
-4,213,int16,16,yc13,-10,B相输出无功功率,0
-4,214,int16,16,yc14,-10,C相输出无功功率,0
+4,212,int16,16,yc12,-10,A相输出无功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseAReactivePower|arg2=|arg3=|arg4=-10
+4,213,int16,16,yc13,-10,B相输出无功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseBReactivePower|arg2=|arg3=|arg4=-10
+4,214,int16,16,yc14,-10,C相输出无功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseCReactivePower|arg2=|arg3=|arg4=-10
 4,215,int16,16,yc15,-10,总输出无功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].ReactivePower|arg2=|arg3=|arg4=-10
 4,216,u16,16,yc16,10,A相输出视在功率,0
 4,217,u16,16,yc17,10,B相输出视在功率,0
