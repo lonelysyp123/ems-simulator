@@ -74,6 +74,10 @@ namespace EssSimulator.EssSimModelApi.Mappers
             dst.PhaseBApparentPower = phaseApparentPower;
             dst.PhaseCApparentPower = phaseApparentPower;
             dst.PowerFactor = denom > 0 ? (float)(src.ActivePower / denom) : 0f;
+            // 功率因数是无量纲比值，不做 1/3 分摊；三相平衡时各相与总功率因数相同。
+            dst.PhaseAPowerFactor = dst.PowerFactor;
+            dst.PhaseBPowerFactor = dst.PowerFactor;
+            dst.PhaseCPowerFactor = dst.PowerFactor;
 
             dst.TotalChargeEnergy    = (float)src.TotalChargeEnergy;
             dst.TotalDischargeEnergy = (float)src.TotalDischargeEnergy;

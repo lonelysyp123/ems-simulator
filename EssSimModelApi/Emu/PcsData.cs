@@ -39,6 +39,9 @@ namespace EssSimulator.EssSimModelApi.EnergyManagementSystem
         public float PhaseBReactivePower { get; set; }     // B相无功功率
         public float PhaseCReactivePower { get; set; }     // C相无功功率
         public float PowerFactor { get; set; }             // 功率因数
+        public float PhaseAPowerFactor { get; set; }       // A相功率因数
+        public float PhaseBPowerFactor { get; set; }       // B相功率因数
+        public float PhaseCPowerFactor { get; set; }       // C相功率因数
 
         // 能量统计
         public float TotalChargeEnergy { get; set; }       // 总充电量

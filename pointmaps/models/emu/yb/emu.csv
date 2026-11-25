@@ -18,9 +18,9 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
 4,217,u16,16,yc17,10,B相输出视在功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseBApparentPower|arg2=|arg3=|arg4=10
 4,218,u16,16,yc18,10,C相输出视在功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseCApparentPower|arg2=|arg3=|arg4=10
 4,219,u16,16,yc19,10,总输出视在功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].ApparentPower|arg2=|arg3=|arg4=10
-4,220,int16,16,yc20,1000,输出A相功率因数,0
-4,221,int16,16,yc21,1000,输出B相功率因数,0
-4,222,int16,16,yc22,1000,输出C相功率因数,0
+4,220,int16,16,yc20,1000,输出A相功率因数,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseAPowerFactor|arg2=|arg3=|arg4=1000
+4,221,int16,16,yc21,1000,输出B相功率因数,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseBPowerFactor|arg2=|arg3=|arg4=1000
+4,222,int16,16,yc22,1000,输出C相功率因数,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseCPowerFactor|arg2=|arg3=|arg4=1000
 4,223,int16,16,yc23,1000,输出总功率因数,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PowerFactor|arg2=|arg3=|arg4=1000
 4,224,int16,16,yc24,10,直流输入功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].BatteryPower|arg2=|arg3=|arg4=10
 4,225,int16,16,yc25,10,直流输入电压,model=4|arg1=emuDeviceId.PcsList[pcsIndex].BatteryVoltage|arg2=|arg3=|arg4=10
