@@ -1,0 +1,66 @@
+using EssSimulator.DataExchange.Catalog;
+using EssSimulator.Protocol.Modbus;
+
+namespace EssSimulator.Tests.DataExchange;
+
+/// <summary>英博 PCS yb 点表：地址、类型、报警字合并与核心绑定。</summary>
+public class YbPcsPointMapTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "EssSimulator.sln")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("找不到仓库根目录");
+    }
+
+    private static string EmuCsvPath =>
+        Path.Combine(FindRepoRoot(), "pointmaps", "models", "emu", "yb", "emu.csv");
+
+    [Fact]
+    public void Yb_is_discovered_as_emu_model()
+    {
+        var types = DeviceModelRegistry.ListTypes(FindRepoRoot());
+        var emu = types.Single(t => t.Id == "emu");
+        Assert.Contains("yb", emu.Models.Select(m => m.Id));
+    }
+
+    [Fact]
+    public void Yb_has_full_point_table_and_core_bindings()
+    {
+        var pointMap = new ModbusPointMap(EmuCsvPath, "simEmu1");
+
+        Assert.Equal(157, pointMap.RawMaps[0].Length);
+        Assert.Equal(90, pointMap.DataMaps.Count);
+        Assert.Equal(54, pointMap.ControlMaps.Count);
+
+        var voltage = pointMap.DataMaps.First(e => e.Address == 201);
+        Assert.Equal("yc1", voltage.ParamName);
+        Assert.Equal(10, voltage.Scale);
+        Assert.Contains("LineVoltageAB", pointMap.ParamModelLookup["yc1"].Arg1);
+
+        var alarm = pointMap.RawMaps[0].First(e => e.FunctionCode == 4 && e.Address == 609);
+        Assert.Equal("yx1", alarm.ParamName);
+        Assert.Contains("bit0=硬件故障-A 相硬件过流", alarm.Description);
+        Assert.Contains("bit15=硬件故障-环境过温故障", alarm.Description);
+
+        var onOff = pointMap.ControlMaps.First(e => e.Address == 2);
+        Assert.Equal(5, onOff.FunctionCode);
+        Assert.Contains("pcsOnOffSwitch", pointMap.ParamModelLookup[onOff.ParamName].Arg1);
+    }
+
+    [Fact]
+    public void Yb_catalog_compiles_core_controls()
+    {
+        var pointMap = new ModbusPointMap(EmuCsvPath, "simEmu1");
+        var catalog = PointCatalogLoader.FromPointMap(pointMap, "simEmu1");
+
+        Assert.Equal(3, catalog.ControlPoints.Count);
+        Assert.Contains(catalog.ControlPoints, p => p.ParamName == "yk2");
+    }
+}
