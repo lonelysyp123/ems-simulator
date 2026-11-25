@@ -40,6 +40,8 @@ namespace EssSimulator.Protocol.Modbus
         /// <c>unit_10MW=2</c>、<c>unit_5.5MW=1</c>。
         /// </summary>
         public int PairCount { get; set; }
+        /// <summary>型号目录内的聚合字 Profile 文件名（如 word-profiles.json）；为空表示无 Profile。</summary>
+        public string? WordProfiles { get; set; }
         /// <summary>型号点表所在目录（绝对路径）。</summary>
         [JsonIgnore]
         public string Directory { get; set; } = string.Empty;
