@@ -1,4 +1,7 @@
 using EssSimulator.DataExchange.Catalog;
+using EssSimulator.EssDeviceSimModel;
+using EssSimulator.EssSimModelApi.EnergyManagementSystem;
+using EssSimulator.EssSimModelApi.Mappers;
 using EssSimulator.Protocol.Modbus;
 
 namespace EssSimulator.Tests.DataExchange;
@@ -43,6 +46,20 @@ public class YbPcsPointMapTests
         Assert.Equal("yc1", voltage.ParamName);
         Assert.Equal(10, voltage.Scale);
         Assert.Contains("LineVoltageAB", pointMap.ParamModelLookup["yc1"].Arg1);
+
+        var phaseA = pointMap.DataMaps.First(e => e.Address == 208);
+        Assert.Equal(-10, phaseA.Scale);
+        Assert.Contains("PhaseAActivePower", pointMap.ParamModelLookup[phaseA.ParamName].Arg1);
+        var phaseB = pointMap.DataMaps.First(e => e.Address == 209);
+        Assert.Contains("PhaseBActivePower", pointMap.ParamModelLookup[phaseB.ParamName].Arg1);
+        var phaseC = pointMap.DataMaps.First(e => e.Address == 210);
+        Assert.Contains("PhaseCActivePower", pointMap.ParamModelLookup[phaseC.ParamName].Arg1);
+
+        var pcs = new PcsData();
+        PcsMapper.MapPcsState(new PcsState { ActivePower = 300 }, pcs, null);
+        Assert.Equal(100f, pcs.PhaseAActivePower, precision: 3);
+        Assert.Equal(100f, pcs.PhaseBActivePower, precision: 3);
+        Assert.Equal(100f, pcs.PhaseCActivePower, precision: 3);
 
         var alarm = pointMap.RawMaps[0].First(e => e.FunctionCode == 4 && e.Address == 609);
         Assert.Equal("yx1", alarm.ParamName);

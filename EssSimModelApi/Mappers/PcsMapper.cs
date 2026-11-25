@@ -54,6 +54,11 @@ namespace EssSimulator.EssSimModelApi.Mappers
             dst.BatteryPower   = (float)(src.DcVoltage * src.DcCurrent / 1000.0);
 
             dst.ActivePower        = (float)src.ActivePower;
+            // 当前模型按三相平衡处理；后续引入分相功率后可直接替换为实测值。
+            float phaseActivePower = (float)src.ActivePower / 3f;
+            dst.PhaseAActivePower = phaseActivePower;
+            dst.PhaseBActivePower = phaseActivePower;
+            dst.PhaseCActivePower = phaseActivePower;
             dst.ReactivePower      = (float)src.ReactivePower;
             // 可用容量（%）：从所属电池堆 SOC 推导（无 BMS 关联时回退 100）
             dst.AvailableCapacity  = bms != null ? (float)Math.Clamp(bms.GetRackSOC() * 100.0, 0, 100) : 100f;

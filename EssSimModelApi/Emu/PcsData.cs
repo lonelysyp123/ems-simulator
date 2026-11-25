@@ -27,6 +27,9 @@ namespace EssSimulator.EssSimModelApi.EnergyManagementSystem
         // 功率相关
         public float ApparentPower { get; set; }            // 视在功率
         public float ActivePower { get; set; }             // 有功功率
+        public float PhaseAActivePower { get; set; }       // A相有功功率
+        public float PhaseBActivePower { get; set; }       // B相有功功率
+        public float PhaseCActivePower { get; set; }       // C相有功功率
         public float AvailableCapacity { get; set; }        // 当前可用容量
         public float ReactivePower { get; set; }           // 无功功率
         public float PowerFactor { get; set; }             // 功率因数

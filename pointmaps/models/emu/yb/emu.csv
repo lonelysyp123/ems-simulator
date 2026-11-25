@@ -6,9 +6,9 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
 4,205,int16,16,yc5,10,输出B相电流,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseBCurrent|arg2=|arg3=|arg4=10
 4,206,int16,16,yc6,10,输出C相电流,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseCCurrent|arg2=|arg3=|arg4=10
 4,207,u16,16,yc7,100,电网频率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].Frequency|arg2=|arg3=|arg4=100
-4,208,int16,16,yc8,-10,A相输出有功功率,0
-4,209,int16,16,yc9,-10,B相输出有功功率,0
-4,210,int16,16,yc10,-10,C相输出有功功率,0
+4,208,int16,16,yc8,-10,A相输出有功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseAActivePower|arg2=|arg3=|arg4=-10
+4,209,int16,16,yc9,-10,B相输出有功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseBActivePower|arg2=|arg3=|arg4=-10
+4,210,int16,16,yc10,-10,C相输出有功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PhaseCActivePower|arg2=|arg3=|arg4=-10
 4,211,int16,16,yc11,-10,总输出有功功率,model=4|arg1=emuDeviceId.PcsList[pcsIndex].ActivePower|arg2=|arg3=|arg4=-10
 4,212,int16,16,yc12,-10,A相输出无功功率,0
 4,213,int16,16,yc13,-10,B相输出无功功率,0
