@@ -128,6 +128,18 @@ public class BmsPointCatalogLoaderTests
         Assert.Equal(1, minVoltageCell.Scale);
         Assert.Equal(1, minVoltageCell.Offset);
         Assert.Contains("MinCellVoltageCellId", pointMap.ParamModelLookup[minVoltageCell.ParamName].Arg1);
+        var maxChargeCurrent = pointMap.DataMaps.First(e => e.FunctionCode == 4 && e.Address == 150);
+        Assert.Equal(10, maxChargeCurrent.Scale);
+        Assert.Equal(0, maxChargeCurrent.Offset);
+        Assert.Contains("MaxChargeCurrent", pointMap.ParamModelLookup[maxChargeCurrent.ParamName].Arg1);
+        var maxDischargePower = pointMap.DataMaps.First(e => e.FunctionCode == 4 && e.Address == 153);
+        Assert.Equal(10, maxDischargePower.Scale);
+        Assert.Contains("MaxDischargePower", pointMap.ParamModelLookup[maxDischargePower.ParamName].Arg1);
+        var availableDischarge = pointMap.DataMaps.First(e => e.FunctionCode == 4 && e.Address == 146);
+        Assert.Equal(10, availableDischarge.Scale);
+        Assert.Contains("AvailableDischargeCapacity", pointMap.ParamModelLookup[availableDischarge.ParamName].Arg1);
+        var alarm150 = pointMap.RawMaps[0].First(e => e.FunctionCode == 2 && e.Address == 150);
+        Assert.Equal("0", alarm150.ModelSim);
 
         var diWord = pointMap.DataMaps.Single(e => e.FunctionCode == 4 && e.Address == 9);
         Assert.Equal("u16", diWord.Type);
