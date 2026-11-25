@@ -153,8 +153,8 @@ public class BmsPointCatalogLoaderTests
         Assert.Equal(2, alarm.FunctionCode);
         Assert.Equal("bool", alarm.Type);
         Assert.Equal(1, alarm.Size);
-        Assert.Equal(110, pointMap.RawMaps[0][^1].Address);
-        Assert.Equal("yk11", pointMap.RawMaps[0][^1].ParamName);
+        Assert.Equal(266, pointMap.RawMaps[0][^1].Address);
+        Assert.Equal("yc126", pointMap.RawMaps[0][^1].ParamName);
 
         var first = pointMap.RackDataMaps[0];
         Assert.Equal(4, first.FunctionCode);
