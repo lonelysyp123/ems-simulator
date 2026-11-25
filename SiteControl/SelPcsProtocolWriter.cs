@@ -40,7 +40,7 @@ internal class SelPcsProtocolWriter
 
     private static MapEntry FindPoint(ModbusSimServer server, string property)
     {
-        var point = server.ControlMaps.SingleOrDefault(p => p.FunctionCode == 6
+        var point = server.ControlMaps.SingleOrDefault(p => p.FunctionCode is 6 or 16
             && p.ParamName != null
             && server.PointMap.ParamModelLookup.TryGetValue(p.ParamName, out var model)
             && model.Arg1?.EndsWith("." + property, StringComparison.Ordinal) == true);

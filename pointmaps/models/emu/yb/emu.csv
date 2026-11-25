@@ -113,8 +113,8 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
 16,304,int16,16,yt4,10,恒功率有功功率期望（三相三线制）,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PCSActivePowerSetting|arg2=|arg3=|arg4=10
 16,305,int16,16,yt5,10,恒功率无功功率期望（三相三线制）,model=4|arg1=emuDeviceId.PcsList[pcsIndex].PCSReactivePowerSetting|arg2=|arg3=|arg4=10
 16,306,u16,16,yt6,1,并离网设置,0
-16,307,u16,16,yt7,1,离网输出电压给定（三相三线制）,0
-16,308,u16,16,yt8,100,离网输出频率给定,0
+16,307,u16,16,yt7,1,离网输出电压给定（三相三线制）,model=4|arg1=emuDeviceId.PcsList[pcsIndex].IslandVoltageSetting|arg2=|arg3=|arg4=1
+16,308,u16,16,yt8,100,离网输出频率给定,model=4|arg1=emuDeviceId.PcsList[pcsIndex].IslandFrequencySetting|arg2=|arg3=|arg4=100
 16,309,int16,16,yt9,10,分相控制A相有功功率（三相四线制）,0
 16,310,int16,16,yt10,10,分相控制B相有功功率（三相四线制）,0
 16,311,int16,16,yt11,10,分相控制C相有功功率（三相四线制）,0

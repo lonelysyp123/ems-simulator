@@ -84,14 +84,38 @@ public class SelPcsProtocolWriterTests : SimulatorHostTestBase
         Assert.All(fixture.Emus, emu => Assert.All(emu.PcsList, pcs => Assert.Equal((ushort)0, pcs.IslandVoltageSetting)));
     }
 
+    [Fact]
+    public void YbPointMap_ProvidesWritableIslandSettings()
+    {
+        using var fixture = new PcsFixture(Path.Combine(
+            AppContext.BaseDirectory, "pointmaps/models/emu/yb/emu.csv"));
+        var writer = new SelPcsProtocolWriter(fixture.Servers);
+        writer.Write(new SelReferenceCommand(248.4, 50.25));
+
+        foreach (var server in fixture.Servers)
+        {
+            using var client = new TcpClient("127.0.0.1", server.Port);
+            using var master = new NModbus.ModbusFactory().CreateMaster(client);
+            Assert.Equal(new ushort[] { 248, 5025 }, master.ReadHoldingRegisters(1, 307, 2));
+        }
+
+        foreach (var emu in fixture.Emus)
+            Assert.All(emu.PcsList, pcs =>
+            {
+                Assert.Equal((ushort)248, pcs.IslandVoltageSetting);
+                Assert.Equal(50.25f, pcs.IslandFrequencySetting);
+            });
+    }
+
     internal sealed class PcsFixture : IDisposable
     {
         public EnergyStorageSystem Ess { get; }
         public List<ModbusSimServer> Servers { get; } = new();
         public List<EssSimulator.EssSimModelApi.EnergyManagementSystem.EnergyManagementData> Emus { get; } = new();
 
-        public PcsFixture()
+        public PcsFixture(string? pointMapPath = null)
         {
+            pointMapPath ??= Path.Combine(AppContext.BaseDirectory, "pointmaps/models/emu/standard/emu.csv");
             var cfg = new SimulatorConfig
             {
                 Devices =
@@ -120,7 +144,7 @@ public class SelPcsProtocolWriterTests : SimulatorHostTestBase
                     int port = ((IPEndPoint)listener.LocalEndpoint).Port;
                     listener.Stop();
                     var server = new ModbusSimServer(
-                        Path.Combine(AppContext.BaseDirectory, "pointmaps/models/emu/standard/emu.csv"),
+                        pointMapPath,
                         port, $"simEmu{++global}", essUnits: cfg.Devices,
                         emuDeviceIdOverride: unit + 1, pcsIndex: channel);
                     Servers.Add(server);

@@ -124,7 +124,9 @@ public class YbPcsPointMapTests
         var pointMap = new ModbusPointMap(EmuCsvPath, "simEmu1");
         var catalog = PointCatalogLoader.FromPointMap(pointMap, "simEmu1");
 
-        Assert.Equal(3, catalog.ControlPoints.Count);
+        Assert.Equal(5, catalog.ControlPoints.Count);
         Assert.Contains(catalog.ControlPoints, p => p.ParamName == "yk2");
+        Assert.Contains(catalog.ControlPoints, p => p.ParamName == "yt7");
+        Assert.Contains(catalog.ControlPoints, p => p.ParamName == "yt8");
     }
 }
