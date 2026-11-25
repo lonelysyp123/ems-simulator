@@ -26,6 +26,9 @@ namespace EssSimulator
         public string? ModelSim     { get; set; }
         public int     Size         { get; set; }
         public string? Type         { get; set; }
+        /// <summary>可选：控制点的业务动作，例如 Start/Stop/Reset；旧点表不填时按普通写入处理。</summary>
+        [Optional]
+        public string? ControlAction { get; set; }
     }
 
     /// <summary>

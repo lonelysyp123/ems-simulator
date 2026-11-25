@@ -202,13 +202,23 @@ namespace EssSimulator.DataExchange.Catalog
                 if (emuFilter != null && !emuFilter.Allows(target.FullPath))
                     continue;
 
+                var action = ParseControlAction(entry.ControlAction);
+                var semantics = ResolveSemantics(entry.ParamName, target, isEmu, isBms, options);
+                if (IsMomentaryAction(action) && !options.ControlSemantics.ContainsKey(entry.ParamName))
+                    semantics = ControlSemantics.Edge;
+
+                var effect = ResolveEffect(entry.ParamName, target, isEmu, isBms, options);
+                if (isEmu && IsMomentaryAction(action) && effect == ControlEffectId.None)
+                    effect = ControlEffectId.PcsApplyCommands;
+
                 control.Add(new PointBinding
                 {
                     Entry = entry,
                     ParamName = entry.ParamName,
                     Target = target,
-                    Semantics = ResolveSemantics(entry.ParamName, target, isEmu, isBms, options),
-                    Effect = ResolveEffect(entry.ParamName, target, isEmu, isBms, options)
+                    Action = action,
+                    Semantics = semantics,
+                    Effect = effect
                 });
             }
 
@@ -290,6 +300,16 @@ namespace EssSimulator.DataExchange.Catalog
                 DefaultValues = new Dictionary<string, object>(pointMap.DefaultBuffer)
             };
         }
+
+        private static ControlAction ParseControlAction(string? value) =>
+            Enum.TryParse<ControlAction>(value, ignoreCase: true, out var action)
+                ? action
+                : ControlAction.None;
+
+        private static bool IsMomentaryAction(ControlAction action) =>
+            action is ControlAction.Start or ControlAction.Stop or ControlAction.Toggle
+                or ControlAction.Reset or ControlAction.EmergencyStop
+                or ControlAction.Standby or ControlAction.Enable or ControlAction.Disable;
 
         private static ControlSemantics ResolveSemantics(
             string paramName,

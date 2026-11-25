@@ -369,6 +369,16 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 if (simIdx < 0 || simIdx >= ess._pcsList.Count) break;
                 var pcsSim  = ess._pcsList[simIdx];
 
+                // 拆分型启停命令：Start/Stop 是命令，不是保持状态；停机优先，消费后立即复位。
+                bool stopRequested = pcsData.PcsStopCommand;
+                bool startRequested = pcsData.PcsStartCommand;
+                pcsData.PcsStopCommand = false;
+                pcsData.PcsStartCommand = false;
+                if (stopRequested)
+                    pcsData.pcsOnOffSwitch = false;
+                else if (startRequested)
+                    pcsData.pcsOnOffSwitch = true;
+
                 bool cmdOn = pcsData.pcsOnOffSwitch;
 
                 if (!cmdOn)

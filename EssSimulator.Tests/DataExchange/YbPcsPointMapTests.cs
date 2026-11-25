@@ -113,9 +113,15 @@ public class YbPcsPointMapTests
         Assert.Contains("bit0=硬件故障-A 相硬件过流", alarm.Description);
         Assert.Contains("bit15=硬件故障-环境过温故障", alarm.Description);
 
-        var onOff = pointMap.ControlMaps.First(e => e.Address == 2);
-        Assert.Equal(5, onOff.FunctionCode);
-        Assert.Contains("pcsOnOffSwitch", pointMap.ParamModelLookup[onOff.ParamName].Arg1);
+        var start = pointMap.ControlMaps.First(e => e.Address == 2);
+        Assert.Equal(5, start.FunctionCode);
+        Assert.Contains("PcsStartCommand", pointMap.ParamModelLookup[start.ParamName].Arg1);
+        var stop = pointMap.ControlMaps.First(e => e.Address == 3);
+        Assert.Contains("PcsStopCommand", pointMap.ParamModelLookup[stop.ParamName].Arg1);
+
+        var catalog = PointCatalogLoader.FromPointMap(pointMap, "simEmu1");
+        Assert.Equal(ControlAction.Start, catalog.FindControl("yk2")!.Action);
+        Assert.Equal(ControlAction.Stop, catalog.FindControl("yk3")!.Action);
     }
 
     [Fact]
@@ -124,8 +130,9 @@ public class YbPcsPointMapTests
         var pointMap = new ModbusPointMap(EmuCsvPath, "simEmu1");
         var catalog = PointCatalogLoader.FromPointMap(pointMap, "simEmu1");
 
-        Assert.Equal(5, catalog.ControlPoints.Count);
+        Assert.Equal(6, catalog.ControlPoints.Count);
         Assert.Contains(catalog.ControlPoints, p => p.ParamName == "yk2");
+        Assert.Contains(catalog.ControlPoints, p => p.ParamName == "yk3");
         Assert.Contains(catalog.ControlPoints, p => p.ParamName == "yt7");
         Assert.Contains(catalog.ControlPoints, p => p.ParamName == "yt8");
     }

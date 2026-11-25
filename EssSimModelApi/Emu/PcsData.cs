@@ -99,6 +99,12 @@ namespace EssSimulator.EssSimModelApi.EnergyManagementSystem
         /// <summary>PCS 开关机（EMS/Modbus 可写）。默认 false，仅外部写 1 后允许进入运行；写 0 为停机。</summary>
         public bool pcsOnOffSwitch { get; set; } = false;
 
+        /// <summary>启动命令（脉冲/边沿），由命令管道消费后复位。</summary>
+        public bool PcsStartCommand { get; set; }
+
+        /// <summary>停机命令（脉冲/边沿），由命令管道消费后复位。</summary>
+        public bool PcsStopCommand { get; set; }
+
         /// <summary>物理仿真模式（由 MapPcsState 同步），用于 OperationStatus 与界面展示。</summary>
         public OperationMode SimulatorMode { get; set; }
 
