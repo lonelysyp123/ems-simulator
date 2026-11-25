@@ -69,6 +69,10 @@ namespace EssSimulator.EssSimModelApi.Mappers
 
             double denom = Math.Sqrt(Math.Pow(src.ActivePower, 2) + Math.Pow(src.ReactivePower, 2));
             dst.ApparentPower = (float)denom;
+            float phaseApparentPower = (float)denom / 3f;
+            dst.PhaseAApparentPower = phaseApparentPower;
+            dst.PhaseBApparentPower = phaseApparentPower;
+            dst.PhaseCApparentPower = phaseApparentPower;
             dst.PowerFactor = denom > 0 ? (float)(src.ActivePower / denom) : 0f;
 
             dst.TotalChargeEnergy    = (float)src.TotalChargeEnergy;

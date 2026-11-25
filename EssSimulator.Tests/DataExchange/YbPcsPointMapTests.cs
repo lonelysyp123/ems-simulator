@@ -63,6 +63,14 @@ public class YbPcsPointMapTests
         var reactiveC = pointMap.DataMaps.First(e => e.Address == 214);
         Assert.Contains("PhaseCReactivePower", pointMap.ParamModelLookup[reactiveC.ParamName].Arg1);
 
+        var apparentA = pointMap.DataMaps.First(e => e.Address == 216);
+        Assert.Equal(10, apparentA.Scale);
+        Assert.Contains("PhaseAApparentPower", pointMap.ParamModelLookup[apparentA.ParamName].Arg1);
+        var apparentB = pointMap.DataMaps.First(e => e.Address == 217);
+        Assert.Contains("PhaseBApparentPower", pointMap.ParamModelLookup[apparentB.ParamName].Arg1);
+        var apparentC = pointMap.DataMaps.First(e => e.Address == 218);
+        Assert.Contains("PhaseCApparentPower", pointMap.ParamModelLookup[apparentC.ParamName].Arg1);
+
         var pcs = new PcsData();
         PcsMapper.MapPcsState(new PcsState { ActivePower = 300, ReactivePower = 150 }, pcs, null);
         Assert.Equal(100f, pcs.PhaseAActivePower, precision: 3);
@@ -71,6 +79,9 @@ public class YbPcsPointMapTests
         Assert.Equal(50f, pcs.PhaseAReactivePower, precision: 3);
         Assert.Equal(50f, pcs.PhaseBReactivePower, precision: 3);
         Assert.Equal(50f, pcs.PhaseCReactivePower, precision: 3);
+        Assert.Equal(pcs.ApparentPower / 3f, pcs.PhaseAApparentPower, precision: 3);
+        Assert.Equal(pcs.ApparentPower / 3f, pcs.PhaseBApparentPower, precision: 3);
+        Assert.Equal(pcs.ApparentPower / 3f, pcs.PhaseCApparentPower, precision: 3);
 
         var alarm = pointMap.RawMaps[0].First(e => e.FunctionCode == 4 && e.Address == 609);
         Assert.Equal("yx1", alarm.ParamName);
