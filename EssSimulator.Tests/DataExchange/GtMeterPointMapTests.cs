@@ -57,10 +57,10 @@ public class GtMeterPointMapTests
 
         foreach (var (address, field, scale) in new[]
                  {
-                     (290, "ForwardActiveEnergy", 5.0 / 3.0),
-                     (301, "PhaseACurrent", 5.0 / 3.0),
-                     (307, "PhaseAActivePower", 50.0 / 3.0),
-                     (329, "TotalApparentPower", 50.0 / 3.0),
+                     (290, "ForwardActiveEnergy", 60.0),
+                     (301, "PhaseACurrent", 60.0),
+                     (307, "PhaseAActivePower", 60.0),
+                     (329, "TotalApparentPower", 60.0),
                      (298, "PhaseAVoltage", 10.0),
                      (299, "PhaseBVoltage", 10.0),
                      (300, "PhaseCVoltage", 10.0),
