@@ -1,29 +1,29 @@
 FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
-4,290,int32,32,yc1,1.6666666666666667,当前正向总有功电能,model=4|arg1=em.ForwardActiveEnergy|arg2= |arg3= |arg4=1.6666666666666667
-4,292,int32,32,yc2,1.6666666666666667,当前反向总有功电能,model=4|arg1=em.ReverseActiveEnergy|arg2= |arg3= |arg4=1.6666666666666667
-4,294,int32,32,yc3,1.6666666666666667,当前正向总无功电能,0
-4,296,int32,32,yc4,1.6666666666666667,当前反向总无功电能,0
+4,290,int32,32,yc1,1.667,当前正向总有功电能,model=4|arg1=em.ForwardActiveEnergy|arg2= |arg3= |arg4=1.667
+4,292,int32,32,yc2,1.667,当前反向总有功电能,model=4|arg1=em.ReverseActiveEnergy|arg2= |arg3= |arg4=1.667
+4,294,int32,32,yc3,1.667,当前正向总无功电能,0
+4,296,int32,32,yc4,1.667,当前反向总无功电能,0
 4,298,int16,16,yc5,10,A相电压,model=4|arg1=em.PhaseAVoltage|arg2= |arg3= |arg4=10
 4,299,int16,16,yc6,10,B相电压,model=4|arg1=em.PhaseBVoltage|arg2= |arg3= |arg4=10
 4,300,int16,16,yc7,10,C相电压,model=4|arg1=em.PhaseCVoltage|arg2= |arg3= |arg4=10
-4,301,int16,16,yc8,1.6666666666666667,A相电流,model=4|arg1=em.PhaseACurrent|arg2= |arg3= |arg4=1.6666666666666667
-4,302,int16,16,yc9,1.6666666666666667,B相电流,model=4|arg1=em.PhaseBCurrent|arg2= |arg3= |arg4=1.6666666666666667
-4,303,int16,16,yc10,1.6666666666666667,C相电流,model=4|arg1=em.PhaseCCurrent|arg2= |arg3= |arg4=1.6666666666666667
+4,301,int16,16,yc8,1.667,A相电流,model=4|arg1=em.PhaseACurrent|arg2= |arg3= |arg4=1.667
+4,302,int16,16,yc9,1.667,B相电流,model=4|arg1=em.PhaseBCurrent|arg2= |arg3= |arg4=1.667
+4,303,int16,16,yc10,1.667,C相电流,model=4|arg1=em.PhaseCCurrent|arg2= |arg3= |arg4=1.667
 4,304,int16,16,yc11,100,频率,model=4|arg1=em.Frequency|arg2= |arg3= |arg4=100
 4,305,int16,16,yc12,1,电压变比,0
 4,306,int16,16,yc13,1,电流变比,0
-4,307,int32,32,yc14,16.666666666666668,A相有功功率,model=4|arg1=em.PhaseAActivePower|arg2= |arg3= |arg4=16.666666666666668
-4,309,int32,32,yc15,16.666666666666668,B相有功功率,model=4|arg1=em.PhaseBActivePower|arg2= |arg3= |arg4=16.666666666666668
-4,311,int32,32,yc16,16.666666666666668,C相有功功率,model=4|arg1=em.PhaseCActivePower|arg2= |arg3= |arg4=16.666666666666668
-4,313,int32,32,yc17,16.666666666666668,总有功功率,model=4|arg1=em.TotalActivePower|arg2= |arg3= |arg4=16.666666666666668
-4,315,int32,32,yc18,16.666666666666668,A相无功功率,model=4|arg1=em.PhaseAReactivePower|arg2= |arg3= |arg4=16.666666666666668
-4,317,int32,32,yc19,16.666666666666668,B相无功功率,model=4|arg1=em.PhaseBReactivePower|arg2= |arg3= |arg4=16.666666666666668
-4,319,int32,32,yc20,16.666666666666668,C相无功功率,model=4|arg1=em.PhaseCReactivePower|arg2= |arg3= |arg4=16.666666666666668
-4,321,int32,32,yc21,16.666666666666668,总无功功率,model=4|arg1=em.TotalReactivePower|arg2= |arg3= |arg4=16.666666666666668
-4,323,int32,32,yc22,16.666666666666668,A相视在功率,0
-4,325,int32,32,yc23,16.666666666666668,B相视在功率,0
-4,327,int32,32,yc24,16.666666666666668,C相视在功率,0
-4,329,int32,32,yc25,16.666666666666668,总视在功率,model=4|arg1=em.TotalApparentPower|arg2= |arg3= |arg4=16.666666666666668
+4,307,int32,32,yc14,16.667,A相有功功率,model=4|arg1=em.PhaseAActivePower|arg2= |arg3= |arg4=16.667
+4,309,int32,32,yc15,16.667,B相有功功率,model=4|arg1=em.PhaseBActivePower|arg2= |arg3= |arg4=16.667
+4,311,int32,32,yc16,16.667,C相有功功率,model=4|arg1=em.PhaseCActivePower|arg2= |arg3= |arg4=16.667
+4,313,int32,32,yc17,16.667,总有功功率,model=4|arg1=em.TotalActivePower|arg2= |arg3= |arg4=16.667
+4,315,int32,32,yc18,16.667,A相无功功率,model=4|arg1=em.PhaseAReactivePower|arg2= |arg3= |arg4=16.667
+4,317,int32,32,yc19,16.667,B相无功功率,model=4|arg1=em.PhaseBReactivePower|arg2= |arg3= |arg4=16.667
+4,319,int32,32,yc20,16.667,C相无功功率,model=4|arg1=em.PhaseCReactivePower|arg2= |arg3= |arg4=16.667
+4,321,int32,32,yc21,16.667,总无功功率,model=4|arg1=em.TotalReactivePower|arg2= |arg3= |arg4=16.667
+4,323,int32,32,yc22,16.667,A相视在功率,0
+4,325,int32,32,yc23,16.667,B相视在功率,0
+4,327,int32,32,yc24,16.667,C相视在功率,0
+4,329,int32,32,yc25,16.667,总视在功率,model=4|arg1=em.TotalApparentPower|arg2= |arg3= |arg4=16.667
 4,331,int16,16,yc26,1000,A相功率因数,0
 4,332,int16,16,yc27,1000,B相功率因数,0
 4,333,int16,16,yc28,1000,C相功率因数,0
