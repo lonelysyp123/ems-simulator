@@ -18,7 +18,7 @@ namespace EssSimulator
         public int     Address      { get; set; }
         public int     FunctionCode { get; set; }
         public string? ParamName    { get; set; }
-        public int     Scale        { get; set; }
+        public double  Scale        { get; set; }
         /// <summary>编码偏移：raw = engineering × Scale + Offset；缺省 0。</summary>
         [Optional]
         public int     Offset       { get; set; }

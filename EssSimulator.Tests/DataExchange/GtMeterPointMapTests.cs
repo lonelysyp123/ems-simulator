@@ -53,19 +53,23 @@ public class GtMeterPointMapTests
         var pointMap = new ModbusPointMap(EmCsvPath, "simEm1");
         var catalog = PointCatalogLoader.FromPointMap(pointMap, "simEm1");
 
-        Assert.Equal(5, catalog.TelemetryPoints.Count);
+        Assert.Equal(19, catalog.TelemetryPoints.Count);
 
         foreach (var (address, field, scale) in new[]
                  {
-                     (298, "PhaseAVoltage", 10),
-                     (299, "PhaseBVoltage", 10),
-                     (300, "PhaseCVoltage", 10),
-                     (304, "Frequency", 100),
-                     (334, "PowerFactor", 1000),
+                     (290, "ForwardActiveEnergy", 5.0 / 3.0),
+                     (301, "PhaseACurrent", 5.0 / 3.0),
+                     (307, "PhaseAActivePower", 50.0 / 3.0),
+                     (329, "TotalApparentPower", 50.0 / 3.0),
+                     (298, "PhaseAVoltage", 10.0),
+                     (299, "PhaseBVoltage", 10.0),
+                     (300, "PhaseCVoltage", 10.0),
+                     (304, "Frequency", 100.0),
+                     (334, "PowerFactor", 1000.0),
                  })
         {
             var point = pointMap.DataMaps.Single(e => e.Address == address);
-            Assert.Equal(scale, point.Scale);
+            Assert.Equal(scale, point.Scale, precision: 10);
             Assert.Contains($"em.{field}", pointMap.ParamModelLookup[point.ParamName].Arg1);
         }
     }

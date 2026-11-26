@@ -10,7 +10,7 @@ namespace EssSimulator.Web
         /// <summary>稳定行键，等于 <see cref="PropertyName"/>。</summary>
         public string ParamName { get; set; } = "";
         public int Address { get; set; }
-        public int Scale { get; set; }
+        public double Scale { get; set; }
         public string Type { get; set; } = "u16";
         public string Description { get; set; } = "";
         public string PropertyName { get; set; } = "";
@@ -58,7 +58,7 @@ namespace EssSimulator.Web
                 string path = ThresholdPath(unitNumber1Based, rackIndex0, field.PropertyName);
                 double? eng = TryReadEngineering(path);
                 protocolByProperty.TryGetValue(field.PropertyName, out var proto);
-                int scale = proto.Scale > 0 ? proto.Scale : 0;
+                double scale = proto.Scale > 0 ? proto.Scale : 0;
 
                 points.Add(new RackThresholdPointDto
                 {
@@ -162,7 +162,7 @@ namespace EssSimulator.Web
         internal readonly record struct ProtocolBinding(
             string? ParamName,
             int Address,
-            int Scale,
+            double Scale,
             string? Type,
             string? Description);
     }
