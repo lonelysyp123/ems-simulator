@@ -19,6 +19,13 @@ namespace EssSimulator.Configuration
         /// <summary>电压源（电网）激活性传播周期（ms）。</summary>
         public int PropagationIntervalMs { get; set; } = 100;
 
+        /// <summary>
+        /// 单个仿真周期允许的最大墙钟间隔（s）。进程挂起、系统睡眠或系统时钟校正会让两拍之间
+        /// 突然差出数十分钟，按此值截断，避免一步把几小时的损耗/制冷量灌进物理模型。
+        /// ≤0 表示不截断（仅排障用）。
+        /// </summary>
+        public double MaxCycleElapsedSeconds { get; set; } = 5;
+
         /// <summary>设备 Step 后 Q-U 与电压传播的最大迭代轮数（≥1，首轮为 Phase3–5 主路径）。</summary>
         public int PropagationQuvMaxIterations { get; set; } = 3;
 
@@ -126,6 +133,12 @@ namespace EssSimulator.Configuration
 
         /// <summary>比例制冷增益（W/°C），与额定功率取小。</summary>
         public double HvacProportionalGainWPerK { get; set; } = 2500;
+
+        /// <summary>热网络节点温度下限（°C）：数值兜底，防止异常步长/参数把柜温拉到远低于环境。</summary>
+        public double MinTemperatureCelsius { get; set; } = -40;
+
+        /// <summary>热网络节点温度上限（°C）：数值兜底。</summary>
+        public double MaxTemperatureCelsius { get; set; } = 125;
     }
 
     public class PcsRampConfig
