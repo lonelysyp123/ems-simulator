@@ -235,6 +235,8 @@ namespace EssSimulator.EssDeviceSimModel
             // 保存仿真时钟参数
             double integrationMult = simCfg.IntegrationStepMultiplier;
             _integrationMultiplier = integrationMult > 0 ? integrationMult : 1.0;
+            double maxCycleGapSec = simCfg.Runtime.MaxCycleElapsedSeconds;
+            _maxCycleElapsed = maxCycleGapSec > 0 ? TimeSpan.FromSeconds(maxCycleGapSec) : TimeSpan.Zero;
             _lastCycleUtc = DateTime.UtcNow;
             _transCfg  = transCfg;
             _pcsCfg    = pcsCfg;
@@ -551,8 +553,16 @@ namespace EssSimulator.EssDeviceSimModel
         private DateTime _lastCycleUtc;
         private readonly double _integrationMultiplier;
 
+        /// <summary>单拍 dt 上限（≤0 表示不截断）；防进程挂起/系统睡眠/时钟校正后一步积分数小时。</summary>
+        private readonly TimeSpan _maxCycleElapsed;
+        private DateTime _lastCycleGapWarnUtc;
+
         /// <summary>电压源（Grid）激活周期（ms），主循环休眠间隔。</summary>
         public int LoopIntervalMs => _propagationIntervalMs;
+
+        /// <summary>把单拍墙钟间隔截断到上限（<paramref name="max"/> ≤0 表示不截断）。</summary>
+        internal static TimeSpan ClampCycleElapsed(TimeSpan elapsed, TimeSpan max) =>
+            max > TimeSpan.Zero && elapsed > max ? max : elapsed;
 
         private (TimeSpan elapsed, TimeSpan integrationElapsed) AdvanceCycleClock()
         {
@@ -562,6 +572,20 @@ namespace EssSimulator.EssDeviceSimModel
 
             if (elapsed <= TimeSpan.Zero)
                 elapsed = TimeSpan.FromMilliseconds(1);
+
+            var clamped = ClampCycleElapsed(elapsed, _maxCycleElapsed);
+            if (clamped != elapsed)
+            {
+                // 每分钟最多告警一次，避免时钟异常时刷屏
+                if (_lastCycleGapWarnUtc == default || (now - _lastCycleGapWarnUtc).TotalMinutes >= 1)
+                {
+                    _lastCycleGapWarnUtc = now;
+                    _log.Warn(
+                        $"[EnergyStorageSystem] 本拍墙钟间隔 {elapsed.TotalSeconds:F1}s 超过上限 " +
+                        $"{_maxCycleElapsed.TotalSeconds:F1}s（进程挂起/系统睡眠/时钟跳变），已截断后推进物理步");
+                }
+                elapsed = clamped;
+            }
 
             var integrationElapsed = TimeSpan.FromTicks((long)(elapsed.Ticks * _integrationMultiplier));
             return (elapsed, integrationElapsed);
