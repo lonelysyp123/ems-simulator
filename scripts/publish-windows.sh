@@ -35,10 +35,15 @@ copy_runtime_files() {
   done
   if [[ -d "$ROOT/configs/topology" ]]; then
     cp -R "$ROOT/configs/topology" "$OUT/configs/topology"
-    # 运行期目录不入库也不入包：只带 seed/，首次启动由 TopologyStore 铺出预置工程与设备库
+    # 本地全部命名工程与设备库随包；project.json/device-models.json/generated 仍是本机运行态，
+    # runtime-mode 重置为非工程模式，避免把开发机的激活工程带到发布包。
     rm -f "$OUT/configs/topology/project.json" "$OUT/configs/topology/device-models.json"
-    rm -rf "$OUT/configs/topology/projects" "$OUT/configs/topology/library" \
-           "$OUT/configs/topology/generated"
+    rm -rf "$OUT/configs/topology/generated"
+    for d in projects library; do
+      if [[ -d "$OUT/configs/topology/$d" ]]; then
+        echo "    configs/topology/$d/ ($(find "$OUT/configs/topology/$d" -maxdepth 1 -name '*.json' | wc -l) 个 json)"
+      fi
+    done
     cat > "$OUT/configs/topology/runtime-mode.json" <<'JSON'
 {
   "engineeringMode": false,
