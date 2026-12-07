@@ -316,6 +316,7 @@
 
 - `MountDescription`（string）：安装位置说明
 - `ReportedQuantity`（`Primary` / `Secondary`）：对外上报一次侧还是二次侧量
+- `Direction`（`Forward` / `Reverse`，默认 `Forward`）：计量方向。`Reverse` 等价于 CT 极性接反，电流、有功/无功、功率因数及正/反向电能累计一起取反，不改变实际潮流
 - `BurdenVa`（double）：仪表负担（VA）
 - `AccuracyClass`（string）：精度等级（如 `0.2S`）
 - `Pt.PrimaryLineVoltageV` / `Pt.SecondaryLineVoltageV`（V）：PT 一次/二次线电压

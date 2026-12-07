@@ -98,6 +98,10 @@ namespace EssSimulator.EssDeviceSimModel
         public double TotalChargeEnergy { get; set; }
         public double DailyDischargeEnergy { get; set; }
         public double TotalDischargeEnergy { get; set; }
+        /// <summary>直流侧累计充电电量 kWh（按 DcVoltage × DcCurrent 积分）。</summary>
+        public double DcTotalChargeEnergy { get; set; }
+        /// <summary>直流侧累计放电电量 kWh。</summary>
+        public double DcTotalDischargeEnergy { get; set; }
         public DateTime Timestamp { get; set; }
         public double IslandVoltageCommandV { get; set; }
         public double IslandVoltageEffectiveV { get; set; }

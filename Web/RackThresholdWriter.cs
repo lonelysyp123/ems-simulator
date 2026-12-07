@@ -100,7 +100,7 @@ namespace EssSimulator.Web
                 proto.ParamName != null &&
                 srv != null)
             {
-                int scale = proto.Scale > 0 ? proto.Scale : 1;
+                double scale = proto.Scale > 0 ? proto.Scale : 1;
                 int raw = (int)Math.Round(item.EngineeringValue * scale);
                 if (!srv.TrySetRackControl(rackIndex, proto.ParamName, raw, out var msg))
                     result.Messages.Add($"模型已写入；寄存器同步失败 r{rackIndex}.{proto.ParamName}: {msg}");

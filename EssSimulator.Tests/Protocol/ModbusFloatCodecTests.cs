@@ -102,6 +102,49 @@ public class ModbusFloatCodecTests
         Assert.Equal(short.MinValue, Convert.ToInt32(Convert.ToDouble(decoded)));
     }
 
+    [Fact]
+    public void Encode_decode_applies_offset_for_gt_battery_current()
+    {
+        // GT：raw = current × 10 + 16000，反算 current = raw / 10 - 1600。
+        var entry = new MapEntry
+        {
+            FunctionCode = 4,
+            Address = 2,
+            Type = "u16",
+            Size = 16,
+            ParamName = "b1_2",
+            Scale = 10,
+            Offset = 16000
+        };
+
+        var encoded = ModbusPointCodec.Encode(50.0, entry, applyScale: true);
+        Assert.Equal((ushort)16500, BitConverter.ToUInt16(encoded, 0));
+        Assert.Equal(50.0, Convert.ToDouble(ModbusPointCodec.Decode(encoded, entry)), precision: 3);
+
+        var negative = ModbusPointCodec.Encode(-50.0, entry, applyScale: true);
+        Assert.Equal((ushort)15500, BitConverter.ToUInt16(negative, 0));
+        Assert.Equal(-50.0, Convert.ToDouble(ModbusPointCodec.Decode(negative, entry)), precision: 3);
+    }
+
+    [Fact]
+    public void Encode_decode_supports_fractional_scale()
+    {
+        var entry = new MapEntry
+        {
+            FunctionCode = 4,
+            Address = 200,
+            Type = "u32",
+            Size = 32,
+            ParamName = "yc_fraction",
+            Scale = 5.0 / 3.0
+        };
+
+        var encoded = ModbusPointCodec.Encode(12345.0, entry, applyScale: true);
+        var raw = BitConverter.ToUInt32(Common.ConverByteOrder(encoded, "CDAB"), 0);
+        Assert.Equal(20575u, raw);
+        Assert.Equal(12345.0, Convert.ToDouble(ModbusPointCodec.Decode(encoded, entry)), precision: 6);
+    }
+
     private static MapEntry FloatPoint(string name) => new()
     {
         FunctionCode = 4,

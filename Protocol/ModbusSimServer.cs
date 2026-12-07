@@ -1,4 +1,5 @@
 using System;
+using CsvHelper.Configuration.Attributes;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -17,11 +18,17 @@ namespace EssSimulator
         public int     Address      { get; set; }
         public int     FunctionCode { get; set; }
         public string? ParamName    { get; set; }
-        public int     Scale        { get; set; }
+        public double  Scale        { get; set; }
+        /// <summary>编码偏移：raw = engineering × Scale + Offset；缺省 0。</summary>
+        [Optional]
+        public int     Offset       { get; set; }
         public string? Description  { get; set; }
         public string? ModelSim     { get; set; }
         public int     Size         { get; set; }
         public string? Type         { get; set; }
+        /// <summary>可选：控制点的业务动作，例如 Start/Stop/Reset；旧点表不填时按普通写入处理。</summary>
+        [Optional]
+        public string? ControlAction { get; set; }
     }
 
     /// <summary>

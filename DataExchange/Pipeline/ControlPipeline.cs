@@ -74,6 +74,18 @@ namespace EssSimulator.DataExchange.Pipeline
                     applied = CoerceControlValue(binding, newValue);
                 }
 
+                if (IsMomentaryAction(binding.Action))
+                {
+                    // 启动/停机/复位等是命令点：0 表示“未操作”，不能把 0 写进目标状态字段。
+                    if (!CoerceToBool(applied))
+                    {
+                        _shadow.CommitControl(binding.ParamName, newValue);
+                        continue;
+                    }
+
+                    applied = ResolveActionValue(binding, applied);
+                }
+
                 Accept(binding, applied, previous);
             }
         }
@@ -157,9 +169,39 @@ namespace EssSimulator.DataExchange.Pipeline
                 _ => Convert.ToDouble(value) != 0
             };
 
-        private object CoerceControlValue(PointBinding binding, object valToSet)
+        private static bool IsMomentaryAction(ControlAction action) =>
+            action is ControlAction.Start or ControlAction.Stop or ControlAction.Toggle
+                or ControlAction.Reset or ControlAction.EmergencyStop
+                or ControlAction.Standby or ControlAction.Enable or ControlAction.Disable;
+
+        private static bool IsRunStateTarget(PointBinding binding) =>
+            binding.Target.PropertyPath.EndsWith(".pcsOnOffSwitch", StringComparison.OrdinalIgnoreCase) ||
+            binding.Target.PropertyPath.EndsWith(".PowerOnOff", StringComparison.OrdinalIgnoreCase);
+
+        private object ResolveActionValue(PointBinding binding, object applied)
         {
-            if (valToSet is string s)
+            switch (binding.Action)
+            {
+                case ControlAction.Start:
+                case ControlAction.Enable:
+                case ControlAction.Reset:
+                case ControlAction.EmergencyStop:
+                case ControlAction.Standby:
+                    return true;
+                case ControlAction.Stop:
+                case ControlAction.Disable:
+                    // 拆分型设备通常写到 PcsStopCommand（命令=1）；
+                    // 若直接写 pcsOnOffSwitch，则 Stop 表示写 0。
+                    return IsRunStateTarget(binding) ? false : true;
+                case ControlAction.Toggle:
+                    return !CoerceToBool(_simulation.Read(binding.Target.FullPath));
+                default:
+                    return applied;
+            }
+        }
+
+        private object CoerceControlValue(PointBinding binding, object valToSet)
+        {            if (valToSet is string s)
             {
                 if (double.TryParse(s, out var dv))
                     valToSet = dv;

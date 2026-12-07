@@ -1,3 +1,5 @@
+using EssSimulator.Configuration;
+
 namespace EssSimulator.EssSimModelApi.EnergyManagementSystem
 {
 
@@ -6,6 +8,9 @@ namespace EssSimulator.EssSimModelApi.EnergyManagementSystem
     /// </summary>
     public class ElectricityMeterData
     {
+        /// <summary>计量方向：反向时电流、功率与功率因数按镜像值取反。</summary>
+        public MeterDirection Direction { get; set; } = MeterDirection.Forward;
+
         // 电压电流
         public float PhaseAVoltage { get; set; }           // DB-电网A相电压
         public float PhaseBVoltage { get; set; }           // DB-电网B相电压

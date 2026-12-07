@@ -698,6 +698,17 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 _currentState.DailyChargeEnergy += -energyChange;
                 _currentState.TotalChargeEnergy += -energyChange;
             }
+
+            // 直流侧累计电量：按直流功率单独积分，不能直接复用交流侧电量。
+            double dcEnergyChange = _currentState.DcVoltage * _currentState.DcCurrent / 1000.0 * intStep.TotalHours;
+            if (dcEnergyChange > 0)
+            {
+                _currentState.DcTotalDischargeEnergy += dcEnergyChange;
+            }
+            else
+            {
+                _currentState.DcTotalChargeEnergy += -dcEnergyChange;
+            }
         }
 
         private void UpdateStandbyState()

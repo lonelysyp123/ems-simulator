@@ -1,3 +1,5 @@
+using EssSimulator.Configuration;
+
 namespace EssSimulator.EssDeviceSimModel.Model
 {
     public sealed class PtConfig
@@ -27,6 +29,11 @@ namespace EssSimulator.EssDeviceSimModel.Model
         public PtConfig Pt { get; set; } = new();
         public CtConfig Ct { get; set; } = new();
         public MeterReportedQuantity ReportedQuantity { get; set; } = MeterReportedQuantity.Primary;
+        /// <summary>
+        /// 计量方向：反向时电流、有功/无功、功率因数及正/反向电能累计均乘 -1。
+        /// 默认正向，兼容既有 appsettings 与组态工程。
+        /// </summary>
+        public MeterDirection Direction { get; set; } = MeterDirection.Forward;
         public double BurdenVa { get; set; } = 5;
         public string AccuracyClass { get; set; } = "0.2S";
         /// <summary>

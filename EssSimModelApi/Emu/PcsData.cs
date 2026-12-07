@@ -26,14 +26,28 @@ namespace EssSimulator.EssSimModelApi.EnergyManagementSystem
 
         // 功率相关
         public float ApparentPower { get; set; }            // 视在功率
+        public float PhaseAApparentPower { get; set; }       // A相视在功率
+        public float PhaseBApparentPower { get; set; }       // B相视在功率
+        public float PhaseCApparentPower { get; set; }       // C相视在功率
         public float ActivePower { get; set; }             // 有功功率
+        public float PhaseAActivePower { get; set; }       // A相有功功率
+        public float PhaseBActivePower { get; set; }       // B相有功功率
+        public float PhaseCActivePower { get; set; }       // C相有功功率
         public float AvailableCapacity { get; set; }        // 当前可用容量
         public float ReactivePower { get; set; }           // 无功功率
+        public float PhaseAReactivePower { get; set; }     // A相无功功率
+        public float PhaseBReactivePower { get; set; }     // B相无功功率
+        public float PhaseCReactivePower { get; set; }     // C相无功功率
         public float PowerFactor { get; set; }             // 功率因数
+        public float PhaseAPowerFactor { get; set; }       // A相功率因数
+        public float PhaseBPowerFactor { get; set; }       // B相功率因数
+        public float PhaseCPowerFactor { get; set; }       // C相功率因数
 
         // 能量统计
         public float TotalChargeEnergy { get; set; }       // 总充电量
         public float TotalDischargeEnergy { get; set; }    // 总放电量
+        public float DcTotalChargeEnergy { get; set; }     // 直流侧累计充电量
+        public float DcTotalDischargeEnergy { get; set; }  // 直流侧累计放电量
         public float DailyChargeEnergy { get; set; }       // 日充电量
         public float DailyDischargeEnergy { get; set; }    // 日放电量
 
@@ -84,6 +98,12 @@ namespace EssSimulator.EssSimModelApi.EnergyManagementSystem
 
         /// <summary>PCS 开关机（EMS/Modbus 可写）。默认 false，仅外部写 1 后允许进入运行；写 0 为停机。</summary>
         public bool pcsOnOffSwitch { get; set; } = false;
+
+        /// <summary>启动命令（脉冲/边沿），由命令管道消费后复位。</summary>
+        public bool PcsStartCommand { get; set; }
+
+        /// <summary>停机命令（脉冲/边沿），由命令管道消费后复位。</summary>
+        public bool PcsStopCommand { get; set; }
 
         /// <summary>物理仿真模式（由 MapPcsState 同步），用于 OperationStatus 与界面展示。</summary>
         public OperationMode SimulatorMode { get; set; }

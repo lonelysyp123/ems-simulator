@@ -73,6 +73,23 @@ public class ControlPipelineDpcTests
         Effect = ControlEffectId.PcsApplyCommands
     };
 
+    private static PointBinding CommandBinding(string paramName, string property, ControlAction action) => new()
+    {
+        Entry = new MapEntry
+        {
+            Address = paramName == "yk2" ? 1002 : 1003,
+            FunctionCode = 5,
+            ParamName = paramName,
+            Size = 1,
+            Type = "bool"
+        },
+        ParamName = paramName,
+        Target = new DataTarget { RootKey = "emu1", PropertyPath = $"PcsList[0].{property}" },
+        Action = action,
+        Semantics = ControlSemantics.Edge,
+        Effect = ControlEffectId.PcsApplyCommands
+    };
+
     private static ModbusParser CreateParser()
     {
         // 固定加载 standard 型号 EMU 点表（含 yk3），避免受运行期设备型号选型劫持
@@ -249,6 +266,58 @@ public class ControlPipelineDpcTests
             PlantControlMailbox.Flush();
             Assert.True(Convert.ToBoolean(simulation.Read(path)!));
             Assert.False(PlantControlMailbox.IsPending(path));
+        }
+        finally
+        {
+            PlantControlMailbox.Reset();
+        }
+    }
+
+    [Fact]
+    public void StartAndStopActions_AreMomentaryCommands()
+    {
+        try
+        {
+            var start = CommandBinding("yk2", "PcsStartCommand", ControlAction.Start);
+            var stop = CommandBinding("yk3", "PcsStopCommand", ControlAction.Stop);
+            var catalog = new PointCatalog
+            {
+                ServerName = "simEmu1",
+                TelemetryPoints = Array.Empty<PointBinding>(),
+                ControlPoints = new[] { start, stop },
+                DefaultValues = new Dictionary<string, object>()
+            };
+
+            var simulation = new FakeSimulationAdapter();
+            var modbus = new FakeModbusAdapter();
+            var shadow = new ShadowStore();
+            foreach (var b in new[] { start, stop })
+            {
+                simulation.Write(b.Target.FullPath, false);
+                shadow.CommitControl(b.ParamName, 0);
+                modbus.WritePoints(new Dictionary<string, object> { { b.ParamName, 0 } });
+            }
+
+            var control = new ControlPipeline(
+                catalog, simulation, modbus, CreateParser(),
+                shadow, new ControlEffectRegistry(), "simEmu1", logControlChanges: false);
+
+            modbus.WritePoints(new Dictionary<string, object> { { "yk2", 1 } });
+            control.RunOnce();
+            PlantControlMailbox.Flush();
+            Assert.True(Convert.ToBoolean(simulation.Read(start.Target.FullPath)!));
+            Assert.False(Convert.ToBoolean(simulation.Read(stop.Target.FullPath)!));
+
+            // Start 点回到 0 不应把启动命令再写成 false。
+            modbus.WritePoints(new Dictionary<string, object> { { "yk2", 0 } });
+            control.RunOnce();
+            PlantControlMailbox.Flush();
+            Assert.True(Convert.ToBoolean(simulation.Read(start.Target.FullPath)!));
+
+            modbus.WritePoints(new Dictionary<string, object> { { "yk3", 1 } });
+            control.RunOnce();
+            PlantControlMailbox.Flush();
+            Assert.True(Convert.ToBoolean(simulation.Read(stop.Target.FullPath)!));
         }
         finally
         {

@@ -1,4 +1,6 @@
-﻿using EssSimulator.EssDeviceSimModel.Bms;
+using EssSimulator.Configuration;
+using EssSimulator.EssDeviceSimModel;
+using EssSimulator.EssDeviceSimModel.Bms;
 using EssSimulator.EssSimModelApi.BatteryManagementSystem;
 using System;
 using System.Collections.Generic;
@@ -14,14 +16,31 @@ namespace EssSimulator.EssSimModelApi
     {
         private static readonly Random random = new Random();
 
-        public static BatteryManagementSystemData GenerateSampleData(int stackCount = 1, int clustersPerStack = 5)
+        public static BatteryManagementSystemData GenerateSampleData(int stackCount = 1, int clustersPerStack = 5) =>
+            GenerateSampleData(stackCount, clustersPerStack, packCount: 4, cellsPerPack: 104, initialSoc: 0.5);
+
+        /// <summary>
+        /// 按实际 BMS 拓扑与电芯模型生成初始镜像：
+        /// 单体数 = PackCount × CellsPerPack，初始电压取所选电芯模型在该 SOC 下的 OCV，
+        /// 避免 260 串柜沿用 416 串样本或固定 3.6 V 理想值。
+        /// </summary>
+        public static BatteryManagementSystemData GenerateSampleData(
+            int stackCount,
+            int clustersPerStack,
+            int packCount,
+            int cellsPerPack,
+            double initialSoc,
+            CellModelConfig? cellModel = null)
         {
+            int cellsPerCluster = Math.Max(1, packCount) * Math.Max(1, cellsPerPack);
+            double soc = Math.Clamp(initialSoc, 0.0, 1.0);
+            var ocvProfile = cellModel != null ? new CellOcvProfile(cellModel) : CellOcvProfile.Default;
+            float cellOcv = (float)ocvProfile.GetVoltageFromSOC(soc, 0, false);
+
             var bmsData = new BatteryManagementSystemData
             {
                 Timestamp = DateTime.Now
             };
-
-            //var objectsCollect = ObjectsCollect.Instance;
 
             // 生成电池堆数据
             for (int i = 0; i < stackCount; i++)
@@ -35,41 +54,25 @@ namespace EssSimulator.EssSimModelApi
                     BlackStartEnterSuccess = 0,
                     BlackStartStatus = 0,
                     IsPcsLinked = true,
-                    TotalVoltage = 750 + random.Next(-50, 50),
-                    Current = 100 + random.Next(-20, 20),
-                    Power = 75000 + random.Next(-10000, 10000),
-                    SOC = 80 + random.Next(-10, 10),
-                    SOH = 95 + random.Next(-5, 5),
-                    OperationStatus = random.Next(0, 5)
+                    TotalVoltage = cellOcv * cellsPerCluster,
+                    Current = 0,
+                    Power = 0,
+                    SOC = (float)soc,
+                    SOH = 100,
+                    OperationStatus = 0
                 };
 
                 // 生成电池簇数据
                 for (int j = 0; j < clustersPerStack; j++)
-                {
-                    var cluster = GenerateClusterData(j + 1);
-                    stack.Cluseter.Add(cluster);
-                    //添加到对象管理器
-                    //objectsCollect.AddObjects("batCluseter[" + j.ToString()+']', cluster);
-                }
-                bmsData.BatteryStacks.Add(stack);
-                //objectsCollect.AddObjects("batStack", stack);
-                //WriteBmsApiClusterClassPropertiesToFile();
-                //WriteBmsApiStackClassPropertiesToFile();
-            }
+                    stack.Cluseter.Add(GenerateClusterData(j + 1, cellsPerCluster, cellOcv));
 
-            // 生成辅助系统数据
-            //bmsData.AirConditioners.Add(GenerateAirConditionerData(1));
-            //bmsData.FireProtectionSystems.Add(GenerateFireProtectionData(1));
-            //bmsData.LiquidCoolingSystems.Add(GenerateLiquidCoolingData(1));
-            //bmsData.ElectricityMeters.Add(GenerateElectricityMeterData(1));
-            //bmsData.TempHumiditySensors.Add(GenerateTempHumidityData(1));
-            //bmsData.IOStatus = GenerateIOStatusData();
-            //bmsData.CommunicationStatus = GenerateCommStatusData();
+                bmsData.BatteryStacks.Add(stack);
+            }
 
             return bmsData;
         }
 
-        private static BatteryCluster GenerateClusterData(int clusterId)
+        private static BatteryCluster GenerateClusterData(int clusterId, int cellCount, float cellOcv)
         {
             var cluster = new BatteryCluster
             {
@@ -79,29 +82,23 @@ namespace EssSimulator.EssSimModelApi
                     Insulation = 1500,
                     InsulationMinus = 750,
                     InsulationPlus = 750,
-                    HVB1Temp = 25 + random.Next(-3, 3),
-                    HVB2Temp = 25 + random.Next(-3, 3),
+                    HVB1Temp = 25,
+                    HVB2Temp = 25,
                 },
                 Alarms = new ClusterAlarms()
                 // Mild/Moderate/Severe 保持默认 false；由真实保护评估或外部写入置位，避免启动随机假告警。
             };
 
-            // 生成单体电压数据
-            for (int i = 0; i < 416; i++)
-            {
-                cluster.ClusterCellVoltages.CellVoltages[i] = 3.6f + random.Next(-20, 20) * 0.01f;
-            }
+            // 单体电压按 OCV 曲线初始化，数量与真实拓扑一致
+            for (int i = 0; i < cellCount; i++)
+                cluster.ClusterCellVoltages.CellVoltages[i] = cellOcv;
 
-            // 生成温度数据
-            for (int i = 0; i < 208; i++)
-            {
-                cluster.ClusterCellTemperatures.CellTemperatures[i] = 25 + random.Next(-5, 5);
-            }
+            // 温度样本同样按单体数生成，避免 260 串柜残留 416 串样本
+            for (int i = 0; i < cellCount; i++)
+                cluster.ClusterCellTemperatures.CellTemperatures[i] = 25f;
 
             for (int i = 0; i < 16; i++)
-            {
-                cluster.ClusterCellTemperatures.PositivePoleTemperatures[i] = 25 + random.Next(-5, 5);
-            }
+                cluster.ClusterCellTemperatures.PositivePoleTemperatures[i] = 25f;
 
             return cluster;
         }

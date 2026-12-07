@@ -139,8 +139,8 @@ namespace EssSimulator.DataExchange.Pipeline
                 return false;
 
             var binding = _catalog.FindControl(paramName);
-            int scale = binding?.Entry.Scale ?? 0;
-            if (binding == null || scale <= 1 || !IsIntegerRegister(binding.Entry))
+            double scale = binding?.Entry.Scale ?? 0;
+            if (binding == null || scale == 0 || !IsIntegerRegister(binding.Entry))
                 return false;
 
             if (!TryToDouble(applied, out double written) || !TryToDouble(readback, out double echoed))
@@ -152,7 +152,7 @@ namespace EssSimulator.DataExchange.Pipeline
             if (Math.Abs(echoed - expected) > 1e-6)
                 return false;
 
-            double halfQuantum = 0.5 / scale;
+            double halfQuantum = 0.5 / Math.Abs(scale);
             return Math.Abs(written - echoed) <= halfQuantum + 1e-9;
         }
 
@@ -162,8 +162,8 @@ namespace EssSimulator.DataExchange.Pipeline
         /// </summary>
         private static object QuantizeForRegister(PointBinding binding, object value)
         {
-            int scale = binding.Entry.Scale;
-            if (scale <= 1 || !IsIntegerRegister(binding.Entry) || !TryToDouble(value, out double number))
+            double scale = binding.Entry.Scale;
+            if (scale == 0 || !IsIntegerRegister(binding.Entry) || !TryToDouble(value, out double number))
                 return value;
             if (!double.IsFinite(number))
                 return value;

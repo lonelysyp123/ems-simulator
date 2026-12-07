@@ -1,4 +1,5 @@
 using EssSimulator;
+using EssSimulator.Configuration;
 using EssSimulator.Core;
 using EssSimulator.EssDeviceSimModel;
 using EssSimulator.EssDeviceSimModel.Devices;
@@ -54,16 +55,35 @@ namespace EssSimulator.EssSimModelApi.Mappers
             dst.BatteryPower   = (float)(src.DcVoltage * src.DcCurrent / 1000.0);
 
             dst.ActivePower        = (float)src.ActivePower;
+            // 当前模型按三相平衡处理；后续引入分相功率后可直接替换为实测值。
+            float phaseActivePower = (float)src.ActivePower / 3f;
+            dst.PhaseAActivePower = phaseActivePower;
+            dst.PhaseBActivePower = phaseActivePower;
+            dst.PhaseCActivePower = phaseActivePower;
             dst.ReactivePower      = (float)src.ReactivePower;
+            float phaseReactivePower = (float)src.ReactivePower / 3f;
+            dst.PhaseAReactivePower = phaseReactivePower;
+            dst.PhaseBReactivePower = phaseReactivePower;
+            dst.PhaseCReactivePower = phaseReactivePower;
             // 可用容量（%）：从所属电池堆 SOC 推导（无 BMS 关联时回退 100）
             dst.AvailableCapacity  = bms != null ? (float)Math.Clamp(bms.GetRackSOC() * 100.0, 0, 100) : 100f;
 
             double denom = Math.Sqrt(Math.Pow(src.ActivePower, 2) + Math.Pow(src.ReactivePower, 2));
             dst.ApparentPower = (float)denom;
+            float phaseApparentPower = (float)denom / 3f;
+            dst.PhaseAApparentPower = phaseApparentPower;
+            dst.PhaseBApparentPower = phaseApparentPower;
+            dst.PhaseCApparentPower = phaseApparentPower;
             dst.PowerFactor = denom > 0 ? (float)(src.ActivePower / denom) : 0f;
+            // 功率因数是无量纲比值，不做 1/3 分摊；三相平衡时各相与总功率因数相同。
+            dst.PhaseAPowerFactor = dst.PowerFactor;
+            dst.PhaseBPowerFactor = dst.PowerFactor;
+            dst.PhaseCPowerFactor = dst.PowerFactor;
 
             dst.TotalChargeEnergy    = (float)src.TotalChargeEnergy;
             dst.TotalDischargeEnergy = (float)src.TotalDischargeEnergy;
+            dst.DcTotalChargeEnergy    = (float)src.DcTotalChargeEnergy;
+            dst.DcTotalDischargeEnergy = (float)src.DcTotalDischargeEnergy;
             dst.DailyChargeEnergy    = (float)src.DailyChargeEnergy;
             dst.DailyDischargeEnergy = (float)src.DailyDischargeEnergy;
 
@@ -173,7 +193,12 @@ namespace EssSimulator.EssSimModelApi.Mappers
         /// 相电流按 PCS 求和，功率取 EMU 单元聚合值；电能字段无积分模型，不刷新。
         /// </summary>
         public static void MapElectricityMeterState(EnergyManagementData emu) =>
-            FillMeterFromPcs(emu.ElectricityMeter, emu.PcsList, emu.Emu.OutputActivePower, emu.Emu.OutputReactivePower);
+            FillMeterFromPcs(
+                emu.ElectricityMeter,
+                emu.PcsList,
+                emu.Emu.OutputActivePower,
+                emu.Emu.OutputReactivePower,
+                emu.ElectricityMeter.Direction);
 
         public static void MapElectricityMeterState(EnergyManagementData emu, EnergyStorageSystem ess, int unitIndex0)
         {
@@ -189,11 +214,17 @@ namespace EssSimulator.EssSimModelApi.Mappers
                     emu.ElectricityMeter,
                     sample,
                     emu.Emu.OutputActivePower,
-                    emu.Emu.OutputReactivePower);
+                    emu.Emu.OutputReactivePower,
+                    emu.ElectricityMeter.Direction);
                 return;
             }
 
-            FillMeterFromPcs(emu.ElectricityMeter, emu.PcsList, emu.Emu.OutputActivePower, emu.Emu.OutputReactivePower);
+            FillMeterFromPcs(
+                emu.ElectricityMeter,
+                emu.PcsList,
+                emu.Emu.OutputActivePower,
+                emu.Emu.OutputReactivePower,
+                emu.ElectricityMeter.Direction);
         }
 
         public static void FillMeterFromSample(
@@ -201,6 +232,16 @@ namespace EssSimulator.EssSimModelApi.Mappers
             AcInternalQuantities sample,
             float totalP,
             float totalQ)
+        {
+            FillMeterFromSample(meter, sample, totalP, totalQ, meter.Direction);
+        }
+
+        private static void FillMeterFromSample(
+            EnergyManagementSystem.ElectricityMeterData meter,
+            AcInternalQuantities sample,
+            float totalP,
+            float totalQ,
+            MeterDirection direction)
         {
             float lineV = (float)sample.LineVoltageV;
             meter.LineVoltageAB = lineV;
@@ -211,22 +252,29 @@ namespace EssSimulator.EssSimModelApi.Mappers
             meter.PhaseBVoltage = phaseV;
             meter.PhaseCVoltage = phaseV;
             meter.Frequency = (float)sample.FrequencyHz;
-            float i = (float)sample.LineCurrentA;
+            float i = direction.Apply((float)sample.LineCurrentA);
             meter.PhaseACurrent = i;
             meter.PhaseBCurrent = i;
             meter.PhaseCCurrent = i;
-            meter.TotalActivePower = totalP;
-            meter.TotalReactivePower = totalQ;
-            float apparent = MathF.Sqrt(totalP * totalP + totalQ * totalQ);
+            meter.TotalActivePower = direction.Apply(totalP);
+            meter.TotalReactivePower = direction.Apply(totalQ);
+            float apparent = MathF.Sqrt(
+                meter.TotalActivePower * meter.TotalActivePower +
+                meter.TotalReactivePower * meter.TotalReactivePower);
             meter.TotalApparentPower = apparent;
-            meter.PowerFactor = apparent > 0 ? totalP / apparent : 0f;
+            meter.PowerFactor = apparent > 0 ? meter.TotalActivePower / apparent : 0f;
         }
 
         /// <summary>
         /// 电表镜像通用填充：电压/频率/相电流来自指定 PCS 集合的交流母线，
         /// 功率取给定的聚合值；电能字段无积分模型，不刷新。
         /// </summary>
-        private static void FillMeterFromPcs(EnergyManagementSystem.ElectricityMeterData meter, IReadOnlyList<PcsData> pcsList, float totalP, float totalQ)
+        private static void FillMeterFromPcs(
+            EnergyManagementSystem.ElectricityMeterData meter,
+            IReadOnlyList<PcsData> pcsList,
+            float totalP,
+            float totalQ,
+            MeterDirection direction)
         {
             if (pcsList.Count > 0)
             {
@@ -239,16 +287,18 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 meter.PhaseBVoltage = phaseV;
                 meter.PhaseCVoltage = phaseV;
                 meter.Frequency = pcsList.Average(p => p.Frequency);
-                meter.PhaseACurrent = pcsList.Sum(p => p.PhaseACurrent);
-                meter.PhaseBCurrent = pcsList.Sum(p => p.PhaseBCurrent);
-                meter.PhaseCCurrent = pcsList.Sum(p => p.PhaseCCurrent);
+                meter.PhaseACurrent = direction.Apply(pcsList.Sum(p => p.PhaseACurrent));
+                meter.PhaseBCurrent = direction.Apply(pcsList.Sum(p => p.PhaseBCurrent));
+                meter.PhaseCCurrent = direction.Apply(pcsList.Sum(p => p.PhaseCCurrent));
             }
 
-            meter.TotalActivePower = totalP;
-            meter.TotalReactivePower = totalQ;
-            float apparent = MathF.Sqrt(totalP * totalP + totalQ * totalQ);
+            meter.TotalActivePower = direction.Apply(totalP);
+            meter.TotalReactivePower = direction.Apply(totalQ);
+            float apparent = MathF.Sqrt(
+                meter.TotalActivePower * meter.TotalActivePower +
+                meter.TotalReactivePower * meter.TotalReactivePower);
             meter.TotalApparentPower = apparent;
-            meter.PowerFactor = apparent > 0 ? totalP / apparent : 0f;
+            meter.PowerFactor = apparent > 0 ? meter.TotalActivePower / apparent : 0f;
         }
 
         /// <summary>
@@ -286,9 +336,9 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 if (group.Breaker != null)
                     group.Breaker.Closed = 1;
 
-                // 组级电表镜像：同组各表共母线，数值均按组内 PCS 合成
+                // 组级电表镜像：同组各表共母线，数值均按组内 PCS 合成；方向按每台表自身配置
                 foreach (var meter in group.Meters)
-                    FillMeterFromPcs(meter, group.PcsList, sumP, sumQ);
+                    FillMeterFromPcs(meter, group.PcsList, sumP, sumQ, meter.Direction);
             }
         }
 
@@ -349,6 +399,16 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 int simIdx = pcsBaseIndex + i;
                 if (simIdx < 0 || simIdx >= ess._pcsList.Count) break;
                 var pcsSim  = ess._pcsList[simIdx];
+
+                // 拆分型启停命令：Start/Stop 是命令，不是保持状态；停机优先，消费后立即复位。
+                bool stopRequested = pcsData.PcsStopCommand;
+                bool startRequested = pcsData.PcsStartCommand;
+                pcsData.PcsStopCommand = false;
+                pcsData.PcsStartCommand = false;
+                if (stopRequested)
+                    pcsData.pcsOnOffSwitch = false;
+                else if (startRequested)
+                    pcsData.pcsOnOffSwitch = true;
 
                 bool cmdOn = pcsData.pcsOnOffSwitch;
 

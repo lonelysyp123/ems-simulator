@@ -90,10 +90,18 @@ namespace EssSimulator.EssSimModelApi.Mappers
 
         // ── Rack → Stack 数据映射 ─────────────────────────────────────
 
-        public static void MapRackToStack(RackState rack, BatteryManagementSystemData bmsData)
+        public static void MapRackToStack(RackState rack, BatteryManagementSystemData bmsData) =>
+            MapRackToStack(rack, bmsData, 416);
+
+        /// <summary>
+        /// 映射堆级遥测。单体数由调用方按 <c>PackCount × CellSeriesCount</c> 传入；
+        /// 旧的两参重载保留 416 串默认值，兼容既有测试与外部调用。
+        /// </summary>
+        public static void MapRackToStack(RackState rack, BatteryManagementSystemData bmsData, int cellsPerCluster)
         {
             if (rack == null || bmsData == null) return;
 
+            int cells = cellsPerCluster > 0 ? cellsPerCluster : 416;
             var stack = bmsData.BatteryStacks[0];
             // DC 侧对外电压：故障/离网下电（断链）后为 0；电芯串电压仍由物理模型保留，仅影响端口/遥测
             double dcVoltage = rack.IsPcsLinked ? rack.TotalVoltage : 0;
@@ -121,7 +129,7 @@ namespace EssSimulator.EssSimModelApi.Mappers
             stack.MinCellTemp = val; stack.MinCellTempClusterId = cid;
             stack.MinCellTempPackId = pid; stack.MinCellTempCellId = eid;
 
-            stack.AvgCellVoltage  = (float)rack.TotalVoltage / 416;
+            stack.AvgCellVoltage  = (float)rack.TotalVoltage / cells;
             stack.CellVoltageDiff = (float)rack.VoltageDifference;
             stack.AvgCellTemp     = (float)rack.AvgClusterTemp;
             stack.CellTempDiff    = (float)rack.MaxClusterTemp - (float)rack.MinClusterTemp;
@@ -132,6 +140,15 @@ namespace EssSimulator.EssSimModelApi.Mappers
         }
 
         // ── 簇级数据映射 ──────────────────────────────────────────────
+
+        /// <summary>按 BMS 配置解析每簇串联芯数；配置缺失时回退 416（历史默认）。</summary>
+        internal static int ResolveCellsPerCluster(BatteryRackSimulator rackSim)
+        {
+            var clusterCfg = rackSim.GetRackConfig().ClusterConfig;
+            if (clusterCfg?.PackConfig == null)
+                return 416;
+            return Math.Max(1, clusterCfg.PackCount) * Math.Max(1, clusterCfg.PackConfig.SeriesCount);
+        }
 
         /// <summary>
         /// 将 BatteryRackSimulator 中每个簇的状态写入 bmsData 的簇测量值和告警状态。
@@ -147,6 +164,7 @@ namespace EssSimulator.EssSimModelApi.Mappers
             }
 
             int packSerial = rackSim._clusters[0]._packs[0].GetPackConfiguration().SeriesCount;
+            int cellsPerCluster = Math.Max(1, clusterConfig.PackCount * packSerial);
 
             for (int i = 0; i < clusterStates.Count; i++)
             {
@@ -171,7 +189,7 @@ namespace EssSimulator.EssSimModelApi.Mappers
 
                 if (cs.EquivalentCells)
                 {
-                    int count = clusterConfig.PackCount * packSerial;
+                    int count = cellsPerCluster;
                     float v = (float)cs.EquivalentCellVoltage;
                     float t = (float)cs.EquivalentCellTemp;
                     voltDict.Clear();
@@ -191,6 +209,9 @@ namespace EssSimulator.EssSimModelApi.Mappers
                     continue;
                 }
 
+                // 逐芯模式下先清掉上一轮/样本数据，避免 260 串柜残留 416 串样本污染 Max/CellVoltageSum
+                voltDict.Clear();
+                tempDict.Clear();
                 for (int j = 0; j < clusterConfig.PackCount; j++)
                     for (int k = 0; k < packSerial; k++)
                     {
@@ -199,7 +220,7 @@ namespace EssSimulator.EssSimModelApi.Mappers
                         tempDict[key] = (float)cs.PackStates[j].CellStates[k].Temperature;
                     }
 
-                m.AvgCellVoltage  = (float)cs.TotalVoltage / 416;
+                m.AvgCellVoltage  = (float)cs.TotalVoltage / cellsPerCluster;
                 m.CellVoltageSum  = voltDict.Values.Sum();
 
                 var maxV = voltDict.Aggregate((a, b) => a.Value > b.Value ? a : b);
@@ -221,7 +242,7 @@ namespace EssSimulator.EssSimModelApi.Mappers
             if (rackState == null || bmsData == null)
                 return;
 
-            MapRackToStack(rackState, bmsData);
+            MapRackToStack(rackState, bmsData, ResolveCellsPerCluster(device.Rack));
             MapClusters(device.Rack, bmsData);
             EvaluateClusters(device.Rack, bmsData);
             var snapshot = ToProtectionSnapshot(bmsData.BatteryStacks[0]);

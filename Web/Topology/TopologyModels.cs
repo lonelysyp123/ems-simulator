@@ -96,6 +96,15 @@ namespace EssSimulator.Web.Topology
         public double? Min { get; set; }
         public double? Max { get; set; }
         public string? Description { get; set; }
+        /// <summary>type = select 时的候选项；其他类型为 null。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<TopologyParamOption>? Options { get; set; }
+    }
+
+    public sealed class TopologyParamOption
+    {
+        public string Value { get; set; } = "";
+        public string Label { get; set; } = "";
     }
 
     public sealed class TopologyValidationResult

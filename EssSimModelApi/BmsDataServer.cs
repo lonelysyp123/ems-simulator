@@ -2,6 +2,7 @@ using EssSimulator.EssDeviceSimModel;
 using EssSimulator.Configuration;
 using EssSimulator.Core;
 using EssSimulator.EssSimModelApi.BatteryManagementSystem;
+using EssSimulator.EssDeviceSimModel.Bms;
 using EssSimulator.EssDeviceSimModel.CellModels;
 using EssSimulator.EssDeviceSimModel.Devices;
 using EssSimulator.EssSimModelApi.Mappers;
@@ -30,8 +31,9 @@ namespace EssSimulator.EssSimModelApi
             var store = SimulatorHost.Instance;
             for (int i = 0; i < _unitCount; i++)
             {
-                _bmsDataList[i] = BmsDataGenerator.GenerateSampleData(1, _clusterCounts[i]);
                 var bmsCfg = bmsCfgList[i];
+                _bmsDataList[i] = BmsDataGenerator.GenerateSampleData(
+                    1, _clusterCounts[i], bmsCfg.PackCount, bmsCfg.CellSeriesCount, bmsCfg.CellInitialSoc, cellModel);
                 var stack = _bmsDataList[i].BatteryStacks[0];
 
                 // 空调默认开启、默认制冷设定 20°C（可经 Modbus 控制点 yt1/yt2 或 dpc 修改）
@@ -49,10 +51,14 @@ namespace EssSimulator.EssSimModelApi
                 stack.NominalEnergyKWh = clusterEnergyKWh * bmsCfg.ClusterCount;
                 stack.MaxCRate = 0.5f;
                 stack.ManagedClusterCount = bmsCfg.ClusterCount;
+                int seriesCells = Math.Max(1, bmsCfg.PackCount * bmsCfg.CellSeriesCount);
+                stack.ManagedCellCount = Math.Max(1, bmsCfg.ClusterCount) * seriesCells * Math.Max(1, bmsCfg.CellParallelCount);
                 foreach (var cluster in stack.Cluseter)
                 {
                     cluster.Measurements.NominalEnergyKWh = clusterEnergyKWh;
                     cluster.Measurements.MaxCRate = 0.5f;
+                    // 簇总压门限按本 BMS 的实际串联芯数初始化（260 串柜不能用 416 串默认值）
+                    cluster.Thresholds = new ClusterThresholds(seriesCells);
                 }
                 store.Register($"bms{i + 1}", _bmsDataList[i]);
             }

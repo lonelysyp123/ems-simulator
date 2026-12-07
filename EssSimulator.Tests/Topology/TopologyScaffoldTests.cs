@@ -6,6 +6,19 @@ namespace EssSimulator.Tests.Topology;
 public class TopologyScaffoldTests
 {
     [Fact]
+    public void AcMeterTemplate_exposes_direction_select_with_forward_default()
+    {
+        var template = TopologyTemplates.Get("ac_meter")!;
+
+        var direction = Assert.Single(template.Parameters, p => p.Key == "direction");
+        Assert.Equal("select", direction.Type);
+        Assert.NotNull(direction.Options);
+        Assert.Contains(direction.Options!, o => o.Value == "Forward");
+        Assert.Contains(direction.Options!, o => o.Value == "Reverse");
+        Assert.Equal("Forward", template.DefaultParameters["direction"]);
+    }
+
+    [Fact]
     public void BuildRadial_creates_valid_saveable_project_with_n_emus()
     {
         var p = TopologyScaffold.BuildRadial(emuCount: 2, name: "测试径向", includeLoad: true);

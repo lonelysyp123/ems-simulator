@@ -3,17 +3,26 @@
 ## 文件
 
 - `bms_rack.csv`：按单体电压、单体温度、电池箱温度、单体 SOC、单体 SOH 分组展开的 Rack 级点表。
-- `bms_bank.csv`：按《4-高特BMS-Cluster-2026.9.2-已确认.xlsx》参数列表导入的 Bank 级点表，共 460 点。
+- `bms_bank.csv`：按《4-高特BMS-Cluster-2026.9.2-已确认.xlsx》参数列表导入的 Bank 级点表，合并 bit 点后共 431 行。
 - `model.json`：模板元数据。
 
 ## bms_bank 内容
 
-- 分组：real1~real4、alarm1~alarm4、set1~set6、new1~new4，共 18 组、460 个参数。
+- 分组：real1~real4、alarm1~alarm4、set1~set6、new1~new4，共 18 组。
+- 原 460 个参数中，同一功能码/地址的 bit 点已合并为 431 个寄存器点。
+- 合并示例：地址 9 的 DI 状态字、地址 10 的 DO 状态字、地址 73 的系统状态字、地址 101 的 DO 控制字；Description 中列出 `bitN=含义`。
+- 地址 100 的三个上下电命令合并为一个点，Description 说明 `85=上电, 170=下电`。
+- 点位按功能码分类并重新编号：FC4 → `yc1..yc126`、FC2 → `yx1..yx162`、FC16 设置量 → `yt1..yt132`、FC16 控制量 → `yk1..yk11`；点名按原始协议顺序生成，不再按地址重新排序。
 - 功能码：遥测 `4`、告警 `2`、写参数 `16`（工作簿 `WriteFunCode`）。
 - 数据类型：`UInt_AB -> u16`、`Int_AB -> int16`、`Long_ABCD -> u32/32bit`、`yx -> bool/1bit`。
-- 已绑定核心遥测：总压、总 SOC、总 SOH、绝缘 R+/R-、单体电压/SOC/SOH 极值、累计充放电量等 18 点。
-- 其余点位先保留地址、名称、类型、缩放，`ModelSim=0`，后续按 DTO 字段逐点绑定。
-- 工作簿中的 `BitOffset`、`Formula`、`Offset` 尚未进入 CSV schema；带位偏移/公式的点位暂时只保留地址和说明，运行时不做位提取或偏移换算。
+- 已绑定核心遥测：总压、总电流、总 SOC、总 SOH、绝缘 R+/R-、单体电压/SOC/SOH 极值、温度极值/平均、最大允许充放电电流/功率、可充放电量、累计充放电量等 42 点。
+- 电池簇电流按工作簿公式 `(t)/10-1600` 配置为 `Scale=10, Offset=16000`：模型电流 50A → 寄存器 16500。
+- 电池温度按 `(t)/10-40` 配置为 `Scale=10, Offset=400`；高压箱温度按 `(t)-40` 配置为 `Scale=1, Offset=40`。
+- `Offset` 为可选列，未提供时默认 0；旧点表不需要修改。
+- 电池组电流备用1/2 同样映射到总电流；`b2_124` 熔断器温度、`b2_126/127` 预留暂无对应 DTO 字段，保留 `ModelSim=0`。
+- `b1_29/30/32/33/38/39/41/42` 等极值位置点按 `Scale=1, Offset=1` 映射，把模型 0-based Pack/Cell 索引转为协议 1-based。
+- `MaxChargeCurrent/MaxDischargeCurrent/MaxChargePower/MaxDischargePower` 以及 `AvailableChargeCapacity/AvailableDischargeCapacity` 按 `Scale=10` 映射。
+- 仍无法绑定的遥测主要是：SOE、DI/DO 状态字、内阻、SOC/SOH 位置号、单次/单日电量、版本号、心跳、液冷请求等，DTO 无对应字段或语义不确定。
 
 ## bms_rack 地址范围
 

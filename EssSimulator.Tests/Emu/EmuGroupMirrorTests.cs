@@ -161,6 +161,65 @@ public class EmuGroupMirrorTests
     }
 
     [Fact]
+    public void BuildEmuMirror_AppliesUnitAndGroupMeterDirections()
+    {
+        var unit = GroupedUnit();
+        unit.UnitMeterDirection = MeterDirection.Reverse;
+        unit.Groups[0].MeterDirections = new List<MeterDirection>
+        {
+            MeterDirection.Reverse,
+            MeterDirection.Forward
+        };
+
+        var emu = PcsDataServer.BuildEmuMirror(unit, new PcsPhysicalConfig());
+
+        Assert.Equal(MeterDirection.Reverse, emu.ElectricityMeter.Direction);
+        Assert.Equal(MeterDirection.Reverse, emu.Groups[0].Meters[0].Direction);
+        Assert.Equal(MeterDirection.Forward, emu.Groups[0].Meters[1].Direction);
+    }
+
+    [Fact]
+    public void MapMeterState_ReverseDirection_NegatesUnitAndGroupMeterReadings()
+    {
+        var unit = GroupedUnit();
+        unit.UnitMeterDirection = MeterDirection.Reverse;
+        unit.Groups[0].MeterDirections = new List<MeterDirection>
+        {
+            MeterDirection.Reverse,
+            MeterDirection.Forward
+        };
+        var emu = PcsDataServer.BuildEmuMirror(unit, new PcsPhysicalConfig());
+        foreach (var pcs in emu.PcsList)
+        {
+            pcs.LineVoltageAB = 690f;
+            pcs.Frequency = 50f;
+            pcs.PhaseACurrent = 95f;
+        }
+        emu.PcsList[0].ActivePower = 95f;
+        emu.PcsList[1].ActivePower = 95f;
+        emu.PcsList[0].ReactivePower = 15f;
+        emu.PcsList[1].ReactivePower = 15f;
+        emu.Emu.OutputActivePower = 190f;
+        emu.Emu.OutputReactivePower = 30f;
+
+        PcsMapper.MapElectricityMeterState(emu);
+        Assert.Equal(-285f, emu.ElectricityMeter.PhaseACurrent, 3);
+        Assert.Equal(-190f, emu.ElectricityMeter.TotalActivePower, 3);
+        Assert.Equal(-30f, emu.ElectricityMeter.TotalReactivePower, 3);
+        Assert.True(emu.ElectricityMeter.PowerFactor < 0);
+
+        PcsMapper.MapGroupState(emu);
+        var reversed = emu.Groups[0].Meters[0];
+        var forward = emu.Groups[0].Meters[1];
+        Assert.Equal(-190f, reversed.PhaseACurrent, 3);
+        Assert.Equal(-190f, reversed.TotalActivePower, 3);
+        Assert.Equal(-30f, reversed.TotalReactivePower, 3);
+        Assert.Equal(190f, forward.PhaseACurrent, 3);
+        Assert.Equal(190f, forward.TotalActivePower, 3);
+        Assert.Equal(30f, forward.TotalReactivePower, 3);
+    }
+
+    [Fact]
     public void MapGroupState_FlatUnit_IsNoOp()
     {
         var emu = new EnergyManagementData();
