@@ -50,6 +50,7 @@ namespace EssSimulator.EssSimModelApi
         {
             int pcsCount = unit.PcsCount;
             var emu = new EnergyManagementData();
+            emu.ElectricityMeter.Direction = unit.UnitMeterDirection;
             for (int i = 1; i <= pcsCount; i++)
             {
                 var pcs = new PcsData { PcsId = i };
@@ -71,7 +72,14 @@ namespace EssSimulator.EssSimModelApi
                         gd.Breaker = new BreakerMirrorData { Closed = 1 };
                     // 组级电表镜像：按组态绑定顺序逐台建镜像（同组多表共母线，数值相同）
                     for (int i = 0; i < group.MeterNames.Count; i++)
-                        gd.Meters.Add(new ElectricityMeterData());
+                    {
+                        gd.Meters.Add(new ElectricityMeterData
+                        {
+                            Direction = i < group.MeterDirections.Count
+                                ? group.MeterDirections[i]
+                                : MeterDirection.Forward
+                        });
+                    }
                     emu.Groups.Add(gd);
                 }
             }
