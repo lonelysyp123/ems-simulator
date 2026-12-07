@@ -1,3 +1,4 @@
+using EssSimulator.Configuration;
 using EssSimulator.EssDeviceSimModel.Interface;
 using EssSimulator.EssDeviceSimModel.Model;
 
@@ -27,19 +28,22 @@ namespace EssSimulator.EssDeviceSimModel.Devices
 
         public void SampleFrom(AcInternalQuantities primaryQuantities, TimeSpan step)
         {
-            double hours = step.TotalHours;
-            if (primaryQuantities.ActivePowerKw >= 0)
-                _forwardKwh += primaryQuantities.ActivePowerKw * hours;
-            else
-                _reverseKwh -= primaryQuantities.ActivePowerKw * hours;
+            // 方向只作用于电表读数：反向等价于 CT 极性接反，不能改变母线实际潮流。
+            var measured = ApplyDirection(primaryQuantities, Config.Direction);
 
-            if (primaryQuantities.ReactivePowerKvar >= 0)
-                _forwardKvarh += primaryQuantities.ReactivePowerKvar * hours;
+            double hours = step.TotalHours;
+            if (measured.ActivePowerKw >= 0)
+                _forwardKwh += measured.ActivePowerKw * hours;
             else
-                _reverseKvarh -= primaryQuantities.ReactivePowerKvar * hours;
+                _reverseKwh -= measured.ActivePowerKw * hours;
+
+            if (measured.ReactivePowerKvar >= 0)
+                _forwardKvarh += measured.ReactivePowerKvar * hours;
+            else
+                _reverseKvarh -= measured.ReactivePowerKvar * hours;
 
             Telemetry = MeterQuantityConverter.CreateTelemetry(
-                primaryQuantities,
+                measured,
                 Config.Pt,
                 Config.Ct,
                 Config.ReportedQuantity);
@@ -55,7 +59,26 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 ReverseReactiveEnergyKvarh = _reverseKvarh
             };
 
-            AcPortHelper.WriteAcOutput(Port, primaryQuantities);
+            AcPortHelper.WriteAcOutput(Port, measured);
+        }
+
+        private static AcInternalQuantities ApplyDirection(
+            AcInternalQuantities quantities,
+            MeterDirection direction)
+        {
+            if (direction != MeterDirection.Reverse)
+                return quantities;
+
+            return new AcInternalQuantities
+            {
+                Connection = quantities.Connection,
+                LineVoltageV = quantities.LineVoltageV,
+                // 电流取反后 P=√3·U·I·cosφ 与 Q=√3·U·I·sinφ 同步取反，
+                // 幅值/视在功率仍为正，功率因数随 P 变号。
+                LineCurrentA = direction.Apply(quantities.LineCurrentA),
+                PhaseAngleDeg = quantities.PhaseAngleDeg,
+                FrequencyHz = quantities.FrequencyHz
+            };
         }
 
         public void Step(DeviceStepContext context, TimeSpan step)

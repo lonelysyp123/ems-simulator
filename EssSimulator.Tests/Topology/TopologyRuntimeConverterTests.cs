@@ -1,3 +1,4 @@
+using EssSimulator.Configuration;
 using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.Web.Topology;
 using Xunit;
@@ -136,6 +137,66 @@ public class TopologyRuntimeConverterTests
         Assert.Null(u2.UnitMeterName);
 
         Assert.Contains(overlay.Notes, n => n.Contains("单元断") && n.Contains("单元电表"));
+    }
+
+    [Fact]
+    public void Convert_maps_meter_direction_for_pcc_unit_and_group_meters()
+    {
+        var project = new TopologyProject
+        {
+            Id = "p-direction",
+            Name = "方向测试",
+            Nodes =
+            {
+                Node("g1", "grid", "电网"),
+                Node("e1", "emu", "EMU-1", y: 600),
+                Node("grpA", "emu_group", "分组A", new Dictionary<string, object?> { ["emuId"] = "e1" }, y: 700),
+                Node("p1", "pcs", "PCS-1A",
+                    new Dictionary<string, object?> { ["emuId"] = "e1", ["groupId"] = "grpA" }, x: 100, y: 720),
+                Node("mPcc", "ac_meter", "PCC表",
+                    new Dictionary<string, object?> { ["isPccMeter"] = true, ["direction"] = "Reverse" }),
+                Node("mUnit", "ac_meter", "单元表",
+                    new Dictionary<string, object?> { ["emuId"] = "e1", ["direction"] = "Reverse" }),
+                Node("mGroup", "ac_meter", "组表",
+                    new Dictionary<string, object?> { ["emuId"] = "e1", ["groupId"] = "grpA", ["direction"] = "Reverse" })
+            }
+        };
+
+        var (overlay, validation) = TopologyRuntimeConverter.Convert(project);
+
+        Assert.True(validation.Ok, validation.Message);
+        Assert.NotNull(overlay);
+        Assert.Equal(MeterDirection.Reverse, overlay!.Meter!.PccMeter.Direction);
+
+        var unit = Assert.Single(overlay.EssUnits);
+        Assert.Equal(MeterDirection.Reverse, unit.UnitMeterDirection);
+
+        var group = Assert.Single(unit.Groups);
+        Assert.Equal(new[] { MeterDirection.Reverse }, group.MeterDirections);
+    }
+
+    [Fact]
+    public void Convert_defaults_meter_direction_to_forward_when_parameter_missing()
+    {
+        var project = new TopologyProject
+        {
+            Id = "p-direction-default",
+            Name = "缺省方向",
+            Nodes =
+            {
+                Node("g1", "grid", "电网"),
+                Node("e1", "emu", "EMU-1", y: 600),
+                Node("p1", "pcs", "PCS-1A", new Dictionary<string, object?> { ["emuId"] = "e1" }, x: 100, y: 720),
+                Node("mPcc", "ac_meter", "PCC表", new Dictionary<string, object?> { ["isPccMeter"] = true })
+            }
+        };
+        // 模拟旧工程：保存时没有 direction 字段
+        project.Nodes.Single(n => n.Id == "mPcc").Parameters.Remove("direction");
+
+        var (overlay, validation) = TopologyRuntimeConverter.Convert(project);
+
+        Assert.True(validation.Ok, validation.Message);
+        Assert.Equal(MeterDirection.Forward, overlay!.Meter!.PccMeter.Direction);
     }
 
     /// <summary>EMU 内含 emu_group 节点：按 groupId 归集 PCS/断路器/电表生成 unit.Groups；组级绑定不占 EMU 级槽位。</summary>

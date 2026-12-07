@@ -173,6 +173,14 @@
               >
                 <el-option v-for="g in groupOptionsForSelected" :key="g.id" :label="g.label" :value="g.id" />
               </el-select>
+              <el-select
+                v-else-if="def.type === 'select'"
+                :model-value="selectedNode.parameters[def.key] ?? def.options?.[0]?.value ?? ''"
+                style="width:100%"
+                @change="v => onSelectParamChange(def.key, v)"
+              >
+                <el-option v-for="opt in def.options || []" :key="opt.value" :label="opt.label" :value="opt.value" />
+              </el-select>
               <el-input
                 v-else
                 v-model="selectedNode.parameters[def.key]"
@@ -609,6 +617,14 @@ function onGroupParamChange(key, value) {
   if (!selectedNode.value) return
   pushHistory()
   selectedNode.value.parameters[key] = value || ''
+  clearValidation()
+}
+
+/** 通用枚举下拉（如电表计量方向）：空值回落模板默认值，避免把 null 写进工程 */
+function onSelectParamChange(key, value) {
+  if (!selectedNode.value) return
+  pushHistory()
+  selectedNode.value.parameters[key] = value || selectedTemplate.value?.defaultParameters?.[key] || ''
   clearValidation()
 }
 

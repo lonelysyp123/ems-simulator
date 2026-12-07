@@ -345,6 +345,8 @@ namespace EssSimulator.Configuration
         public string? BreakerName { get; set; }
         /// <summary>组态绑定到本组的电表节点名称列表（可选，协议镜像；允许多台）。</summary>
         public List<string> MeterNames { get; set; } = new();
+        /// <summary>与 <see cref="MeterNames"/> 按索引对齐的计量方向；缺省（或短于名称列表）按正向。</summary>
+        public List<MeterDirection> MeterDirections { get; set; } = new();
 
         /// <summary>本组 PCS 台数。</summary>
         public int PcsCount => Pcs?.Count ?? 0;
@@ -368,6 +370,8 @@ namespace EssSimulator.Configuration
         public string? UnitMeterName { get; set; }
         /// <summary>单元电表所接运行时母线 Id；空则仍按 PCS 交流母线镜像。</summary>
         public string? UnitMeterSourceBusId { get; set; }
+        /// <summary>单元电表计量方向；缺省正向。</summary>
+        public MeterDirection UnitMeterDirection { get; set; } = MeterDirection.Forward;
         /// <summary>组态绑定到本单元的单元变节点名称（可选，仅镜像展示）。</summary>
         public string? UnitTransformerName { get; set; }
 

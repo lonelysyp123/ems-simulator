@@ -131,6 +131,7 @@ namespace EssSimulator.Web.Topology
                 string sourceBusId = TopologyElectricalMapper.ResolveMeterSourceBusId(project, meter)
                     ?? RuntimeBusIds.AfterMainBreaker;
                 string? busLabel = TopologyElectricalMapper.FindConnectedAcBus(project, meter.Id)?.Label;
+                var pccDirection = ParseMeterDirection(meter);
                 overlay.Meter = new MeterConfig
                 {
                     PccMeter = new MeterInstanceConfig
@@ -139,6 +140,7 @@ namespace EssSimulator.Web.Topology
                             ? $"组态 PCC 电表抽头 {sourceBusId}"
                             : $"组态 PCC 电表「{meter.Label}」接「{busLabel}」→ {sourceBusId}",
                         ReportedQuantity = MeterReportedQuantity.Primary,
+                        Direction = pccDirection,
                         AccuracyClass = TopologyParamHelper.GetString(meter.Parameters, "accuracyClass", "0.2S"),
                         SourceBusId = sourceBusId,
                         Pt = new PtConfig
@@ -154,7 +156,8 @@ namespace EssSimulator.Web.Topology
                         }
                     }
                 };
-                overlay.Notes.Add($"电表抽头 {sourceBusId} · {ptPri / 1000:0.#} kV / {ctPri:0.#} A（二次固定 {PtSecondaryV:0}V / {CtSecondaryA:0}A）");
+                overlay.Notes.Add($"电表抽头 {sourceBusId} · {ptPri / 1000:0.#} kV / {ctPri:0.#} A（二次固定 {PtSecondaryV:0}V / {CtSecondaryA:0}A）"
+                    + $" · 方向 {(pccDirection == MeterDirection.Reverse ? "反向" : "正向")}");
             }
 
             // 单元变取首个 EMU 参数；若该 EMU 有双耳箱变则用其电压/容量
@@ -334,6 +337,9 @@ namespace EssSimulator.Web.Topology
                 unit.UnitMeterSourceBusId = unitMeter == null
                     ? null
                     : TopologyElectricalMapper.ResolveMeterSourceBusId(project, unitMeter);
+                unit.UnitMeterDirection = unitMeter == null
+                    ? MeterDirection.Forward
+                    : ParseMeterDirection(unitMeter);
 
                 var runtimePcs = PcsInRuntimeOrder(project, emu, group.Pcs);
 
@@ -360,12 +366,12 @@ namespace EssSimulator.Web.Topology
                             n.TemplateId == "ac_breaker" && TopologyParamHelper.GetString(n.Parameters, "groupId") == groupNode.Id);
                         var groupMeters = project.Nodes
                             .Where(n => n.TemplateId == "ac_meter" && TopologyParamHelper.GetString(n.Parameters, "groupId") == groupNode.Id)
-                            .Select(n => NodeDisplayName(n))
-                            .Where(name => !string.IsNullOrWhiteSpace(name))
-                            .Cast<string>()
+                            .Select(n => (Name: NodeDisplayName(n), Direction: ParseMeterDirection(n)))
+                            .Where(m => !string.IsNullOrWhiteSpace(m.Name))
                             .ToList();
                         groupCfg.BreakerName = NodeDisplayName(groupBreaker);
-                        groupCfg.MeterNames = groupMeters;
+                        groupCfg.MeterNames = groupMeters.Select(m => m.Name!).ToList();
+                        groupCfg.MeterDirections = groupMeters.Select(m => m.Direction).ToList();
 
                         foreach (var pcs in runtimePcs.Where(p =>
                             TopologyParamHelper.GetString(p.Parameters, "groupId") == groupNode.Id))
@@ -486,6 +492,17 @@ namespace EssSimulator.Web.Topology
                 usedBms.Add(bms.Id);
             }
             bmsList.Add(ToBmsConfig(bms, $"BMS-{unitIndex}{slot}"));
+        }
+
+        /// <summary>组态「计量方向」→ 运行时枚举；缺省、空串或非法值一律按正向兼容。</summary>
+        internal static MeterDirection ParseMeterDirection(TopologyNode? node)
+        {
+            if (node == null)
+                return MeterDirection.Forward;
+            var raw = TopologyParamHelper.GetString(node.Parameters, "direction", "Forward");
+            return Enum.TryParse<MeterDirection>(raw, ignoreCase: true, out var direction)
+                ? direction
+                : MeterDirection.Forward;
         }
 
         private static string? NodeDisplayName(TopologyNode? node)

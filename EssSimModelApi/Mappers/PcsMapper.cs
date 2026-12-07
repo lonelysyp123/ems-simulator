@@ -1,4 +1,5 @@
 using EssSimulator;
+using EssSimulator.Configuration;
 using EssSimulator.Core;
 using EssSimulator.EssDeviceSimModel;
 using EssSimulator.EssDeviceSimModel.Devices;
@@ -192,7 +193,12 @@ namespace EssSimulator.EssSimModelApi.Mappers
         /// 相电流按 PCS 求和，功率取 EMU 单元聚合值；电能字段无积分模型，不刷新。
         /// </summary>
         public static void MapElectricityMeterState(EnergyManagementData emu) =>
-            FillMeterFromPcs(emu.ElectricityMeter, emu.PcsList, emu.Emu.OutputActivePower, emu.Emu.OutputReactivePower);
+            FillMeterFromPcs(
+                emu.ElectricityMeter,
+                emu.PcsList,
+                emu.Emu.OutputActivePower,
+                emu.Emu.OutputReactivePower,
+                emu.ElectricityMeter.Direction);
 
         public static void MapElectricityMeterState(EnergyManagementData emu, EnergyStorageSystem ess, int unitIndex0)
         {
@@ -208,11 +214,17 @@ namespace EssSimulator.EssSimModelApi.Mappers
                     emu.ElectricityMeter,
                     sample,
                     emu.Emu.OutputActivePower,
-                    emu.Emu.OutputReactivePower);
+                    emu.Emu.OutputReactivePower,
+                    emu.ElectricityMeter.Direction);
                 return;
             }
 
-            FillMeterFromPcs(emu.ElectricityMeter, emu.PcsList, emu.Emu.OutputActivePower, emu.Emu.OutputReactivePower);
+            FillMeterFromPcs(
+                emu.ElectricityMeter,
+                emu.PcsList,
+                emu.Emu.OutputActivePower,
+                emu.Emu.OutputReactivePower,
+                emu.ElectricityMeter.Direction);
         }
 
         public static void FillMeterFromSample(
@@ -220,6 +232,16 @@ namespace EssSimulator.EssSimModelApi.Mappers
             AcInternalQuantities sample,
             float totalP,
             float totalQ)
+        {
+            FillMeterFromSample(meter, sample, totalP, totalQ, meter.Direction);
+        }
+
+        private static void FillMeterFromSample(
+            EnergyManagementSystem.ElectricityMeterData meter,
+            AcInternalQuantities sample,
+            float totalP,
+            float totalQ,
+            MeterDirection direction)
         {
             float lineV = (float)sample.LineVoltageV;
             meter.LineVoltageAB = lineV;
@@ -230,22 +252,29 @@ namespace EssSimulator.EssSimModelApi.Mappers
             meter.PhaseBVoltage = phaseV;
             meter.PhaseCVoltage = phaseV;
             meter.Frequency = (float)sample.FrequencyHz;
-            float i = (float)sample.LineCurrentA;
+            float i = direction.Apply((float)sample.LineCurrentA);
             meter.PhaseACurrent = i;
             meter.PhaseBCurrent = i;
             meter.PhaseCCurrent = i;
-            meter.TotalActivePower = totalP;
-            meter.TotalReactivePower = totalQ;
-            float apparent = MathF.Sqrt(totalP * totalP + totalQ * totalQ);
+            meter.TotalActivePower = direction.Apply(totalP);
+            meter.TotalReactivePower = direction.Apply(totalQ);
+            float apparent = MathF.Sqrt(
+                meter.TotalActivePower * meter.TotalActivePower +
+                meter.TotalReactivePower * meter.TotalReactivePower);
             meter.TotalApparentPower = apparent;
-            meter.PowerFactor = apparent > 0 ? totalP / apparent : 0f;
+            meter.PowerFactor = apparent > 0 ? meter.TotalActivePower / apparent : 0f;
         }
 
         /// <summary>
         /// 电表镜像通用填充：电压/频率/相电流来自指定 PCS 集合的交流母线，
         /// 功率取给定的聚合值；电能字段无积分模型，不刷新。
         /// </summary>
-        private static void FillMeterFromPcs(EnergyManagementSystem.ElectricityMeterData meter, IReadOnlyList<PcsData> pcsList, float totalP, float totalQ)
+        private static void FillMeterFromPcs(
+            EnergyManagementSystem.ElectricityMeterData meter,
+            IReadOnlyList<PcsData> pcsList,
+            float totalP,
+            float totalQ,
+            MeterDirection direction)
         {
             if (pcsList.Count > 0)
             {
@@ -258,16 +287,18 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 meter.PhaseBVoltage = phaseV;
                 meter.PhaseCVoltage = phaseV;
                 meter.Frequency = pcsList.Average(p => p.Frequency);
-                meter.PhaseACurrent = pcsList.Sum(p => p.PhaseACurrent);
-                meter.PhaseBCurrent = pcsList.Sum(p => p.PhaseBCurrent);
-                meter.PhaseCCurrent = pcsList.Sum(p => p.PhaseCCurrent);
+                meter.PhaseACurrent = direction.Apply(pcsList.Sum(p => p.PhaseACurrent));
+                meter.PhaseBCurrent = direction.Apply(pcsList.Sum(p => p.PhaseBCurrent));
+                meter.PhaseCCurrent = direction.Apply(pcsList.Sum(p => p.PhaseCCurrent));
             }
 
-            meter.TotalActivePower = totalP;
-            meter.TotalReactivePower = totalQ;
-            float apparent = MathF.Sqrt(totalP * totalP + totalQ * totalQ);
+            meter.TotalActivePower = direction.Apply(totalP);
+            meter.TotalReactivePower = direction.Apply(totalQ);
+            float apparent = MathF.Sqrt(
+                meter.TotalActivePower * meter.TotalActivePower +
+                meter.TotalReactivePower * meter.TotalReactivePower);
             meter.TotalApparentPower = apparent;
-            meter.PowerFactor = apparent > 0 ? totalP / apparent : 0f;
+            meter.PowerFactor = apparent > 0 ? meter.TotalActivePower / apparent : 0f;
         }
 
         /// <summary>
@@ -305,9 +336,9 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 if (group.Breaker != null)
                     group.Breaker.Closed = 1;
 
-                // 组级电表镜像：同组各表共母线，数值均按组内 PCS 合成
+                // 组级电表镜像：同组各表共母线，数值均按组内 PCS 合成；方向按每台表自身配置
                 foreach (var meter in group.Meters)
-                    FillMeterFromPcs(meter, group.PcsList, sumP, sumQ);
+                    FillMeterFromPcs(meter, group.PcsList, sumP, sumQ, meter.Direction);
             }
         }
 
