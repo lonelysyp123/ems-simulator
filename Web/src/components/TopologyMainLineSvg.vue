@@ -76,6 +76,7 @@
               <BreakerSymbol
                 :x="br.x"
                 :y="br.y"
+                :span="br.yBottom - br.yTop"
                 :closed="br.isMain ? snap.mainBreakerClosed : breakerClosed(br.node)"
                 :tripped="br.isMain ? snap.mainBreakerTripped : false"
               />
@@ -87,7 +88,7 @@
             <!-- 母线联络分段断路器：绑定 EMU 时取运行时遥信，否则取组态静态参数 -->
             <g v-for="br in layout.tieBreakers" :key="`tie-brk-${br.id}`">
               <rect :x="br.x - 18" :y="br.yTop" width="36" :height="br.yBottom - br.yTop" rx="3" fill="transparent" />
-              <BreakerSymbol :x="br.x" :y="br.y" :closed="tieBreakerLive(br).closed" :tripped="tieBreakerLive(br).tripped" />
+              <BreakerSymbol :x="br.x" :y="br.y" :span="br.yBottom - br.yTop" :closed="tieBreakerLive(br).closed" :tripped="tieBreakerLive(br).tripped" />
               <text :x="br.x + 22" :y="br.y + 4" class="label-text breaker-label">
                 {{ mvTag(br.id) }}{{ br.label }} {{ tieBreakerLive(br).label }}
               </text>
@@ -96,7 +97,7 @@
             <!-- 变压器支路串联断路器（母线—变 / 变—母线）：绑定 EMU 时取运行时遥信 -->
             <g v-for="br in layout.branchBreakers" :key="`branch-brk-${br.id}`">
               <rect :x="br.x - 18" :y="br.yTop" width="36" :height="br.yBottom - br.yTop" rx="3" fill="transparent" />
-              <BreakerSymbol :x="br.x" :y="br.y" :closed="tieBreakerLive(br).closed" :tripped="tieBreakerLive(br).tripped" />
+              <BreakerSymbol :x="br.x" :y="br.y" :span="br.yBottom - br.yTop" :closed="tieBreakerLive(br).closed" :tripped="tieBreakerLive(br).tripped" />
               <text :x="br.x + 22" :y="br.y + 4" class="label-text breaker-label">
                 {{ mvTag(br.id) }}{{ br.label }} {{ tieBreakerLive(br).label }}
               </text>
@@ -112,7 +113,7 @@
             </g>
 
             <g v-for="(xf, xfIndex) in layout.transformers" :key="`xfmr-${xf.id}`">
-              <TransformerSymbol :x="xf.x" :y="xf.y + xf.span / 2" :windings="xf.windings || 2" />
+              <TransformerSymbol :x="xf.x" :y="xf.y + xf.span / 2" :span="xf.span" :windings="xf.windings || 2" />
               <text
                 :x="xf.labelSide === 'left' ? xf.x - 22 : xf.x + 22"
                 :y="xf.y + 14"
@@ -165,7 +166,7 @@
             </g>
 
             <g v-for="(load, li) in layout.loads" :key="`load-${load.id}`">
-              <LoadSymbol :x="load.x" :y="load.busY + load.stub + load.symbolH / 2" />
+              <LoadSymbol :x="load.x" :y="load.busY + load.stub" />
               <text :x="load.x + 16" :y="load.busY + load.stub + 12" class="label-text">{{ load.label }}</text>
               <text :x="load.x + 16" :y="load.busY + load.stub + 28" class="value-text">
                 P {{ fmtKw(li === 0 ? snap.loadActivePowerKw : null) }}
@@ -192,7 +193,7 @@
               <line class="bus-line" x1="0" y1="0" x2="0" :y2="u.unitBrkTop" />
               <g>
                 <rect x="-22" :y="u.unitBrkTop" width="44" :height="u.unitBrkBottom - u.unitBrkTop" rx="3" fill="transparent" />
-                <BreakerSymbol :x="0" :y="u.unitBrkMid" :closed="true" :tripped="false" />
+                <BreakerSymbol :x="0" :y="u.unitBrkMid" :span="u.unitBrkBottom - u.unitBrkTop" :closed="true" :tripped="false" />
                 <text x="26" :y="u.unitBrkMid + 4" class="label-text breaker-label">单元断 —</text>
               </g>
               <line class="bus-line" x1="0" :y1="u.unitBrkBottom" x2="0" :y2="u.xfmrCardTop" />
@@ -243,7 +244,7 @@
               <!-- 储能支路：（绑定断路器 →）PCS → 直流母线 → BMS；命中运行时通道时渲染实时数据+控制卡片，否则回退静态参数卡 -->
               <template v-if="u.unitBreakerNode && !u.unitBreakerOnBus && !u.unitBreakerOnXfmr">
                 <rect x="-22" :y="u.brkTop" width="44" :height="u.brkBottom - u.brkTop" rx="3" fill="transparent" />
-                <BreakerSymbol :x="0" :y="u.brkMid" :closed="emuBreakerLive(u).closed" :tripped="emuBreakerLive(u).tripped" />
+                <BreakerSymbol :x="0" :y="u.brkMid" :span="u.brkBottom - u.brkTop" :closed="emuBreakerLive(u).closed" :tripped="emuBreakerLive(u).tripped" />
                 <text x="24" :y="u.brkMid + 4" class="label-text breaker-label">
                   {{ mvTag(u.unitBreakerNode.id) }}{{ u.unitBreakerNode.label || '断路器' }} {{ emuBreakerLive(u).label }}
                 </text>
@@ -595,11 +596,29 @@ function busTelemetry(bus) {
   return ''
 }
 const TransformerSymbol = defineComponent({
-  props: { x: Number, y: Number, scale: { type: Number, default: 1 }, windings: { type: Number, default: 2 } },
+  props: {
+    x: Number,
+    y: Number,
+    span: { type: Number, default: 44 },
+    scale: { type: Number, default: 1 },
+    windings: { type: Number, default: 2 }
+  },
   setup(p) {
     return () => {
       const r = 9 * (p.scale || 1)
       const gap = 7 * (p.scale || 1)
+      const half = (p.span || 44) / 2
+      // 圆与上下引线：布局把变压器端子定在 span 上下沿，
+      // 符号必须用引线填满到圆顶/圆底，否则接线与圆之间会露出空隙。
+      const topLead = h('line', {
+        x1: 0, y1: -half, x2: 0, y2: -gap - r,
+        stroke: '#000', 'stroke-width': 2
+      })
+      const bottomY = p.windings >= 3 ? gap : gap + r
+      const bottomLead = h('line', {
+        x1: 0, y1: bottomY, x2: 0, y2: half,
+        stroke: '#000', 'stroke-width': 2
+      })
       const circles = p.windings >= 3
         ? [
             h('circle', { cx: 0, cy: -gap, r, fill: 'none', stroke: '#000', 'stroke-width': 2 }),
@@ -610,7 +629,7 @@ const TransformerSymbol = defineComponent({
             h('circle', { cx: 0, cy: -gap, r, fill: 'none', stroke: '#000', 'stroke-width': 2 }),
             h('circle', { cx: 0, cy: gap, r, fill: 'none', stroke: '#000', 'stroke-width': 2 })
           ]
-      return h('g', { transform: `translate(${p.x}, ${p.y})` }, circles)
+      return h('g', { transform: `translate(${p.x}, ${p.y})` }, [topLead, ...circles, bottomLead])
     }
   }
 })
@@ -618,17 +637,18 @@ const TransformerSymbol = defineComponent({
 const LoadSymbol = defineComponent({
   props: { x: Number, y: Number },
   setup(p) {
+    // y 为符号顶端子：负荷引线接到这里，符号内部不再依赖“中心点 + 半高”的旧约定。
     return () => h('g', { transform: `translate(${p.x}, ${p.y})` }, [
       h('polyline', {
-        points: '0,-16 6,-10 0,-4 6,2 0,8 6,14 0,20',
+        points: '0,0 6,6 0,12 6,18 0,24 6,30 0,36',
         fill: 'none',
         stroke: '#000',
         'stroke-width': 2,
         'stroke-linejoin': 'round'
       }),
-      h('line', { x1: 0, y1: 20, x2: 0, y2: 28, stroke: '#000', 'stroke-width': 2 }),
+      h('line', { x1: 0, y1: 36, x2: 0, y2: 44, stroke: '#000', 'stroke-width': 2 }),
       h('polyline', {
-        points: '-7,28 0,36 7,28',
+        points: '-7,44 0,52 7,44',
         fill: 'none',
         stroke: '#000',
         'stroke-width': 2,
@@ -639,16 +659,25 @@ const LoadSymbol = defineComponent({
 })
 
 const BreakerSymbol = defineComponent({
-  props: { x: Number, y: Number, closed: Boolean, tripped: Boolean },
+  props: { x: Number, y: Number, span: { type: Number, default: 28 }, closed: Boolean, tripped: Boolean },
   setup(p) {
     return () => {
       const color = p.tripped ? '#f56c6c' : p.closed ? '#67c23a' : '#f56c6c'
+      const half = (p.span || 28) / 2
+      const top = p.y - half + 2
+      const bottom = p.y + half - 2
+      // 竖向开关：上下引线接到触点，刀闸按分/合方向画出。
+      // 旧符号只有横向触点，插在竖线上时上下各留 14px 空隙。
       const children = [
-        h('line', { x1: p.x - 10, y1: p.y, x2: p.x - 2, y2: p.y, stroke: color, 'stroke-width': 2.5 }),
-        h('line', { x1: p.x + 2, y1: p.y, x2: p.x + 10, y2: p.y, stroke: color, 'stroke-width': 2.5 })
+        h('line', { x1: p.x, y1: p.y - half, x2: p.x, y2: top, stroke: color, 'stroke-width': 2.5 }),
+        h('line', { x1: p.x, y1: bottom, x2: p.x, y2: p.y + half, stroke: color, 'stroke-width': 2.5 }),
+        h('circle', { cx: p.x, cy: top, r: 1.8, fill: color }),
+        h('circle', { cx: p.x, cy: bottom, r: 1.8, fill: color })
       ]
-      if (!p.closed || p.tripped) {
-        children.push(h('line', { x1: p.x - 4, y1: p.y - 5, x2: p.x + 4, y2: p.y + 5, stroke: color, 'stroke-width': 2 }))
+      if (p.closed && !p.tripped) {
+        children.push(h('line', { x1: p.x, y1: top, x2: p.x, y2: bottom, stroke: color, 'stroke-width': 2.5 }))
+      } else {
+        children.push(h('line', { x1: p.x, y1: top, x2: p.x + 8, y2: bottom, stroke: color, 'stroke-width': 2.5 }))
       }
       return h('g', children)
     }

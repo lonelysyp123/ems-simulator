@@ -628,6 +628,7 @@ function expandPvChain(opts) {
       draw: 'pvChain',
       cx,
       originY,
+      xfmrId: opts.xfmrId || null,
       busCx: busCx ?? cx,
       pcsNodes,
       bmsNodes: arrays,
@@ -758,15 +759,24 @@ function expandFeederUnit(opts) {
     })
 
     let bottom
-    if (c.dcBus && (n > 1 || m > 1)) {
-      // 并联共直流母线：PCS ↓ 直流母线 ↓ BMS
+    if (n > 1 || m > 1) {
+      // 多 PCS / 多 BMS 必须经汇流横线分叉；没有直流母线节点时也要补一条
+      // 细汇流线，否则 BMS 竖线会从 PCS 卡片之间的空白处起画（悬空）。
       const halfSpan = span(cols) / 2
       for (let i = 0; i < n; i++) {
         const x = cardX(n, i)
         wires.push({ x1: cx + x, y1: originY + pcsTop + pcsH, x2: cx + x, y2: originY + dcBusY })
       }
-      wires.push({ x1: cx - halfSpan - 16, y1: originY + dcBusY, x2: cx + halfSpan + 16, y2: originY + dcBusY, thick: true })
-      labels.push({ x: -halfSpan - 16, y: dcBusY - 6, text: `${c.dcBus.label || '直流母线'} ${fmtKv(paramNum(c.dcBus, 'nominalVoltage', 0))}` })
+      wires.push({
+        x1: cx - halfSpan - 16,
+        y1: originY + dcBusY,
+        x2: cx + halfSpan + 16,
+        y2: originY + dcBusY,
+        thick: !!c.dcBus
+      })
+      if (c.dcBus) {
+        labels.push({ x: -halfSpan - 16, y: dcBusY - 6, text: `${c.dcBus.label || '直流母线'} ${fmtKv(paramNum(c.dcBus, 'nominalVoltage', 0))}` })
+      }
       for (let j = 0; j < m; j++) {
         const x = cardX(m, j)
         wires.push({ x1: cx + x, y1: originY + dcBusY, x2: cx + x, y2: originY + bmsTop })
@@ -1110,6 +1120,11 @@ export function buildTopologyMainLineLayout(topology) {
 
     const slots = frame.slots || []
     const taps = frame.taps || []
+    // 帧宽被抬到 UNIT_W 后，单挂件帧会在右侧留下空白；槽位右偏会导致
+    // 变压器/母线中心与下游单元中心错位，最终被迫补一条多余的横向折线。
+    // 槽位按内容总宽在帧内居中，单下游帧即可与上游中心对齐。
+    const slotsWidth = slots.reduce((s, sl) => s + sl.w, 0) + BAY_GAP * Math.max(0, slots.length - 1)
+    const slotOffset = Math.max(0, (frame.width - slotsWidth) / 2)
     const hasXfmr = slots.some(s => s.item.kind === 'xfmr')
     const hasTieBrk = slots.some(s => s.item.kind === 'buslink' && s.item.bl.breaker)
     const hasMeter = taps.some(t => t.node.templateId === 'ac_meter')
@@ -1128,7 +1143,7 @@ export function buildTopologyMainLineLayout(topology) {
     const structXs = []
     const busRec = frame.node ? scene.buses[scene.buses.length - 1] : null
 
-    let x = x0
+    let x = x0 + slotOffset
     slots.forEach((slot, idx) => {
       const cx = x + slot.w / 2
       const item = slot.item
@@ -1418,10 +1433,13 @@ export function buildTopologyMainLineLayout(topology) {
     if (!u.xfmrId) continue
     const xf = scene.transformers.find(t => t.id === u.xfmrId)
     if (!xf) continue
+    // 只有真实画出的母线横杠才能作为落点；被 omit 的母线不可见，
+    // 此时必须把横向连接补到单元自身中心，否则上游竖线停在半空。
     const originBus = scene.buses.find(b => Math.abs(b.y - u.originY) < 0.5)
-    const targetX = originBus
-      ? Math.min(Math.max(xf.x, originBus.x1), originBus.x2)
-      : (u.busCx ?? u.cx)
+    const drawnBus = originBus && !originBus.omit ? originBus : null
+    const targetX = drawnBus
+      ? Math.min(Math.max(xf.x, drawnBus.x1), drawnBus.x2)
+      : u.cx
     if (Math.abs(xf.x - targetX) <= 0.5) continue
     const alreadyConnected = scene.wires.some(w =>
       Math.abs(w.y1 - u.originY) < 0.5 &&
@@ -1484,6 +1502,8 @@ export function buildTopologyMainLineLayout(topology) {
   }
   for (const l of scene.loads) {
     maxX = Math.max(maxX, l.x + 80)
+    // 负荷符号本体高 52（箭头底部），从母线引下线端点开始绘制
+    maxY = Math.max(maxY, l.busY + (l.stub || 0) + 52 + 16)
   }
   for (const s of scene.svgs) {
     maxX = Math.max(maxX, s.x + (s.cardW || 0) / 2 + 16)
