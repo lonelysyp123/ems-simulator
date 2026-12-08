@@ -6,7 +6,7 @@
 .DESCRIPTION
   1. 构建 Vue3 + Vite 前端到 wwwroot/；
   2. dotnet publish 自包含单文件到 dist/win-x64；
-  3. 拷贝运行期配置、点表、组态种子、文档与 iec61850 原生库；
+  3. 拷贝运行期配置、点表、本地全部组态工程与设备库、文档与 iec61850 原生库；
   4. 生成 dist/EssSimulator-win-x64.zip。
 
 .EXAMPLE
@@ -165,17 +165,24 @@ function Copy-RuntimeFiles {
         }
         Copy-Item -LiteralPath $topoSrc -Destination $topoDst -Recurse -Force
 
-        # 运行期目录不入包：只带 seed/，首次启动由 TopologyStore 铺出预置工程与设备库
+        # 本机全部命名工程与设备库随包：目标机首次启动即可在「系统配置」里看到并应用这些工程。
+        # 仍是本机运行态、不入包的：project.json（当前画布）、device-models.json（设备型号选型）、
+        # generated/（运行时 overlay）。runtime-mode 重置为非工程模式，避免把开发机的激活工程带到发布包。
         foreach ($name in @('project.json', 'device-models.json')) {
             $path = Join-Path $topoDst $name
             if (Test-Path $path) {
                 Remove-Item -LiteralPath $path -Force
             }
         }
-        foreach ($name in @('projects', 'library', 'generated')) {
-            $path = Join-Path $topoDst $name
-            if (Test-Path $path) {
-                Remove-Item -LiteralPath $path -Recurse -Force
+        $generatedDir = Join-Path $topoDst 'generated'
+        if (Test-Path $generatedDir) {
+            Remove-Item -LiteralPath $generatedDir -Recurse -Force
+        }
+        foreach ($name in @('projects', 'library')) {
+            $dir = Join-Path $topoDst $name
+            if (Test-Path $dir) {
+                $count = @(Get-ChildItem -LiteralPath $dir -Filter *.json -File).Count
+                Write-Host "    configs/topology/$name/ ($count 个 json)"
             }
         }
 
