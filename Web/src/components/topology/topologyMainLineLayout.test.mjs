@@ -354,6 +354,45 @@ describe('buildTopologyMainLineLayout emu device binding', () => {
     assert.equal(uFree.halfSpan, uBound.halfSpan)
   })
 
+  it('draws a collector when one PCS feeds multiple BMS without a dc bus node', () => {
+    const topology = {
+      nodes: [
+        node('bus', 'ac_bus', '35kV', 400, { nominalVoltage: 35000 }),
+        node('emu1', 'emu', 'EMU-1', 400),
+        node('pcs1', 'pcs', 'PCS-1', 400, { emuId: 'emu1' }),
+        node('bms1', 'bms', 'BMS-1', 340, {}),
+        node('bms2', 'bms', 'BMS-2', 460, {})
+      ],
+      edges: [
+        edge('pcs1', 'bus'),
+        edge('pcs1', 'bms1'),
+        edge('pcs1', 'bms2')
+      ]
+    }
+    const layout = buildTopologyMainLineLayout(topology, [])
+    const u = layout.units.find(x => x.kind === 'emu')
+    assert.ok(u)
+    assert.equal(u.bmsNodes.length, 2)
+    const collectorY = u.originY + u.dcBusY
+    const collector = layout.wires.find(w =>
+      w.unitWire &&
+      Math.abs(w.y1 - collectorY) < 0.5 &&
+      Math.abs(w.y2 - collectorY) < 0.5 &&
+      Math.min(w.x1, w.x2) < u.cx &&
+      Math.max(w.x1, w.x2) > u.cx
+    )
+    assert.ok(collector, '多 BMS 时应有一条经过单元中心的汇流横线')
+    for (const card of u.cards.filter(c => c.tone === 'bms')) {
+      assert.ok(layout.wires.some(w =>
+        w.unitWire &&
+        Math.abs(w.x1 - (u.cx + card.x)) < 0.5 &&
+        Math.abs(w.x2 - (u.cx + card.x)) < 0.5 &&
+        Math.abs(w.y1 - collectorY) < 0.5 &&
+        Math.abs(w.y2 - (u.originY + card.y)) < 0.5
+      ), `BMS 竖线应从汇流线起画：${card.id}`)
+    }
+  })
+
   it('keeps adjacent emu feeders from sitting flush', () => {
     const topology = {
       nodes: [
@@ -1020,7 +1059,7 @@ describe('buildTopologyMainLineLayout pv pcs chain', () => {
 })
 
 describe('buildTopologyMainLineLayout transformer to PCS connection', () => {
-  it('adds a horizontal connector when the omitted LV bus sits at a different x', () => {
+  it('centers a single downstream unit under the transformer when the LV bus is omitted', () => {
     const topology = {
       nodes: [
         node('grid', 'grid', '电网', 400, { outputVoltage: 220000 }),
@@ -1054,14 +1093,48 @@ describe('buildTopologyMainLineLayout transformer to PCS connection', () => {
     const unit = layout.units[0]
     const xf = layout.transformers.find(t => t.id === 'xf')
     assert.ok(xf)
-    assert.notEqual(xf.x, unit.cx, '测试前提：变压器与单元中心不在同一 x')
+    assert.equal(xf.x, unit.cx, '单下游单元应与上级变压器同轴，避免补横向折线')
+    assert.ok(layout.wires.every(w =>
+      !(Math.abs(w.y1 - unit.originY) < 0.5 &&
+        Math.abs(w.y2 - unit.originY) < 0.5 &&
+        Math.abs(w.x1 - w.x2) > 0.5)
+    ), '同轴后不应再出现单元顶部的横向连接线')
+  })
 
-    const connected = layout.wires.some(w =>
+  it('connects a pv chain when its LV bus is omitted', () => {
+    const topology = {
+      nodes: [
+        node('grid', 'grid', '电网', 400, { outputVoltage: 220000 }),
+        node('hv', 'ac_bus', '220kV', 400, { nominalVoltage: 220000 }),
+        node('xf', 'transformer', '光伏主变', 660, {
+          primaryVoltage: 220000,
+          secondaryVoltage: 35000,
+          ratedPowerKva: 31500,
+          pvuId: 'pvu1'
+        }),
+        node('pcs', 'pv_pcs', '光伏PCS', 680, { pvuId: 'pvu1', pcsRatedPowerKw: 320 }),
+        node('array', 'pv_array', '光伏方阵', 680, { pvuId: 'pvu1', stringCount: 16, modulesPerString: 30 }),
+        node('pvu1', 'pvu', '光伏单元', 1140)
+      ],
+      edges: [
+        edge('grid', 'hv'),
+        { fromNodeId: 'hv', fromPortId: 'a2', toNodeId: 'xf', toPortId: 'pri_a' },
+        { fromNodeId: 'xf', fromPortId: 'sec_a', toNodeId: 'pcs', toPortId: 'ac_a' },
+        { fromNodeId: 'pcs', fromPortId: 'dc_pos', toNodeId: 'array', toPortId: 'dc_pos' }
+      ]
+    }
+
+    const layout = buildTopologyMainLineLayout(topology)
+    const unit = layout.units.find(u => u.kind === 'pvChain')
+    const xf = layout.transformers.find(t => t.id === 'xf')
+    assert.ok(unit && xf)
+    assert.equal(unit.xfmrId, 'xf')
+    const connected = Math.abs(xf.x - unit.cx) <= 0.5 || layout.wires.some(w =>
       Math.abs(w.y1 - unit.originY) < 0.5 &&
       Math.abs(w.y2 - unit.originY) < 0.5 &&
       Math.min(w.x1, w.x2) <= Math.min(xf.x, unit.cx) + 0.5 &&
       Math.max(w.x1, w.x2) >= Math.max(xf.x, unit.cx) - 0.5
     )
-    assert.equal(connected, true, '变压器到 PCS 单元顶部应有横向连接线')
+    assert.equal(connected, true, '光伏单元顶部必须与上级变压器相连')
   })
 })
