@@ -7,6 +7,7 @@ using EssSimulator.LocalControl;
 using EssSimulator.Web.CellModels;
 using EssSimulator.Web.DroopSlices;
 using EssSimulator.Web.EmsStrategy;
+using EssSimulator.Web.Scenarios;
 using EssSimulator.Web.ThirdPartyEms;
 using EssSimulator.Web.Topology;
 using Microsoft.AspNetCore.Builder;
@@ -375,6 +376,8 @@ namespace EssSimulator.Web
             // 第三方 EMS：直连数据模型
             app.MapThirdPartyEmsEndpoints();
             app.MapEmsStrategyEndpoints();
+            // 场景复现：负载/光照/温度曲线
+            app.MapScenarioEndpoints();
 
             return app;
         }

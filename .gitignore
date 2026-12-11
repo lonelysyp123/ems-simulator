@@ -495,5 +495,9 @@ configs/topology/device-models.json
 configs/cell-models/default.json
 configs/cell-models/*.tmp
 
+# 场景复现：界面里保存的场景是**运行期状态**，不入库
+# （新建/保存/删除场景都会改写 configs/scenarios/ 下的文件）
+configs/scenarios/
+
 # gh CLI 的日志缓存（CI 排障时用 XDG_CACHE_HOME 指到仓库内，勿入库）
 .ghcache/

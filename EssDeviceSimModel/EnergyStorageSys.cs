@@ -423,6 +423,24 @@ namespace EssSimulator.EssDeviceSimModel
             return true;
         }
 
+        /// <summary>
+        /// 全站光伏统一下发平面辐照（W/㎡）与方阵环境温度（℃）；null 表示保持现值。
+        /// 与 <see cref="TrySetPvArrayClimate"/> 的区别是不分单元/方阵，供场景复现按曲线驱动。
+        /// </summary>
+        public void ApplyPvClimate(double? irradianceWm2, double? ambientCelsius)
+        {
+            foreach (var unit in PvUnits)
+            {
+                if (irradianceWm2.HasValue)
+                    unit.SetPlaneIrradianceWm2(irradianceWm2.Value);
+                if (ambientCelsius.HasValue)
+                {
+                    unit.ArrayA.SetAmbientTemperatureC(ambientCelsius.Value);
+                    unit.ArrayB.SetAmbientTemperatureC(ambientCelsius.Value);
+                }
+            }
+        }
+
         /// <summary>设定光伏方阵环境温度、光照入射角或地面反照率，下一步按 MPPT 重算最大放电功率。</summary>
         public bool TrySetPvArrayClimate(int pvNumber1Based, string side, string field, double value, out string message)
         {
