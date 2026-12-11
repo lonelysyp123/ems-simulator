@@ -52,7 +52,8 @@
       </div>
 
       <p class="hint">
-        场景按「开始后的秒数」驱动负载有功/无功、全站光伏辐照和环境温度（光伏方阵与储能舱/PCS 同时受影响），点间线性插值。
+        场景按「开始后的时:分:秒」驱动负载有功/无功、全站光伏辐照和环境温度（光伏方阵与储能舱/PCS 同时受影响），点间线性插值。
+        同一曲线内的时间必须按先后顺序排列，乱序的行会标红，保存时提示并失败。
         倍速把场景时间压缩到墙钟时间：60x 时 24 小时的曲线约 24 分钟跑完。播完停在末值；停止也保持当前值，不回滚。
       </p>
     </div>
@@ -144,23 +145,53 @@
               <el-button size="small" :disabled="busy" @click="addPoint(spec.key)">添加点</el-button>
             </div>
             <p class="inline-hint">{{ spec.hint }}；没有点表示场景不驱动该量。</p>
+            <p v-if="orderIssue(spec.key)" class="order-warning">
+              {{ describeOrderIssue(orderIssue(spec.key)) }}
+            </p>
             <el-table
               :data="form[spec.key].points"
               size="small"
               border
               class="curve-table"
               empty-text="不驱动该量"
+              :row-class-name="({ rowIndex }) => (orderIssue(spec.key)?.index === rowIndex ? 'is-out-of-order' : '')"
             >
-              <el-table-column label="时间 (s)" min-width="110">
+              <el-table-column label="时间 (时 : 分 : 秒)" min-width="210">
                 <template #default="{ row }">
-                  <el-input-number
-                    v-model="row.timeSeconds"
-                    :controls="false"
-                    :min="0"
-                    :step="60"
-                    size="small"
-                    style="width: 100%"
-                  />
+                  <div class="time-inputs">
+                    <el-input
+                      v-model="row.hours"
+                      class="time-part"
+                      size="small"
+                      maxlength="3"
+                      inputmode="numeric"
+                      :disabled="busy"
+                      @input="v => onTimeInput(row, 'hours', v)"
+                      @blur="onTimeBlur(row, 'hours')"
+                    />
+                    <span class="time-sep">:</span>
+                    <el-input
+                      v-model="row.minutes"
+                      class="time-part"
+                      size="small"
+                      maxlength="2"
+                      inputmode="numeric"
+                      :disabled="busy"
+                      @input="v => onTimeInput(row, 'minutes', v)"
+                      @blur="onTimeBlur(row, 'minutes')"
+                    />
+                    <span class="time-sep">:</span>
+                    <el-input
+                      v-model="row.seconds"
+                      class="time-part"
+                      size="small"
+                      maxlength="6"
+                      inputmode="decimal"
+                      :disabled="busy"
+                      @input="v => onTimeInput(row, 'seconds', v)"
+                      @blur="onTimeBlur(row, 'seconds')"
+                    />
+                  </div>
                 </template>
               </el-table-column>
               <el-table-column :label="`数值 (${spec.unit})`" min-width="110">
@@ -174,9 +205,9 @@
                   />
                 </template>
               </el-table-column>
-              <el-table-column label="时间说明" min-width="86">
+              <el-table-column label="折合" min-width="86">
                 <template #default="{ row }">
-                  <span class="meta">{{ formatDuration(row.timeSeconds) }}</span>
+                  <span class="meta">{{ formatDuration(pointTimeSeconds(row)) }}</span>
                 </template>
               </el-table-column>
               <el-table-column label="" width="50" align="center">
@@ -217,12 +248,19 @@ import {
   CURVE_SPECS,
   SPEED_MAX,
   SPEED_MIN,
+  describeOrderIssue,
   emptyScenario,
+  findOrderIssues,
   formatDuration,
-  normalizePoints,
+  normalizeTimePart,
+  partsToSeconds,
+  pointTimeSeconds,
   progressPercent,
+  sanitizeTimePart,
   scenarioDuration,
+  secondsToParts,
   templateScenario,
+  toFiniteNumber,
   toSeriesData,
   validateScenario
 } from '@/services/scenarioCurves.js'
@@ -278,8 +316,14 @@ function buildPayload() {
     description: form.description,
     speed: Number(form.speed)
   }
+  // 保持表格里的行顺序：后端不再重排，乱序由保存前的检查拦下
   for (const spec of CURVE_SPECS)
-    payload[spec.key] = { points: normalizePoints(form[spec.key]?.points) }
+    payload[spec.key] = {
+      points: (form[spec.key]?.points || []).map(p => ({
+        timeSeconds: partsToSeconds(p),
+        value: toFiniteNumber(p.value)
+      }))
+    }
   return payload
 }
 
@@ -291,7 +335,11 @@ function applyScenario(scenario) {
   form.description = scenario?.description || ''
   form.speed = Number.isFinite(Number(scenario?.speed)) ? Number(scenario.speed) : 1
   for (const spec of CURVE_SPECS)
-    form[spec.key] = { points: normalizePoints(scenario?.[spec.key]?.points) }
+    form[spec.key] = {
+      points: (scenario?.[spec.key]?.points || [])
+        .filter(p => p && typeof p === 'object')
+        .map(p => ({ ...secondsToParts(p.timeSeconds), value: toFiniteNumber(p.value) }))
+    }
   snapshot.value = JSON.stringify(buildPayload())
   nextTick(renderCharts)
 }
@@ -350,6 +398,21 @@ async function save(asNew) {
     payload.id = ''
     if (payload.name.trim()) payload.name = `${payload.name.trim()}-副本`
   }
+
+  // 时间乱序：明确告诉用户哪一行早于上一行，本次保存失败（不静默重排）
+  const issues = findOrderIssues(payload)
+  if (issues.length) {
+    try {
+      await ElMessageBox.alert(describeOrderIssue(issues[0]), '时间顺序有误，未保存', {
+        type: 'error',
+        confirmButtonText: '知道了'
+      })
+    } catch {
+      /* 关掉弹窗同样算保存失败 */
+    }
+    return
+  }
+
   const errors = validateScenario(payload)
   if (errors.length) {
     ElMessage.error(errors[0])
@@ -432,17 +495,39 @@ function rowClassName({ row }) {
   return row.id === form.id ? 'is-selected' : ''
 }
 
+/** 新增的点默认 00:00:00，由用户自己改成需要的时刻。 */
 function addPoint(key) {
   const points = form[key].points
   const last = points[points.length - 1]
   points.push({
-    timeSeconds: last && Number.isFinite(last.timeSeconds) ? last.timeSeconds + 60 : 0,
+    hours: '00',
+    minutes: '00',
+    seconds: '00',
     value: last && Number.isFinite(last.value) ? last.value : DEFAULT_POINT_VALUE[key]
   })
 }
 
 function removePoint(key, index) {
   form[key].points.splice(index, 1)
+}
+
+function onTimeInput(row, part, value) {
+  row[part] = sanitizeTimePart(part, value)
+}
+
+function onTimeBlur(row, part) {
+  row[part] = normalizeTimePart(part, row[part])
+}
+
+/** 各曲线第一处时间乱序（没有则为 null），用于标红和保存前的提示。 */
+const orderIssues = computed(() => {
+  const map = {}
+  for (const issue of findOrderIssues(form)) map[issue.key] = issue
+  return map
+})
+
+function orderIssue(key) {
+  return orderIssues.value[key] || null
 }
 
 function chartOption(specs) {
@@ -576,6 +661,12 @@ onBeforeUnmount(() => {
 .curve-name { font-size: 13px; font-weight: 600; color: #303133; }
 .curve-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
 .curve-table { margin-bottom: 4px; }
+.time-inputs { display: flex; align-items: center; gap: 2px; }
+.time-part { width: 54px; }
+.time-part :deep(.el-input__inner) { text-align: center; padding: 0 4px; font-variant-numeric: tabular-nums; }
+.time-sep { color: #909399; padding: 0 1px; }
+.order-warning { margin: 0 0 6px; color: #f56c6c; font-size: 12px; line-height: 1.5; }
+.scenarios-page :deep(.el-table .is-out-of-order) { background: #fef0f0; }
 .editor-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
 .scenarios-page :deep(.el-table .is-selected) { background: #ecf5ff; }
 

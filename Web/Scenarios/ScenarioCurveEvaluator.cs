@@ -5,7 +5,7 @@ namespace EssSimulator.Web.Scenarios
 {
     /// <summary>
     /// 曲线求值：点间线性插值，首点之前取首值、末点之后取末值（播完停在末值）。
-    /// 调用方须先经 <see cref="ScenarioValidator.NormalizeAndValidate"/> 排序去重。
+    /// 入参须已通过 <see cref="ScenarioValidator.NormalizeAndValidate"/>（按时间升序、无重复）。
     /// </summary>
     public static class ScenarioCurveEvaluator
     {

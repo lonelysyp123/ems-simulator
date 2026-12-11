@@ -1,12 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace EssSimulator.Web.Scenarios
 {
     /// <summary>
-    /// 场景归一化与校验：排序曲线点、裁剪名称、拒绝非有限数/重复时间/越界值。
-    /// 校验失败返回错误列表（中文），接口层据此回 400。
+    /// 场景归一化与校验：裁剪名称，拒绝非有限数、时间乱序或重复、越界值。
+    /// 曲线点保持录入顺序，不重排。校验失败返回错误列表（中文），接口层据此回 400。
     /// </summary>
     public static class ScenarioValidator
     {
@@ -121,16 +120,33 @@ namespace EssSimulator.Web.Scenarios
                 }
             }
 
-            // 排序后时间必须严格递增：同一时刻两个点无法插值
-            curve.Points = curve.Points.OrderBy(p => p.TimeSeconds).ToList();
+            // 时间必须按录入顺序递增：乱序的场景在界面上表达不出"哪一段先发生"，
+            // 也不该被悄悄重排（存盘结果要和用户录入的顺序一致），所以直接拒绝。
             for (int i = 1; i < curve.Points.Count; i++)
             {
-                if (curve.Points[i].TimeSeconds == curve.Points[i - 1].TimeSeconds)
+                double prev = curve.Points[i - 1].TimeSeconds;
+                double cur = curve.Points[i].TimeSeconds;
+                if (cur < prev)
                 {
-                    errors.Add($"{label}曲线在 {curve.Points[i].TimeSeconds} s 处有重复的时间点");
+                    errors.Add(
+                        $"{label}曲线的时间没有按先后顺序排列：第 {i + 1} 个点（{FormatClock(cur)}）早于第 {i} 个点（{FormatClock(prev)}）");
+                    return;
+                }
+
+                // 同一时刻两个点无法插值
+                if (cur == prev)
+                {
+                    errors.Add($"{label}曲线在 {cur} s 处有重复的时间点");
                     return;
                 }
             }
+        }
+
+        /// <summary>把秒数写成 时:分:秒（小时不封顶 24），用于报错文案里定位是哪个点。</summary>
+        private static string FormatClock(double seconds)
+        {
+            var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
+            return $"{(int)ts.TotalHours:00}:{ts.Minutes:00}:{ts.Seconds:00}";
         }
     }
 }

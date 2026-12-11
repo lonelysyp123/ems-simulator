@@ -34,10 +34,38 @@ public class ScenarioValidatorTests
     }
 
     [Fact]
-    public void Points_AreSortedByTime()
+    public void Points_OutOfOrder_AreRejected_AndNotReordered()
     {
         var scenario = Valid();
-        scenario.LoadActiveKw = Curve((60, -400), (0, -100), (30, -250));
+        scenario.LoadActiveKw = Curve((0, -100), (60, -400), (30, -250));
+
+        var errors = ScenarioValidator.NormalizeAndValidate(scenario);
+
+        var orderError = Assert.Single(errors, e => e.Contains("没有按先后顺序排列"));
+        Assert.Contains("第 3 个点（00:00:30）", orderError);
+        Assert.Contains("第 2 个点（00:01:00）", orderError);
+        // 乱序的点原样保留：存盘顺序必须和录入顺序一致
+        Assert.Equal(new[] { 0d, 60d, 30d }, scenario.LoadActiveKw.Points.Select(p => p.TimeSeconds));
+    }
+
+    [Fact]
+    public void Points_OutOfOrder_ReportsFirstOffendingCurve()
+    {
+        var scenario = Valid();
+        scenario.IrradianceWm2 = Curve((0, 0), (120, 800), (60, 500));
+        scenario.TemperatureC = Curve((0, 20), (10, 30), (5, 25));
+
+        var errors = ScenarioValidator.NormalizeAndValidate(scenario);
+
+        Assert.Contains(errors, e => e.StartsWith("光照曲线的时间没有按先后顺序排列"));
+        Assert.Contains(errors, e => e.StartsWith("温度曲线的时间没有按先后顺序排列"));
+    }
+
+    [Fact]
+    public void Points_ValidOrder_IsPreserved()
+    {
+        var scenario = Valid();
+        scenario.LoadActiveKw = Curve((0, -100), (30, -250), (60, -400));
 
         Assert.Empty(ScenarioValidator.NormalizeAndValidate(scenario));
         Assert.Equal(new[] { 0d, 30d, 60d }, scenario.LoadActiveKw.Points.Select(p => p.TimeSeconds));

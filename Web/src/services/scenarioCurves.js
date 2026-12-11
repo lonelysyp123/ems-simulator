@@ -1,4 +1,4 @@
-// 场景复现的纯函数：曲线归一化、求值、校验、时长与进度。
+// 场景复现的纯函数：曲线归一化、求值、校验、时长与进度，以及「时:分:秒」输入框的换算。
 // 与后端 Web/Scenarios/ScenarioValidator.cs、ScenarioCurveEvaluator.cs 保持同一套规则；
 // 后端是权威校验，这里只负责在界面上提前给出同样的错误。
 
@@ -107,32 +107,87 @@ export function templateScenario() {
   }
 }
 
-function toFiniteNumber(v) {
+/** 空串、null、undefined 都算无效（NaN），不能被 Number() 悄悄变成 0。 */
+export function toFiniteNumber(v) {
   if (v === '' || v === null || v === undefined) return NaN
   return Number(v)
 }
 
-/** 把任意输入整理成按时间升序的点数组；无效点原样保留（由校验报错），null/undefined 丢弃。 */
+const pad2 = n => String(n).padStart(2, '0')
+
+/** 「时:分:秒」三个输入框的取值范围。小时不封顶 24（场景可以跨天）；秒允许小数。 */
+export const TIME_PART_LIMITS = {
+  hours: { min: 0, max: 999 },
+  minutes: { min: 0, max: 59 },
+  seconds: { min: 0, max: 59.999 }
+}
+
+/** 输入过程中过滤：只留数字；秒允许一个小数点。 */
+export function sanitizeTimePart(part, raw) {
+  let text = String(raw ?? '').replace(/[^\d.]/g, '')
+  if (part === 'seconds') {
+    const dot = text.indexOf('.')
+    if (dot >= 0) text = text.slice(0, dot + 1) + text.slice(dot + 1).replace(/\./g, '')
+  } else {
+    text = text.replace(/\./g, '')
+  }
+  return text
+}
+
+/** 失焦时规整：清空或非法 → 00，越界 → 钳到范围内，整数补成两位。 */
+export function normalizeTimePart(part, raw) {
+  const text = sanitizeTimePart(part, raw)
+  if (text === '' || text === '.') return '00'
+  const n = Number(text)
+  const limit = TIME_PART_LIMITS[part]
+  if (!limit || !Number.isFinite(n)) return '00'
+  const v = Math.min(limit.max, Math.max(limit.min, n))
+  if (!Number.isInteger(v)) return String(v)
+  return pad2(v)
+}
+
+/** 秒 → 三个输入框的显示值（字符串，已补零）。 */
+export function secondsToParts(totalSeconds) {
+  const t = toFiniteNumber(totalSeconds)
+  if (!Number.isFinite(t) || t < 0) return { hours: '00', minutes: '00', seconds: '00' }
+  const whole = Math.floor(t)
+  const frac = t - whole
+  const h = Math.floor(whole / 3600)
+  const m = Math.floor((whole % 3600) / 60)
+  const s = whole % 60 + frac
+  return { hours: pad2(h), minutes: pad2(m), seconds: Number.isInteger(s) ? pad2(s) : String(s) }
+}
+
+/** 三个输入框 → 秒；任一格无效则结果为 NaN（由校验报错）。 */
+export function partsToSeconds(parts) {
+  return (
+    toFiniteNumber(parts?.hours) * 3600 +
+    toFiniteNumber(parts?.minutes) * 60 +
+    toFiniteNumber(parts?.seconds)
+  )
+}
+
+/**
+ * 取一个点的时刻（秒）。兼容两种形状：
+ * 存盘/接口的点 `{ timeSeconds, value }`，和编辑器里的一行 `{ hours, minutes, seconds, value }`。
+ */
+export function pointTimeSeconds(point) {
+  if (!point || typeof point !== 'object') return NaN
+  if (point.timeSeconds === undefined) return partsToSeconds(point)
+  return toFiniteNumber(point.timeSeconds)
+}
+
+/** 把任意输入整理成点数组；保持录入顺序（不排序），null/undefined 丢弃。 */
 export function normalizePoints(points) {
   if (!Array.isArray(points)) return []
   return points
     .filter(p => p && typeof p === 'object')
-    .map(p => ({ timeSeconds: toFiniteNumber(p.timeSeconds), value: toFiniteNumber(p.value) }))
-    .sort((a, b) => {
-      const ta = Number.isFinite(a.timeSeconds) ? a.timeSeconds : Number.MAX_VALUE
-      const tb = Number.isFinite(b.timeSeconds) ? b.timeSeconds : Number.MAX_VALUE
-      return ta - tb
-    })
-}
-
-function curveOf(scenario, key) {
-  const curve = scenario?.[key]
-  return curve && Array.isArray(curve.points) ? curve.points : []
+    .map(p => ({ timeSeconds: pointTimeSeconds(p), value: toFiniteNumber(p.value) }))
 }
 
 /** 线性插值求值；空曲线返回 null（不驱动该量）。首点之前取首值，末点之后取末值。 */
 export function evaluateCurve(points, timeSeconds) {
-  const pts = normalizePoints(points)
+  const pts = normalizePoints(points).slice().sort((a, b) => a.timeSeconds - b.timeSeconds)
   if (!pts.length) return null
   const t = toFiniteNumber(timeSeconds)
   if (!Number.isFinite(t) || t <= pts[0].timeSeconds) return pts[0].value
@@ -153,13 +208,14 @@ export function evaluateCurve(points, timeSeconds) {
   return a.value + ((b.value - a.value) * (t - a.timeSeconds)) / span
 }
 
+/** 曲线时长（秒）：各点时刻的最大值（录入顺序不保证递增，所以不取末点）。 */
 export function curveDuration(points) {
   const pts = normalizePoints(points)
   if (!pts.length) return 0
-  return Math.max(0, pts[pts.length - 1].timeSeconds)
+  return Math.max(0, ...pts.map(p => (Number.isFinite(p.timeSeconds) ? p.timeSeconds : 0)))
 }
 
-/** 场景总时长：各曲线末点时间的最大值。 */
+/** 场景总时长：各曲线时长的最大值。 */
 export function scenarioDuration(scenario) {
   return Math.max(...CURVE_SPECS.map(spec => curveDuration(curveOf(scenario, spec.key))))
 }
@@ -169,11 +225,52 @@ export function isValidSpeed(speed) {
   return Number.isFinite(s) && s >= SPEED_MIN && s <= SPEED_MAX
 }
 
+function curveOf(scenario, key) {
+  const curve = scenario?.[key]
+  return curve && Array.isArray(curve.points) ? curve.points : []
+}
+
 function rangeError(spec, value) {
   if (spec.key === 'loadActiveKw' && value > 0) return '负载有功只能 ≤0（负值=消耗）'
   if (value < spec.min) return `不能小于 ${spec.min} ${spec.unit}`
   if (value > spec.max) return `不能大于 ${spec.max} ${spec.unit}`
   return null
+}
+
+/** 秒 → 时:分:秒（小时不封顶 24），用于提示文案里定位是哪一行。 */
+export function formatClock(seconds) {
+  const t = toFiniteNumber(seconds)
+  if (!Number.isFinite(t) || t < 0) return '--:--:--'
+  const whole = Math.floor(t)
+  const frac = t - whole
+  const h = Math.floor(whole / 3600)
+  const m = Math.floor((whole % 3600) / 60)
+  const s = whole % 60 + frac
+  return `${pad2(h)}:${pad2(m)}:${Number.isInteger(s) ? pad2(s) : String(s)}`
+}
+
+/**
+ * 找出时间乱序的曲线：按录入顺序，后一行的时刻早于上一行即算乱序。
+ * 每条曲线只报第一处；等时刻不算乱序（由「重复的时间点」另行报错）。
+ */
+export function findOrderIssues(scenario) {
+  const issues = []
+  for (const spec of CURVE_SPECS) {
+    const pts = normalizePoints(curveOf(scenario, spec.key))
+    for (let i = 1; i < pts.length; i++) {
+      const prev = pts[i - 1].timeSeconds
+      const cur = pts[i].timeSeconds
+      if (Number.isFinite(prev) && Number.isFinite(cur) && cur < prev) {
+        issues.push({ key: spec.key, label: spec.label, index: i, prevTime: prev, time: cur })
+        break
+      }
+    }
+  }
+  return issues
+}
+
+export function describeOrderIssue({ label, index, prevTime, time }) {
+  return `${label}曲线的时间没有按先后顺序排列：第 ${index + 1} 行（${formatClock(time)}）早于第 ${index} 行（${formatClock(prevTime)}）。请按时间先后调整后再保存。`
 }
 
 /** 与后端同一套规则；返回错误文字数组，空数组表示通过。 */
@@ -223,9 +320,16 @@ export function validateScenario(scenario) {
     }
     if (bad) continue
 
+    // 时间必须按录入顺序递增：乱序不重排，直接报错（与后端一致）
     for (let i = 1; i < pts.length; i++) {
-      if (pts[i].timeSeconds === pts[i - 1].timeSeconds) {
-        errors.push(`${spec.label}曲线在 ${pts[i].timeSeconds} s 处有重复的时间点`)
+      const prev = pts[i - 1].timeSeconds
+      const cur = pts[i].timeSeconds
+      if (cur < prev) {
+        errors.push(describeOrderIssue({ label: spec.label, index: i, prevTime: prev, time: cur }))
+        break
+      }
+      if (cur === prev) {
+        errors.push(`${spec.label}曲线在 ${cur} s 处有重复的时间点`)
         break
       }
     }
@@ -235,7 +339,7 @@ export function validateScenario(scenario) {
   return errors
 }
 
-/** 图表用：把曲线整理成 ECharts 的 [[t, v], ...]；无效点丢弃。 */
+/** 图表用：把曲线整理成 ECharts 的 [[t, v], ...]；保持录入顺序，无效点丢弃。 */
 export function toSeriesData(points) {
   return normalizePoints(points)
     .filter(p => Number.isFinite(p.timeSeconds) && Number.isFinite(p.value))
@@ -247,9 +351,8 @@ export function formatDuration(seconds) {
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)
   const r = s % 60
-  const pad = n => String(n).padStart(2, '0')
-  if (h) return `${h}h ${pad(m)}m ${pad(r)}s`
-  if (m) return `${m}m ${pad(r)}s`
+  if (h) return `${h}h ${pad2(m)}m ${pad2(r)}s`
+  if (m) return `${m}m ${pad2(r)}s`
   return `${r}s`
 }
 

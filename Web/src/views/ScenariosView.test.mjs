@@ -32,4 +32,33 @@ describe('ScenariosView wiring', () => {
     assert.match(source, /clearInterval\(pollTimer\)/)
     assert.match(source, /loadChart\?\.dispose\(\)/)
   })
+
+  it('edits the time as hour, minute and second inputs', () => {
+    for (const part of ['hours', 'minutes', 'seconds']) {
+      assert.match(source, new RegExp(`v-model="row\\.${part}"`))
+      assert.match(source, new RegExp(`@input="v => onTimeInput\\(row, '${part}', v\\)"`))
+      assert.match(source, new RegExp(`@blur="onTimeBlur\\(row, '${part}'\\)"`))
+    }
+  })
+
+  it('defaults new points to 00:00:00', () => {
+    assert.match(source, /hours: '00',\s*minutes: '00',\s*seconds: '00',/)
+  })
+
+  it('prompts and stops the save when times are out of order', () => {
+    const start = source.indexOf('const issues = findOrderIssues(payload)')
+    const end = source.indexOf('const errors = validateScenario(payload)')
+    assert.ok(start > 0 && end > start, 'order check must run before the other validation')
+
+    const orderCheck = source.slice(start, end)
+    assert.match(orderCheck, /ElMessageBox\.alert\(describeOrderIssue\(issues\[0\]\), '时间顺序有误，未保存'/)
+    assert.match(orderCheck, /return/)
+  })
+
+  it('marks out-of-order rows and never sorts points', () => {
+    assert.match(source, /is-out-of-order/)
+    assert.match(source, /orderIssue\(spec\.key\)/)
+    assert.doesNotMatch(source, /normalizePoints/)
+    assert.doesNotMatch(source, /\.sort\(/)
+  })
 })

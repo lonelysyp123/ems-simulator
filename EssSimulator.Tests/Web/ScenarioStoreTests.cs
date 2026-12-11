@@ -114,6 +114,20 @@ public class ScenarioStoreTests : IDisposable
         Assert.Empty(_store.List());
     }
 
+    [Fact]
+    public void Save_OutOfOrderTimes_IsRejected_AndNothingIsWritten()
+    {
+        // 负载有功原有 0 s、120 s 两点，插一个 60 s 的点就成了 0 → 120 → 60
+        var scenario = Scenario("乱序场景");
+        scenario.LoadActiveKw.Points.Add(new ScenarioCurvePoint { TimeSeconds = 60, Value = -300 });
+
+        var ex = Assert.Throws<ArgumentException>(() => _store.Save(scenario));
+
+        Assert.Contains("没有按先后顺序排列", ex.Message);
+        Assert.Empty(_store.List());
+        Assert.Empty(Directory.GetFiles(_dir, "*.json"));
+    }
+
     [Theory]
     [InlineData("../escape")]
     [InlineData("a/b")]
