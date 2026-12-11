@@ -135,6 +135,22 @@
           </div>
         </div>
 
+        <div class="curve-toolbar">
+          <span class="curve-toolbar-title">曲线数据</span>
+          <span class="meta">CSV 列：时间、负载有功、负载无功、光伏辐照、温度；时间按行序不能倒序</span>
+          <div class="curve-toolbar-actions">
+            <el-button size="small" :disabled="busy" @click="exportTemplate">导出模板</el-button>
+            <el-button size="small" type="primary" plain :disabled="busy" @click="pickCsv">导入 CSV</el-button>
+            <input
+              ref="csvInput"
+              type="file"
+              accept=".csv,text/csv"
+              class="hidden-file"
+              @change="onCsvSelected"
+            />
+          </div>
+        </div>
+
         <div class="curve-grid">
           <div v-for="spec in CURVE_SPECS" :key="spec.key" class="curve-box">
             <div class="curve-head">
@@ -248,11 +264,14 @@ import {
   CURVE_SPECS,
   SPEED_MAX,
   SPEED_MIN,
+  buildTemplateCsv,
+  decodeCsvBytes,
   describeOrderIssue,
   emptyScenario,
   findOrderIssues,
   formatDuration,
   normalizeTimePart,
+  parseScenarioCsv,
   partsToSeconds,
   pointTimeSeconds,
   progressPercent,
@@ -530,6 +549,79 @@ function orderIssue(key) {
   return orderIssues.value[key] || null
 }
 
+const csvInput = ref(null)
+
+/** 导出模板：UTF-8 带 BOM 的 CSV，Excel 可直接打开；示例行按时间递增，可原样导回。 */
+function exportTemplate() {
+  const blob = new Blob([buildTemplateCsv()], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = '场景复现-曲线模板.csv'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+  ElMessage.success('模板已导出')
+}
+
+function pickCsv() {
+  if (!csvInput.value) return
+  csvInput.value.value = ''   // 清空后允许连续选同一个文件
+  csvInput.value.click()
+}
+
+function importFailure(message) {
+  ElMessage({ type: 'error', message: `导入失败：${message}`, duration: 6000, showClose: true })
+}
+
+/** 导入只改编辑器里的四条曲线，不会自动保存。 */
+async function onCsvSelected(event) {
+  const file = event.target.files?.[0]
+  if (!file) return
+
+  let decoded
+  try {
+    decoded = decodeCsvBytes(await file.arrayBuffer())
+  } catch (e) {
+    importFailure(e.message || '读取文件失败')
+    return
+  }
+  if (!decoded.ok) {
+    importFailure(decoded.error)
+    return
+  }
+
+  const parsed = parseScenarioCsv(decoded.text)
+  if (!parsed.ok) {
+    importFailure(parsed.error)
+    return
+  }
+
+  // 覆盖前确认：编辑器里已有的曲线会被文件里的数据替换
+  const hasPoints = CURVE_SPECS.some(spec => form[spec.key].points.length > 0)
+  if (hasPoints) {
+    try {
+      await ElMessageBox.confirm('导入会用 CSV 里的数据覆盖当前四条曲线，未保存的修改会丢失。', '导入 CSV', {
+        type: 'warning',
+        confirmButtonText: '覆盖并导入',
+        cancelButtonText: '取消'
+      })
+    } catch {
+      return
+    }
+  }
+
+  for (const spec of CURVE_SPECS) {
+    form[spec.key] = {
+      points: parsed.curves[spec.key].points.map(p => ({ ...secondsToParts(p.timeSeconds), value: p.value }))
+    }
+  }
+
+  const counts = CURVE_SPECS.map(spec => `${spec.label} ${form[spec.key].points.length} 点`).join('、')
+  ElMessage.success(`已导入 ${parsed.rowCount} 行：${counts}。核对无误后点保存`)
+}
+
 function chartOption(specs) {
   return {
     animation: false,
@@ -651,6 +743,10 @@ onBeforeUnmount(() => {
 .chart-box { border: 1px solid #ebeef5; border-radius: 6px; padding: 8px 10px; }
 .chart-title { font-size: 13px; font-weight: 600; color: #303133; }
 .curve-chart { width: 100%; height: 220px; }
+.curve-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; }
+.curve-toolbar-title { font-size: 13px; font-weight: 600; color: #303133; }
+.curve-toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.hidden-file { display: none; }
 .curve-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

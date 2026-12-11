@@ -61,4 +61,28 @@ describe('ScenariosView wiring', () => {
     assert.doesNotMatch(source, /normalizePoints/)
     assert.doesNotMatch(source, /\.sort\(/)
   })
+
+  it('exports a CSV template as a download', () => {
+    assert.match(source, /@click="exportTemplate">导出模板</)
+    assert.match(source, /new Blob\(\[buildTemplateCsv\(\)\]/)
+    assert.match(source, /link\.download = '场景复现-曲线模板\.csv'/)
+  })
+
+  it('imports curves from a picked CSV file', () => {
+    assert.match(source, /@click="pickCsv">导入 CSV</)
+    assert.match(source, /type="file"/)
+    assert.match(source, /accept="\.csv,text\/csv"/)
+    assert.match(source, /decodeCsvBytes\(await file\.arrayBuffer\(\)\)/)
+    assert.match(source, /parseScenarioCsv\(decoded\.text\)/)
+  })
+
+  it('never saves on import and asks before overwriting existing curves', () => {
+    const start = source.indexOf('async function onCsvSelected')
+    const end = source.indexOf('function chartOption')
+    assert.ok(start > 0 && end > start)
+
+    const importFlow = source.slice(start, end)
+    assert.match(importFlow, /ElMessageBox\.confirm\(/)
+    assert.doesNotMatch(importFlow, /putScenario/)
+  })
 })

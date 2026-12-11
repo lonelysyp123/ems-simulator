@@ -273,25 +273,11 @@ export function describeOrderIssue({ label, index, prevTime, time }) {
   return `${label}曲线的时间没有按先后顺序排列：第 ${index + 1} 行（${formatClock(time)}）早于第 ${index} 行（${formatClock(prevTime)}）。请按时间先后调整后再保存。`
 }
 
-/** 与后端同一套规则；返回错误文字数组，空数组表示通过。 */
-export function validateScenario(scenario) {
+/** 只校验四条曲线（量程、时间顺序、重复时刻）；不涉及名称与倍速。CSV 导入也用它。 */
+export function validateCurves(scenario) {
   const errors = []
-  if (!scenario || typeof scenario !== 'object') return ['场景内容为空']
-
-  const name = String(scenario.name ?? '').trim()
-  if (!name) errors.push('场景名称不能为空')
-  else if (name.length > MAX_NAME_LENGTH) errors.push(`场景名称不能超过 ${MAX_NAME_LENGTH} 个字符`)
-
-  if (String(scenario.description ?? '').trim().length > MAX_DESCRIPTION_LENGTH)
-    errors.push(`场景说明不能超过 ${MAX_DESCRIPTION_LENGTH} 个字符`)
-
-  if (!isValidSpeed(scenario.speed))
-    errors.push(`默认倍速须在 ${SPEED_MIN}~${SPEED_MAX} 之间`)
-
-  let anyPoints = false
   for (const spec of CURVE_SPECS) {
     const raw = curveOf(scenario, spec.key)
-    if (raw.length) anyPoints = true
     if (raw.length > MAX_POINTS_PER_CURVE) {
       errors.push(`${spec.label}曲线最多 ${MAX_POINTS_PER_CURVE} 个点`)
       continue
@@ -334,7 +320,27 @@ export function validateScenario(scenario) {
       }
     }
   }
+  return errors
+}
 
+/** 与后端同一套规则；返回错误文字数组，空数组表示通过。 */
+export function validateScenario(scenario) {
+  const errors = []
+  if (!scenario || typeof scenario !== 'object') return ['场景内容为空']
+
+  const name = String(scenario.name ?? '').trim()
+  if (!name) errors.push('场景名称不能为空')
+  else if (name.length > MAX_NAME_LENGTH) errors.push(`场景名称不能超过 ${MAX_NAME_LENGTH} 个字符`)
+
+  if (String(scenario.description ?? '').trim().length > MAX_DESCRIPTION_LENGTH)
+    errors.push(`场景说明不能超过 ${MAX_DESCRIPTION_LENGTH} 个字符`)
+
+  if (!isValidSpeed(scenario.speed))
+    errors.push(`默认倍速须在 ${SPEED_MIN}~${SPEED_MAX} 之间`)
+
+  errors.push(...validateCurves(scenario))
+
+  const anyPoints = CURVE_SPECS.some(spec => curveOf(scenario, spec.key).length > 0)
   if (!anyPoints) errors.push('场景至少需要一条曲线')
   return errors
 }
@@ -362,4 +368,168 @@ export function progressPercent(status) {
   const t = toFiniteNumber(status?.scenarioTimeSeconds)
   if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(t)) return 0
   return Math.min(100, Math.max(0, (t / duration) * 100))
+}
+
+// ---------------------------------------------------------------------------
+// CSV 导入 / 导出模板
+// ---------------------------------------------------------------------------
+
+/**
+ * CSV 列定义。header 是导出模板里的表头；match 是导入时识别列用的关键字，
+ * 按表头文字包含匹配，所以带单位或写成「时间(s)」「光照」也能认。
+ */
+export const CSV_COLUMNS = [
+  { key: 'time', header: '时间', match: ['时间', '时刻', 'time'] },
+  { key: 'loadActiveKw', header: '负载有功(kW)', match: ['负载有功', '有功'] },
+  { key: 'loadReactiveKvar', header: '负载无功(kvar)', match: ['负载无功', '无功'] },
+  { key: 'irradianceWm2', header: '光伏辐照(W/㎡)', match: ['辐照', '光照', '光伏'] },
+  { key: 'temperatureC', header: '温度(℃)', match: ['温度', '气温'] }
+]
+
+/** 导出模板里的示例行：一条按时间递增的典型日曲线。 */
+const TEMPLATE_CSV_ROWS = [
+  { timeSeconds: 0, loadActiveKw: -300, loadReactiveKvar: 0, irradianceWm2: 0, temperatureC: 18 },
+  { timeSeconds: 6 * 3600, loadActiveKw: -800, loadReactiveKvar: 0, irradianceWm2: 0, temperatureC: 20 },
+  { timeSeconds: 9 * 3600, loadActiveKw: -1000, loadReactiveKvar: -100, irradianceWm2: 450, temperatureC: 28 },
+  { timeSeconds: 12 * 3600, loadActiveKw: -1200, loadReactiveKvar: -200, irradianceWm2: 1000, temperatureC: 35 },
+  { timeSeconds: 15 * 3600, loadActiveKw: -1300, loadReactiveKvar: -100, irradianceWm2: 450, temperatureC: 33 },
+  { timeSeconds: 18 * 3600, loadActiveKw: -1500, loadReactiveKvar: 0, irradianceWm2: 0, temperatureC: 30 },
+  { timeSeconds: 24 * 3600, loadActiveKw: -600, loadReactiveKvar: 0, irradianceWm2: 0, temperatureC: 22 }
+]
+
+/**
+ * 时间单元格 → 秒。接受「时:分:秒」（分、秒须小于 60）和纯秒数；无法识别返回 NaN。
+ */
+export function parseClockCell(raw) {
+  const text = String(raw ?? '').trim()
+  if (text === '') return NaN
+
+  if (text.includes(':')) {
+    const parts = text.split(':')
+    if (parts.length !== 3) return NaN
+    const nums = parts.map(p => (p.trim() === '' ? NaN : Number(p)))
+    const [h, m, s] = nums
+    if (!nums.every(Number.isFinite) || h < 0 || m < 0 || m >= 60 || s < 0 || s >= 60) return NaN
+    return h * 3600 + m * 60 + s
+  }
+
+  const n = Number(text)
+  return Number.isFinite(n) && n >= 0 ? n : NaN
+}
+
+function matchCsvHeader(cell) {
+  const text = String(cell ?? '').trim().toLowerCase()
+  if (!text) return null
+  for (const col of CSV_COLUMNS) {
+    if (col.match.some(keyword => text.includes(keyword.toLowerCase()))) return col.key
+  }
+  return null
+}
+
+function labelOf(key) {
+  return CURVE_SPECS.find(spec => spec.key === key)?.label || key
+}
+
+/**
+ * 导出模板内容：UTF-8 带 BOM（Excel 直接打开不乱码），CRLF 换行，表头 + 示例行。
+ * 返回字符串，调用方直接塞进 Blob。
+ */
+export function buildTemplateCsv() {
+  const header = CSV_COLUMNS.map(col => col.header).join(',')
+  const rows = TEMPLATE_CSV_ROWS.map(row =>
+    [formatClock(row.timeSeconds), ...CURVE_SPECS.map(spec => row[spec.key] ?? '')].join(',')
+  )
+  return '\uFEFF' + [header, ...rows].join('\r\n') + '\r\n'
+}
+
+/**
+ * 按字节识别编码：先按 UTF-8 严格解码，失败再按 GBK（中文 Windows 上 Excel 另存的 CSV）。
+ * 两者都不行时返回错误。
+ */
+export function decodeCsvBytes(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  try {
+    return { ok: true, text: new TextDecoder('utf-8', { fatal: true }).decode(data), encoding: 'utf-8' }
+  } catch {
+    try {
+      return { ok: true, text: new TextDecoder('gbk').decode(data), encoding: 'gbk' }
+    } catch {
+      return { ok: false, error: '无法识别文件编码，请另存为 UTF-8 或 GBK 的 CSV' }
+    }
+  }
+}
+
+/**
+ * 解析 CSV 文本 → 四条曲线。成功返回 { ok: true, curves, rowCount }；
+ * 失败返回 { ok: false, error }，error 是给用户看的中文说明（带行号）。
+ *
+ * 规则：首行是表头；每行一个时刻，空单元格表示该时刻这一量没有点；
+ * 时间必须按行序不减（倒序即失败）；数值非法、越界、同一曲线同一时刻重复都算失败。
+ */
+export function parseScenarioCsv(text) {
+  const lines = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/)
+  const rows = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim()
+    if (line !== '') rows.push({ lineNo: i + 1, cells: line.split(',').map(c => c.trim()) })
+  }
+
+  if (rows.length === 0) return { ok: false, error: '文件是空的' }
+  if (rows.length === 1) return { ok: false, error: 'CSV 里只有表头，没有数据行' }
+
+  const columnIndex = {}
+  for (const cell of rows[0].cells) {
+    const key = matchCsvHeader(cell)
+    if (!key) continue
+    if (columnIndex[key] !== undefined) return { ok: false, error: `表头「${cell}」重复` }
+    columnIndex[key] = rows[0].cells.indexOf(cell)
+  }
+
+  if (columnIndex.time === undefined) return { ok: false, error: '表头里找不到「时间」列' }
+
+  const curveKeys = CURVE_SPECS.map(spec => spec.key).filter(key => columnIndex[key] !== undefined)
+  if (!curveKeys.length) {
+    return { ok: false, error: '表头里没有可识别的曲线列（负载有功 / 负载无功 / 光伏辐照 / 温度）' }
+  }
+
+  const curves = {}
+  for (const spec of CURVE_SPECS) curves[spec.key] = { points: [] }
+
+  let prevTime = null
+  let prevLine = 0
+  for (let r = 1; r < rows.length; r++) {
+    const { lineNo, cells } = rows[r]
+    const rawTime = cells[columnIndex.time] ?? ''
+    const time = parseClockCell(rawTime)
+    if (!Number.isFinite(time)) {
+      return { ok: false, error: `第 ${lineNo} 行的时间「${rawTime}」不是「时:分:秒」或秒数` }
+    }
+    if (prevTime !== null && time < prevTime) {
+      return {
+        ok: false,
+        error: `时间没有按先后顺序排列：第 ${lineNo} 行（${formatClock(time)}）早于第 ${prevLine} 行（${formatClock(prevTime)}）`
+      }
+    }
+    prevTime = time
+    prevLine = lineNo
+
+    for (const key of curveKeys) {
+      const raw = cells[columnIndex[key]] ?? ''
+      if (raw === '') continue
+      const value = Number(raw)
+      if (!Number.isFinite(value)) {
+        return { ok: false, error: `第 ${lineNo} 行的${labelOf(key)}「${raw}」不是数字` }
+      }
+      curves[key].points.push({ timeSeconds: time, value })
+    }
+  }
+
+  if (!CURVE_SPECS.some(spec => curves[spec.key].points.length > 0)) {
+    return { ok: false, error: 'CSV 里没有任何数据点（曲线列都是空的）' }
+  }
+
+  const errors = validateCurves(curves)
+  if (errors.length) return { ok: false, error: errors[0] }
+
+  return { ok: true, curves, rowCount: rows.length - 1 }
 }

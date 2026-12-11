@@ -1,10 +1,13 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  CSV_COLUMNS,
   CURVE_SPECS,
   SPEED_MAX,
   SPEED_MIN,
+  buildTemplateCsv,
   curveDuration,
+  decodeCsvBytes,
   describeOrderIssue,
   emptyScenario,
   evaluateCurve,
@@ -14,6 +17,8 @@ import {
   isValidSpeed,
   normalizePoints,
   normalizeTimePart,
+  parseClockCell,
+  parseScenarioCsv,
   partsToSeconds,
   pointTimeSeconds,
   progressPercent,
@@ -23,6 +28,7 @@ import {
   templateScenario,
   toFiniteNumber,
   toSeriesData,
+  validateCurves,
   validateScenario
 } from './scenarioCurves.js'
 
@@ -368,5 +374,217 @@ describe('curve specs', () => {
       'irradianceWm2',
       'temperatureC'
     ])
+  })
+})
+
+describe('validateCurves', () => {
+  it('checks only the curves, not name or speed', () => {
+    const s = emptyScenario()
+    s.loadActiveKw = curve([0, -100], [60, -400])
+
+    assert.deepEqual(validateCurves(s), [])
+    assert.ok(validateScenario(s).length > 0)   // 缺名称
+  })
+
+  it('reports the same curve errors as validateScenario', () => {
+    const s = emptyScenario()
+    s.name = 'x'
+    s.speed = 1
+    s.loadActiveKw = curve([0, 100])
+
+    assert.deepEqual(validateCurves(s), validateScenario(s))
+  })
+})
+
+describe('parseClockCell', () => {
+  it('reads hour:minute:second', () => {
+    assert.equal(parseClockCell('00:00:00'), 0)
+    assert.equal(parseClockCell('01:02:03'), 3723)
+    assert.equal(parseClockCell('25:00:00'), 90000)
+    assert.equal(parseClockCell('00:00:30.5'), 30.5)
+    assert.equal(parseClockCell(' 01:00:00 '), 3600)
+  })
+
+  it('reads plain seconds', () => {
+    assert.equal(parseClockCell('0'), 0)
+    assert.equal(parseClockCell('90'), 90)
+    assert.equal(parseClockCell('86400'), 86400)
+  })
+
+  it('rejects anything else', () => {
+    for (const raw of ['', '  ', 'abc', '1:2', '1:2:3:4', '00:60:00', '00:00:60', '-5', '00:-1:00', '01::00']) {
+      assert.ok(Number.isNaN(parseClockCell(raw)), `should reject ${JSON.stringify(raw)}`)
+    }
+  })
+})
+
+describe('buildTemplateCsv', () => {
+  it('starts with a BOM, uses CRLF and lists the documented headers', () => {
+    const csv = buildTemplateCsv()
+
+    assert.ok(csv.startsWith('\uFEFF'))
+    assert.ok(csv.endsWith('\r\n'))
+    const lines = csv.slice(1).split('\r\n').filter(Boolean)
+    assert.equal(lines[0], CSV_COLUMNS.map(c => c.header).join(','))
+    assert.equal(lines.length, 8)   // 表头 + 7 行示例
+    for (const line of lines.slice(1)) assert.equal(line.split(',').length, CSV_COLUMNS.length)
+  })
+
+  it('is importable as is', () => {
+    const parsed = parseScenarioCsv(buildTemplateCsv())
+
+    assert.equal(parsed.ok, true)
+    assert.equal(parsed.rowCount, 7)
+    assert.deepEqual(parsed.curves.loadActiveKw.points, [
+      { timeSeconds: 0, value: -300 },
+      { timeSeconds: 21600, value: -800 },
+      { timeSeconds: 32400, value: -1000 },
+      { timeSeconds: 43200, value: -1200 },
+      { timeSeconds: 54000, value: -1300 },
+      { timeSeconds: 64800, value: -1500 },
+      { timeSeconds: 86400, value: -600 }
+    ])
+    assert.equal(parsed.curves.irradianceWm2.points[3].value, 1000)
+    assert.equal(parsed.curves.temperatureC.points.length, 7)
+  })
+})
+
+describe('decodeCsvBytes', () => {
+  it('decodes UTF-8 and strips the BOM', () => {
+    const bytes = new TextEncoder().encode('\uFEFF时间,温度(℃)\r\n00:00:00,25')
+    const decoded = decodeCsvBytes(bytes)
+
+    assert.equal(decoded.ok, true)
+    assert.equal(decoded.encoding, 'utf-8')
+    assert.equal(decoded.text, '时间,温度(℃)\r\n00:00:00,25')
+  })
+
+  it('falls back to GBK for Excel-saved files', () => {
+    // 「时间」的 GBK 字节：CA B1 BC E4
+    const decoded = decodeCsvBytes(new Uint8Array([0xca, 0xb1, 0xbc, 0xe4]))
+
+    assert.equal(decoded.ok, true)
+    assert.equal(decoded.encoding, 'gbk')
+    assert.equal(decoded.text, '时间')
+  })
+
+  it('accepts an ArrayBuffer as well as a Uint8Array', () => {
+    const bytes = new TextEncoder().encode('时间')
+    const decoded = decodeCsvBytes(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+
+    assert.equal(decoded.text, '时间')
+  })
+})
+
+describe('parseScenarioCsv', () => {
+  const HEADER = '时间,负载有功(kW),负载无功(kvar),光伏辐照(W/㎡),温度(℃)'
+
+  it('reads clock times, skips empty cells and tolerates blank lines', () => {
+    const csv = [HEADER, '00:00:00,-100,,0,', '00:01:00,-200,-10,500,26', '', '01:00:00,-400,-60,1000,40', ''].join('\r\n')
+
+    const parsed = parseScenarioCsv(csv)
+
+    assert.equal(parsed.ok, true)
+    assert.equal(parsed.rowCount, 3)
+    assert.deepEqual(parsed.curves.loadActiveKw.points, [
+      { timeSeconds: 0, value: -100 },
+      { timeSeconds: 60, value: -200 },
+      { timeSeconds: 3600, value: -400 }
+    ])
+    // 第一行无功、温度为空：这两个量从第二行开始才有点
+    assert.deepEqual(parsed.curves.loadReactiveKvar.points, [
+      { timeSeconds: 60, value: -10 },
+      { timeSeconds: 3600, value: -60 }
+    ])
+    assert.deepEqual(parsed.curves.temperatureC.points, [
+      { timeSeconds: 60, value: 26 },
+      { timeSeconds: 3600, value: 40 }
+    ])
+  })
+
+  it('accepts plain seconds, a BOM, LF line endings and trimmed cells', () => {
+    const csv = '\uFEFF时间(s),光照,气温\n0, 0 ,18\n 3600 ,1000,40\n'
+
+    const parsed = parseScenarioCsv(csv)
+
+    assert.equal(parsed.ok, true)
+    assert.deepEqual(parsed.curves.irradianceWm2.points, [
+      { timeSeconds: 0, value: 0 },
+      { timeSeconds: 3600, value: 1000 }
+    ])
+    assert.deepEqual(parsed.curves.temperatureC.points, [
+      { timeSeconds: 0, value: 18 },
+      { timeSeconds: 3600, value: 40 }
+    ])
+    assert.deepEqual(parsed.curves.loadActiveKw.points, [])
+  })
+
+  it('ignores unknown columns and columns that are absent', () => {
+    const parsed = parseScenarioCsv('备注,时间,负载有功,其它\n早,00:00:00,-100,x\n晚,00:30:00,-200,y')
+
+    assert.equal(parsed.ok, true)
+    assert.deepEqual(parsed.curves.loadActiveKw.points, [
+      { timeSeconds: 0, value: -100 },
+      { timeSeconds: 1800, value: -200 }
+    ])
+    assert.deepEqual(parsed.curves.irradianceWm2.points, [])
+  })
+
+  it('allows the same time on two rows when they carry different quantities', () => {
+    const parsed = parseScenarioCsv('时间,负载有功,温度\n00:01:00,-100,\n00:01:00,,25')
+
+    assert.equal(parsed.ok, true)
+    assert.deepEqual(parsed.curves.loadActiveKw.points, [{ timeSeconds: 60, value: -100 }])
+    assert.deepEqual(parsed.curves.temperatureC.points, [{ timeSeconds: 60, value: 25 }])
+  })
+
+  it('rejects an empty file or a header-only file', () => {
+    assert.match(parseScenarioCsv('').error, /空的/)
+    assert.match(parseScenarioCsv('  \r\n\r\n').error, /空的/)
+    assert.match(parseScenarioCsv(HEADER).error, /只有表头/)
+  })
+
+  it('rejects a missing time column, no curve column and a duplicated header', () => {
+    assert.match(parseScenarioCsv('负载有功,温度\n-100,25').error, /找不到「时间」列/)
+    assert.match(parseScenarioCsv('时间,备注\n00:00:00,x').error, /没有可识别的曲线列/)
+    assert.match(parseScenarioCsv('时间,负载有功,负载有功(kW)\n00:00:00,-100,-200').error, /重复/)
+  })
+
+  it('rejects an unparseable time and names the line', () => {
+    const parsed = parseScenarioCsv(`${HEADER}\n00:00:00,-100,0,0,20\n8点,-200,0,0,20`)
+
+    assert.equal(parsed.ok, false)
+    assert.match(parsed.error, /第 3 行的时间「8点」/)
+  })
+
+  it('rejects times that go backwards and names both lines', () => {
+    const parsed = parseScenarioCsv(`${HEADER}\n00:00:00,-100,0,0,20\n01:00:00,-300,0,0,30\n00:30:00,-200,0,0,25`)
+
+    assert.equal(parsed.ok, false)
+    assert.match(parsed.error, /时间没有按先后顺序排列：第 4 行（00:30:00）早于第 3 行（01:00:00）/)
+  })
+
+  it('rejects a non-numeric value', () => {
+    const parsed = parseScenarioCsv(`${HEADER}\n00:00:00,abc,0,0,20`)
+
+    assert.equal(parsed.ok, false)
+    assert.match(parsed.error, /第 2 行的负载有功「abc」不是数字/)
+  })
+
+  it('rejects out-of-range values through the shared curve rules', () => {
+    assert.match(parseScenarioCsv(`${HEADER}\n00:00:00,100,0,0,20`).error, /负载有功只能 ≤0/)
+    assert.match(parseScenarioCsv(`${HEADER}\n00:00:00,-100,0,1500,20`).error, /光照/)
+    assert.match(parseScenarioCsv(`${HEADER}\n00:00:00,-100,0,0,120`).error, /温度/)
+  })
+
+  it('rejects the same time twice for one quantity', () => {
+    const parsed = parseScenarioCsv('时间,负载有功\n00:01:00,-100\n00:01:00,-200')
+
+    assert.equal(parsed.ok, false)
+    assert.match(parsed.error, /重复的时间点/)
+  })
+
+  it('rejects a file whose curve cells are all empty', () => {
+    assert.match(parseScenarioCsv(`${HEADER}\n00:00:00,,,,\n00:01:00,,,,`).error, /没有任何数据点/)
   })
 })
