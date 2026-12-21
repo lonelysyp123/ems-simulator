@@ -23,6 +23,7 @@ namespace EssSimulator.EssDeviceSimModel
         {
             PlantControlMailbox.Flush();
             _ess.StepPvUnits(simTime, elapsed);
+            _ess.StepDieselGenerator(elapsed);
             _ess.RefreshAllUnitBlackStartBusContexts();
             RunElectricalStep(simTime, elapsed, integrationElapsed);
             _ess.Thermal.Step(simTime, elapsed);

@@ -19,7 +19,7 @@
 
 | 配置段 | 绑定类型 | 说明 |
 |--------|----------|------|
-| `Simulator` | `SimulatorConfig` | 运行时、协议端口、Web；`PvUnits` 通常由组态 overlay 写入 |
+| `Simulator` | `SimulatorConfig` | 运行时、协议端口、Web、可选 `DieselGenerator`；`PvUnits` 通常由组态 overlay 写入 |
 | `EssUnits` | `List<EssUnitConfig>` → `SimulatorConfig.Devices` | 储能单元清单（每单元 PCS/BMS 台数可配，未配默认 2） |
 | `DataExchange` | `DataExchangeOptions` | simEmu / simBms / simEm 遥测与控制轮询 |
 | `Pcc` | `PccConfig` | 220kV 并网点无功—电压模型 |
@@ -181,6 +181,25 @@
 | `ModuleModel` | `TSM-NEG21C.20Q` | 须在 `TrinaPvModuleCatalog` 内 |
 | `GroundAlbedo` | 0 | 方阵 A/B 反照率初值；0 关闭双面增益 |
 | `OperatingYears` | 0 | 投运年限；0 为新产品、无衰减 |
+
+### Simulator.DieselGenerator
+
+可选单对象，绑定到 `SimulatorConfig.DieselGenerator`；不配置时模型不创建。工程模式由组态 overlay 的同名单对象覆盖（工程无柴发节点则为 null）。首版只支持单台 35 kV 并网 PQ 注入，不构网、不转孤岛、不接 EMS 点位。
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `Name` | `"柴发1"` | 展示名 |
+| `AcNominalLineVoltageV` / `FrequencyNominalHz` | 35000 / 50 | 交流额定线电压、频率 |
+| `RatedPowerKw` / `RatedPowerFactor` | 1000 / 0.8 | 额定有功、功率因数；视在容量 = 有功 / 功率因数 |
+| `MinActivePowerKw` / `MaxActivePowerKw` | 0 / 0 | 并网有功下限；上限 0 取额定有功，最终受视在功率约束 |
+| `RampKwPerSec` | 200 | 并网有功爬坡速率；≤0 阶跃 |
+| `StartDelaySec` / `WarmupSec` | 10 / 30 | 起动延时、暖机稳频稳压时间（秒） |
+| `StartTimeoutSec` / `SyncTimeoutSec` | 15 / 15 | 起动/同期超时；≤0 关闭 |
+| `SyncVoltageTolerancePercent` / `SyncFrequencyToleranceHz` / `SyncConfirmSec` | 5 / 0.2 / 1 | 同期电压偏差（%）、频率偏差（Hz）与连续确认时间 |
+| `UnloadSec` / `CooldownSec` | 30 / 60 | 正常停机线性减载时间、冷却时间 |
+| `ReversePowerAlarmThresholdKw` | 10 | 负向有功超过该绝对值的命令报逆功率，不反送 |
+
+完整说明与 API 见 [柴发并网模型说明](./柴发并网模型说明.md)。
 
 ### Simulator.Web
 

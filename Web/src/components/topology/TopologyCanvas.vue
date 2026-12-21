@@ -318,6 +318,10 @@ function voltageHint(node) {
     const inv = n > 1 ? `${n.toFixed(0)}×${kw.toFixed(0)}kW` : `${kw.toFixed(0)}kW`
     return `${formatVoltage(p.acVoltage)} · ${inv}`
   }
+  if (node.templateId === 'diesel_generator') {
+    const kw = Number(p.ratedPowerKw || 0)
+    return `${formatVoltage(p.acNominalLineVoltageV)} · 并网 ${kw.toFixed(0)} kW`
+  }
   if (node.templateId === 'dc_bus') return formatVoltage(p.nominalVoltage)
   if (node.templateId === 'bms') {
     const series = Number(p.cellSeriesCount || 0) * Number(p.packCount || 0)

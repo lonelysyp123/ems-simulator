@@ -46,6 +46,19 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             new(_unit.HvActivePowerKw, _unit.HvReactivePowerKvar);
     }
 
+    /// <summary>并网柴发作为 35 kV 母线上的可控 PQ 注入（不承担孤岛平衡）。</summary>
+    internal sealed class DieselGeneratorBusContributor : IBusPowerContributor
+    {
+        private readonly DieselGeneratorDevice _generator;
+
+        public DieselGeneratorBusContributor(DieselGeneratorDevice generator) => _generator = generator;
+
+        public string ContributorId => _generator.DeviceId;
+
+        public BusPowerContribution GetBusPowerContribution(DeviceStepContext context) =>
+            new(_generator.ActivePowerOutputKw, _generator.ReactivePowerOutputKvar);
+    }
+
     /// <summary>
     /// 用本步收集前母线上已有的电压和频率步进 SVG。电压在功率收集之后才更新，因此首步看到的是上一步的母线量。
     /// </summary>

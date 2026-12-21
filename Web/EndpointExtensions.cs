@@ -375,6 +375,7 @@ namespace EssSimulator.Web
             // 第三方 EMS：直连数据模型
             app.MapThirdPartyEmsEndpoints();
             app.MapEmsStrategyEndpoints();
+            app.MapDieselGeneratorEndpoints();
 
             return app;
         }

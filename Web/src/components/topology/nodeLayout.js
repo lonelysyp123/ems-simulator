@@ -21,6 +21,7 @@ const SIZE = {
   pvu: { w: 0, h: 0 },
   pv_pcs: { w: 120, h: 96 },
   pv_array: { w: 110, h: 72 },
+  diesel_generator: { w: 140, h: 96 },
   bms: { w: 110, h: 72 },
   dc_bus: { w: 160, h: 48 }
 }
@@ -171,6 +172,7 @@ export function templateColor(templateId) {
     case 'pv_unit':
     case 'pv_pcs': return '#e6a817'
     case 'pv_array': return '#f0c14a'
+    case 'diesel_generator': return '#b03a2e'
     case 'pvu': return '#b8860b'
     case 'bms': return '#27ae60'
     case 'dc_bus': return '#d35400'

@@ -277,6 +277,7 @@ namespace EssSimulator
 
                     if (topologyOverlay.PvUnits != null)
                         opt.PvUnits = topologyOverlay.PvUnits;
+                    opt.DieselGenerator = topologyOverlay.DieselGenerator;
 
                     opt.EnableSvg = topologyOverlay.EnableSvg;
                     if (topologyOverlay.EnableSvg && topologyOverlay.SvgRatedCapacityKvar > 0)
@@ -381,6 +382,8 @@ namespace EssSimulator
                 SimulatorHost.Instance.Register("ess", ess);
                 for (int i = 0; i < ess.PvUnits.Count; i++)
                     SimulatorHost.Instance.Register($"pv{i + 1}", ess.PvUnits[i]);
+                if (ess.DieselGenerator != null)
+                    SimulatorHost.Instance.Register("dg1", ess.DieselGenerator);
                 if (ess.SvgProtocol != null)
                     SimulatorHost.Instance.Register("svg", ess.SvgProtocol);
                 return ess;
