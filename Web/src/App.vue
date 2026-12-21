@@ -34,6 +34,10 @@
             <el-icon><Monitor /></el-icon>
             <span>数字孪生</span>
           </el-menu-item>
+          <el-menu-item index="/diesel-generator">
+            <el-icon><Lightning /></el-icon>
+            <span>柴发机组</span>
+          </el-menu-item>
           <el-menu-item index="/topology">
             <el-icon><EditPen /></el-icon>
             <span>组态编辑</span>

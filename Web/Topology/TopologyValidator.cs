@@ -380,7 +380,8 @@ namespace EssSimulator.Web.Topology
         }
 
         private static bool IsAcFeederUnit(string templateId) =>
-            templateId == "pcs" || templateId == "pv_unit" || templateId == "pv_pcs";
+            templateId == "pcs" || templateId == "pv_unit" || templateId == "pv_pcs"
+            || templateId == TopologyTemplates.DieselGeneratorId;
 
         private static TopologyValidationResult ValidateEmuBusVoltage(
             TopologyNode a, TopologyTemplate aTpl, TopologyPortDef aPort,
@@ -396,14 +397,15 @@ namespace EssSimulator.Web.Topology
 
             if (!unitPort!.Kind.StartsWith("ac")) return Ok();
 
-            double unitV = TopologyParamHelper.GetDouble(unit!.Parameters, "acVoltage", 0);
+            double unitV = PortVoltage(unit!, unitPort);
             double busV = TopologyParamHelper.GetDouble(bus!.Parameters, "nominalVoltage", 0);
             if (busV > 1 && !VoltageMatches(busV, unitV))
             {
                 bool pv = unit.TemplateId is "pv_unit" or "pv_pcs";
-                string kind = unit.TemplateId == "pv_pcs" ? "光伏 PCS" : pv ? "光伏单元" : "PCS";
+                bool diesel = unit.TemplateId == TopologyTemplates.DieselGeneratorId;
+                string kind = diesel ? "柴发" : unit.TemplateId == "pv_pcs" ? "光伏 PCS" : pv ? "光伏单元" : "PCS";
                 return Fail(
-                    pv ? "PV_BUS_MISMATCH" : "PCS_BUS_MISMATCH",
+                    diesel ? "DIESEL_BUS_MISMATCH" : pv ? "PV_BUS_MISMATCH" : "PCS_BUS_MISMATCH",
                     $"{kind}「{unit.Label}」交流侧 {unitV:0.##} V 与母线「{bus.Label}」{busV:0.##} V 不匹配",
                     newEdge.Id);
             }
@@ -434,6 +436,89 @@ namespace EssSimulator.Web.Topology
                         $"SVG「{nodes[0].Label}」额定容量须大于 0 kvar",
                         problemNodeIds: new List<string> { nodes[0].Id });
                 }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 首版单台 35 kV 并网柴发：工程至多一台、参数合法、三个交流口接到同一台 35 kV 母线。
+        /// 柴发按发电注入设备处理，不触发 BUS_MULTI_SOURCE。
+        /// </summary>
+        internal static TopologyValidationResult? ValidateDieselGeneratorNodes(TopologyProject project)
+        {
+            var nodes = project.Nodes
+                .Where(n => n.TemplateId == TopologyTemplates.DieselGeneratorId)
+                .ToList();
+            if (nodes.Count > 1)
+            {
+                return Fail(
+                    "DIESEL_DUPLICATE",
+                    "首版只支持一台柴发机组",
+                    details: nodes.Select(n => n.Label).ToList(),
+                    problemNodeIds: nodes.Select(n => n.Id).ToList());
+            }
+            if (nodes.Count == 0)
+                return null;
+
+            var node = nodes[0];
+            var config = TopologyRuntimeConverter.BuildDieselGeneratorConfig(node);
+            try
+            {
+                _ = new EssSimulator.EssDeviceSimModel.Devices.DieselGeneratorDevice("dg1", config);
+            }
+            catch (ArgumentException ex)
+            {
+                return Fail(
+                    "DIESEL_CONFIG_INVALID",
+                    $"柴发「{node.Label}」参数无效：{ex.Message}",
+                    problemNodeIds: new List<string> { node.Id });
+            }
+
+            var mapping = TopologyElectricalMapper.Map(project);
+            var phasePorts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                { "ac_a", "ac_b", "ac_c" };
+            var connectedPhasePorts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var connectedBusIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var edge in project.Edges)
+            {
+                string? port = null;
+                string? otherId = null;
+                if (edge.FromNodeId == node.Id)
+                {
+                    port = edge.FromPortId;
+                    otherId = edge.ToNodeId;
+                }
+                else if (edge.ToNodeId == node.Id)
+                {
+                    port = edge.ToPortId;
+                    otherId = edge.FromNodeId;
+                }
+                else
+                {
+                    continue;
+                }
+
+                if (port == null || !phasePorts.Contains(port))
+                    continue;
+                var other = FindNode(project, otherId);
+                if (other?.TemplateId != "ac_bus")
+                    continue;
+                connectedPhasePorts.Add(port);
+                connectedBusIds.Add(other.Id);
+            }
+
+            bool allPhases = connectedPhasePorts.Count == 3;
+            bool sameBus = connectedBusIds.Count == 1;
+            bool station35 = sameBus
+                && mapping.BusRuntimeIds.TryGetValue(connectedBusIds.First(), out var runtimeBus)
+                && runtimeBus == EssSimulator.EssDeviceSimModel.Model.RuntimeBusIds.Station35;
+            if (!allPhases || !sameBus || !station35)
+            {
+                return Fail(
+                    "DIESEL_BUS35_ONLY",
+                    $"柴发「{node.Label}」的 A/B/C 三相必须接到同一台 35 kV 站用母线（BUS_35）",
+                    problemNodeIds: new List<string> { node.Id });
             }
 
             return null;
@@ -905,6 +990,10 @@ namespace EssSimulator.Web.Topology
                 return Fail("MULTI_PCC_METER", "并网点电表有且只能有一个",
                     details: details, problemNodeIds: pccMeters.Select(n => n.Id).ToList());
             }
+
+            var dieselCheck = ValidateDieselGeneratorNodes(project);
+            if (dieselCheck != null)
+                return dieselCheck;
 
             // PCS 归属：每台 PCS 的 emuId 须指向工程内存在的 EMU 虚拟节点
             var emuIds = project.Nodes.Where(n => n.TemplateId == "emu").Select(n => n.Id).ToHashSet(StringComparer.Ordinal);

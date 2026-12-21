@@ -466,6 +466,42 @@ namespace EssSimulator.Configuration
         public double OperatingYears { get; set; }
     }
 
+    /// <summary>
+    /// 单台 35 kV 并网柴发配置（Simulator.DieselGenerator / 组态 overlay.DieselGenerator）。
+    /// 首版只支持电网并联：不构网、不转孤岛、不闭合并网到失压母线。
+    /// </summary>
+    public sealed class DieselGeneratorConfig
+    {
+        public const string Section = "DieselGenerator";
+
+        public string Name { get; set; } = "柴发1";
+        public double AcNominalLineVoltageV { get; set; } = 35000;
+        public double FrequencyNominalHz { get; set; } = 50;
+        public double RatedPowerKw { get; set; } = 1000;
+        public double RatedPowerFactor { get; set; } = 0.8;
+        /// <summary>允许调度的有功下限（kW）；仅约束并网出力，不阻断空载运行。</summary>
+        public double MinActivePowerKw { get; set; }
+        /// <summary>最大有功（kW）；≤0 时取额定有功。仍受额定视在功率约束。</summary>
+        public double MaxActivePowerKw { get; set; }
+        /// <summary>并网有功速率（kW/s）；≤0 表示阶跃无爬坡。</summary>
+        public double RampKwPerSec { get; set; } = 200;
+        public double StartDelaySec { get; set; } = 10;
+        /// <summary>启动超时（s）；≤0 关闭。正常运行会在 StartDelaySec 后进入 Ready，超时仅用于异常配置或故障注入。</summary>
+        public double StartTimeoutSec { get; set; } = 15;
+        public double WarmupSec { get; set; } = 30;
+        /// <summary>机组出口断路器同期电压允许偏差（相对额定线电压，%）。</summary>
+        public double SyncVoltageTolerancePercent { get; set; } = 5;
+        /// <summary>同期频率允许偏差（Hz）。</summary>
+        public double SyncFrequencyToleranceHz { get; set; } = 0.2;
+        public double SyncConfirmSec { get; set; } = 1;
+        /// <summary>同期等待超时（s）；≤0 关闭。</summary>
+        public double SyncTimeoutSec { get; set; } = 15;
+        public double UnloadSec { get; set; } = 30;
+        public double CooldownSec { get; set; } = 60;
+        /// <summary>反向有功告警阈值（kW）：有功命令低于该负值时报逆功率，不向母线反送。</summary>
+        public double ReversePowerAlarmThresholdKw { get; set; } = 10;
+    }
+
     /// <summary>顶层仿真器配置（对应 appsettings.json: Simulator 节）</summary>
     public class SimulatorConfig
     {
@@ -475,6 +511,8 @@ namespace EssSimulator.Configuration
         public ProtocolConfig Protocol { get; set; } = new();
         public List<EssUnitConfig> Devices { get; set; } = new();
         public List<PvUnitRuntimeConfig> PvUnits { get; set; } = new();
+        /// <summary>可选的单台 35 kV 并网柴发。null 表示工程未配置柴发。</summary>
+        public DieselGeneratorConfig? DieselGenerator { get; set; }
 
         /// <summary>
         /// 写死测试工程 Id。空表示普通工程，端口计划仍按 appsettings 与 protocol-ports.json。

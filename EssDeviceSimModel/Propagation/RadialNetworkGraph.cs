@@ -20,7 +20,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             PccConfig pccCfg,
             PcsPhysicalConfig pcsCfg,
             IReadOnlyList<Pv.PvUnitDevice>? pvUnits = null,
-            Svg.SvgDevice? svg = null)
+            Svg.SvgDevice? svg = null,
+            DieselGeneratorDevice? dieselGenerator = null)
         {
             Network = network;
             _pccCfg = pccCfg;
@@ -62,7 +63,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             UnitBuses690 = unitBuses;
             ExtraUnitBuses690 = extraBuses;
 
-            RegisterContributors(network, pvUnits, svg);
+            RegisterContributors(network, pvUnits, svg, dieselGenerator);
             RegisterVoltageSources(network);
             WireCouplers(network);
             _log.Info(
@@ -154,7 +155,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         private void RegisterContributors(
             ElectricalNetwork network,
             IReadOnlyList<Pv.PvUnitDevice>? pvUnits,
-            Svg.SvgDevice? svg)
+            Svg.SvgDevice? svg,
+            DieselGeneratorDevice? dieselGenerator)
         {
             Bus35.RegisterContributor(new LoadBusContributor(network.Load));
             if (svg != null)
@@ -164,6 +166,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 foreach (var pv in pvUnits)
                     Bus35.RegisterContributor(new PvUnitBusContributor(pv));
             }
+            if (dieselGenerator != null)
+                Bus35.RegisterContributor(new DieselGeneratorBusContributor(dieselGenerator));
 
             for (int u = 0; u < UnitBuses690.Count; u++)
             {
