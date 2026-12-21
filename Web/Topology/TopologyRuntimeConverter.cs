@@ -46,6 +46,15 @@ namespace EssSimulator.Web.Topology
             if (emusWithPcs.Count == 0 && pvUnits.Count == 0 && pvBranches.Count == 0)
                 return (null, Fail("NO_GENERATION_UNIT", "工程中至少需要一个含 PCS 的 EMU 储能单元或光伏单元"));
 
+            var dieselNodes = project.Nodes
+                .Where(n => n.TemplateId == TopologyTemplates.DieselGeneratorId)
+                .ToList();
+            if (dieselNodes.Count > 1)
+                return (null, Fail("DIESEL_DUPLICATE", "首版只支持一台柴发机组"));
+            var dieselCheck = TopologyValidator.ValidateDieselGeneratorNodes(project);
+            if (dieselCheck != null)
+                return (null, dieselCheck);
+
             var svgCheck = TopologyValidator.ValidateSvgNodes(project);
             if (svgCheck != null)
                 return (null, svgCheck);
@@ -69,6 +78,20 @@ namespace EssSimulator.Web.Topology
                 GeneratedAtUtc = DateTime.UtcNow,
                 MvBreakers = MvBreakerProtocolLayout.Enumerate(project)
             };
+            if (dieselNodes.Count == 1)
+            {
+                try
+                {
+                    overlay.DieselGenerator = BuildDieselGeneratorConfig(dieselNodes[0]);
+                    _ = new EssSimulator.EssDeviceSimModel.Devices.DieselGeneratorDevice("dg1", overlay.DieselGenerator);
+                }
+                catch (ArgumentException ex)
+                {
+                    return (null, Fail("DIESEL_CONFIG_INVALID", $"柴发参数无效：{ex.Message}"));
+                }
+                overlay.Notes.Add(
+                    $"{overlay.DieselGenerator.Name} → 35 kV 母线（{overlay.DieselGenerator.RatedPowerKw:0.#} kW，仅并网 PQ 注入，不构网/不转孤岛）");
+            }
 
             var grid = project.Nodes.FirstOrDefault(n => n.TemplateId == "grid");
             if (grid != null)
@@ -464,6 +487,39 @@ namespace EssSimulator.Web.Topology
                 Message = message,
                 Details = overlay.Notes.ToList()
             });
+        }
+
+        /// <summary>组态「柴发机组」参数 → 运行时配置；缺失参数使用模型默认值。</summary>
+        internal static DieselGeneratorConfig BuildDieselGeneratorConfig(TopologyNode node)
+        {
+            var d = new DieselGeneratorConfig();
+            var p = node.Parameters;
+            string name = TopologyParamHelper.GetString(p, "name");
+            if (string.IsNullOrWhiteSpace(name))
+                name = string.IsNullOrWhiteSpace(node.Label) ? d.Name : node.Label;
+
+            return new DieselGeneratorConfig
+            {
+                Name = name,
+                AcNominalLineVoltageV = TopologyParamHelper.GetDouble(p, "acNominalLineVoltageV", d.AcNominalLineVoltageV),
+                FrequencyNominalHz = TopologyParamHelper.GetDouble(p, "frequencyNominalHz", d.FrequencyNominalHz),
+                RatedPowerKw = TopologyParamHelper.GetDouble(p, "ratedPowerKw", d.RatedPowerKw),
+                RatedPowerFactor = TopologyParamHelper.GetDouble(p, "ratedPowerFactor", d.RatedPowerFactor),
+                MinActivePowerKw = TopologyParamHelper.GetDouble(p, "minActivePowerKw", d.MinActivePowerKw),
+                MaxActivePowerKw = TopologyParamHelper.GetDouble(p, "maxActivePowerKw", d.MaxActivePowerKw),
+                RampKwPerSec = TopologyParamHelper.GetDouble(p, "rampKwPerSec", d.RampKwPerSec),
+                StartDelaySec = TopologyParamHelper.GetDouble(p, "startDelaySec", d.StartDelaySec),
+                StartTimeoutSec = TopologyParamHelper.GetDouble(p, "startTimeoutSec", d.StartTimeoutSec),
+                WarmupSec = TopologyParamHelper.GetDouble(p, "warmupSec", d.WarmupSec),
+                SyncVoltageTolerancePercent = TopologyParamHelper.GetDouble(p, "syncVoltageTolerancePercent", d.SyncVoltageTolerancePercent),
+                SyncFrequencyToleranceHz = TopologyParamHelper.GetDouble(p, "syncFrequencyToleranceHz", d.SyncFrequencyToleranceHz),
+                SyncConfirmSec = TopologyParamHelper.GetDouble(p, "syncConfirmSec", d.SyncConfirmSec),
+                SyncTimeoutSec = TopologyParamHelper.GetDouble(p, "syncTimeoutSec", d.SyncTimeoutSec),
+                UnloadSec = TopologyParamHelper.GetDouble(p, "unloadSec", d.UnloadSec),
+                CooldownSec = TopologyParamHelper.GetDouble(p, "cooldownSec", d.CooldownSec),
+                ReversePowerAlarmThresholdKw = TopologyParamHelper.GetDouble(
+                    p, "reversePowerAlarmThresholdKw", d.ReversePowerAlarmThresholdKw)
+            };
         }
 
         /// <summary>

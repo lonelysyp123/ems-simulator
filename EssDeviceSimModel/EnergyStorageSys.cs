@@ -36,6 +36,9 @@ namespace EssSimulator.EssDeviceSimModel
         /// <summary>光伏单元列表（组态/配置展开；纯光伏工程可无储能通道）。</summary>
         public IReadOnlyList<PvUnitDevice> PvUnits { get; }
 
+        /// <summary>可选的单台 35 kV 并网柴发；null 表示当前工程未配置。</summary>
+        public DieselGeneratorDevice? DieselGenerator { get; }
+
         /// <summary>站用 SVG。未启用时为空。</summary>
         public SvgDevice? Svg { get; private set; }
 
@@ -185,6 +188,9 @@ namespace EssSimulator.EssDeviceSimModel
             _bmsRackDevices = bmsRackDevices;
             _pcsList      = pcsList;
             PvUnits = CreatePvUnits(simCfg);
+            DieselGenerator = simCfg.DieselGenerator == null
+                ? null
+                : new DieselGeneratorDevice("dg1", simCfg.DieselGenerator);
 
             _breaker = new Breaker();
 
@@ -268,7 +274,8 @@ namespace EssSimulator.EssDeviceSimModel
                 SvgProtocol = new SvgProtocolData(Svg);
             }
 
-            RadialGraph = new RadialNetworkGraph(_electricalNetwork, pccCfg, pcsCfg, PvUnits, Svg);
+            RadialGraph = new RadialNetworkGraph(
+                _electricalNetwork, pccCfg, pcsCfg, PvUnits, Svg, DieselGenerator);
             PowerSweepEngine = new RadialPowerSweepEngine(
                 RadialGraph,
                 this,
@@ -310,6 +317,22 @@ namespace EssSimulator.EssDeviceSimModel
                 pv.UpdateGridState(pv.AcNominalLineVoltageV, freq, gridOk);
                 pv.Update(simTime, elapsed);
             }
+        }
+
+        /// <summary>
+        /// 电气步之前推进柴发时序：用上一拍 35 kV 母线电压/系统频率与当前主断状态判断同期/失网。
+        /// 柴发只作为母线功率贡献者，不进入构网或残差平衡。
+        /// </summary>
+        internal void StepDieselGenerator(TimeSpan elapsed)
+        {
+            if (DieselGenerator == null)
+                return;
+
+            DieselGenerator.SetGridState(
+                StationBus35LineVoltageV,
+                _electricalNetwork.SystemFrequencyHz,
+                IsMainBreakerClosed);
+            DieselGenerator.Step(elapsed);
         }
 
         /// <summary>阶段 4 起固定为 Solver 主路径 + 网络控制面。</summary>
