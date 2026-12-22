@@ -70,7 +70,11 @@
 - 失压、失频、允许接载状态及故障都保留在快照中，不把请求值当反馈；
 - 所有命令返回受理结果，最终接通状态只从后续快照读取。
 
-## 5. 功率归属接口
+## 5. 供电分区协调器与功率归属接口
+
+`IStsSupplyZone` 是上游供电分区对 STS 暴露的适配接口：读取本周期电压/频率/接载许可，并接收实际取自该分区的有功、无功。A 区计划由市电适配器实现，B 区计划由柴发＋储能构网协调器实现。
+
+`StsSubsystem` 把一台 STS 与 A/B 两个分区组合起来，固定顺序为：读两路分区读数 → 推进一步 STS → 计算功率归属 → 只把实际取电回写给当前电源分区。回写不参与本步选择，避免用切换后的结果反推本步是否应切换。分区 ID 不能为空或重复。当前还没有真实 A/B 分区实现接入 `EnergyStorageSystem`，所以协调器本身也只在单元测试中使用。
 
 `StsPowerFlowAllocator.Allocate(snapshot)` 把稳态负载和损耗仅记到当前实际电源：
 
@@ -78,11 +82,13 @@
 - `OnB`：反之；
 - 断开/锁存：两路取电和输出全为 0，负载功率计入 `UnservedActivePowerKw / UnservedReactivePowerKvar`，不会偷偷换到备用电源。
 
-该结果用于后续接入站级供电分区潮流，不改变现有主接线求解路径；目前还没有把它注入 `RadialPowerSweepEngine` 的电源母线贡献者。
+`StsProtectedLoadBranch` 是接入径向求解的程序化支路：A/B 输入引用两个现有求解母线，必须与设备电压档案同档且不是同一条母线；接载许可由调用方给出。`RadialNetworkGraph.AttachStsBranch(...)` 给两条母线各注册一个只读贡献者，`RadialPowerSweepEngine` 在汇总前推进一步 STS，因此本周期受保护负载只会加到实际选中的母线，未选中母线和断开状态为零。网络贡献沿用 `LoadDevice` 符号：负有功表示负荷消耗，其幅值等于负载与 STS 损耗之和；无功沿用调用方给定的负荷方向。
+
+这条支路目前没有从 `SimulatorConfig` 自动创建，也没有接入组态、HTTP 或协议，只有集成层显式调用 `AttachStsBranch` 才会生效。因此没有 STS 的工程不会改变原有求解。
 
 ## 6. 当前未实现
 
-- 市电/柴发＋储能的实际电源分区模型与 `PlantEngine` 接线；
+- 市电/柴发＋储能的实际电源分区模型、`SimulatorConfig` 配置与自动接入（目前只有 `AttachStsBranch` 程序化入口）；
 - 组态 `sts` 图元、拓扑校验和四档母线电压档案约束；
 - HTTP 控制/快照接口、Web 展示、协议 DTO、Modbus 厂商点表；
 - 自动回切所需的真实同期条件（当前不计算两路相角差，回切依靠 B 区 `CanAcceptLoad` 许可）；
@@ -93,5 +99,7 @@
 
 - `EssSimulator.Tests/Sts/StsVoltageProfileTests.cs`：四档电压、独立参数和窗口顺序；
 - `EssSimulator.Tests/Sts/StsDeviceTests.cs`：投入/退出确认、滞回、A 失电等待 B 接载、先断后合、人工转电、自动回切、断开保持、锁存复位、功耗归属和配置校验。
+- `EssSimulator.Tests/Sts/StsSubsystemTests.cs`：供电分区协调顺序、两路取电回写、未供电负载、命令与物理反馈。
+- `EssSimulator.Tests/Sts/StsProtectedLoadBranchTests.cs`：同档母线校验、负载只进入选中母线、失电等待 B 接载后归属切换，以及 `SolveCycle` 调用顺序。
 
 本环境 `dotnet test` 的 VSTest testhost 在启动时因父进程句柄访问被拒（Win32 错误 5）无法运行；同一编译产物已用 xUnit 控制台 runner 跑通上述 STS 测试。全量测试与平台验证需在可运行 VSTest 的环境补跑。
