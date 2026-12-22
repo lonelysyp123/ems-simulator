@@ -1,6 +1,6 @@
 FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
 4,0,u16,16,StartStatus,1,"柴发启动状态(只读: 0未启动 1启动完成)",0
-4,1,u16,16,RunState,1,"柴发运行状态(0停机 1启动中 2待并网 3并网发电 4减载停机 5冷却中 6故障锁存)",0
+4,1,u16,16,RunState,1,"柴发运行状态(0停机 1启动中 2待并网 3并网发电 4减载停机 5冷却中 6故障锁存 7孤岛建压 8孤岛带载)",0
 4,2,u16,16,BreakerClosed,1,"柴发出口断路器(1合闸 0分闸)",0
 4,3,u16,16,GridAvailable,1,"主断合且35kV母线有压有频(1是 0否)",0
 4,4,float,32,ActivePowerKw,1,"并网有功功率(kW)",0
@@ -31,3 +31,17 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
 4,38,u16,16,GridLost,1,"市电失电/主断分闸跳闸记录(1触发)",0
 6,0,u16,16,StartCommand,1,"柴发启动(写1触发,自动复位0)",0
 6,1,u16,16,StopCommand,1,"柴发停机(写1触发,自动复位0)",0
+4,39,u16,16,IslandGridForming,1,"柴发是否承担孤岛构网V/f(1是 0否)",0
+4,40,u16,16,IslandOverload,1,"孤岛负荷需求超过柴发容量(1是 0否)",0
+4,41,float,32,IslandVoltageV,1,"孤岛V/f目标/实际线电压(V)",0
+4,43,float,32,IslandFrequencyHz,1,"孤岛V/f频率(Hz)",0
+4,45,float,32,IslandDemandActivePowerKw,1,"孤岛负荷总有功需求(kW)",0
+4,47,float,32,IslandServedActivePowerKw,1,"孤岛已供有功(kW)",0
+4,49,float,32,IslandUnservedActivePowerKw,1,"孤岛容量不足未供有功(kW)",0
+4,51,u16,16,IslandLoadCount,1,"配置的孤岛可投切负荷数",0
+4,52,u16,16,IslandLoadConnectedCount,1,"当前已接入孤岛负荷数",0
+4,53,u16,16,IslandLoadShedCount,1,"当前切除了孤岛负荷数",0
+4,54,u16,16,IslandReconnectReady,1,"市电恢复且同期满足可请求回并(1是 0否)",0
+4,55,float,32,IslandAvailableHeadroomKw,1,"孤岛剩余有功裕量(kW,按有功上限估算)",0
+4,57,float,32,IslandLossElapsedSec,1,"失电隔离确认累计时间(s)",0
+4,59,float,32,GridRestoreElapsedSec,1,"市电恢复稳定确认累计时间(s)",0

@@ -16,6 +16,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         private readonly PccConfig _pccCfg;
         private readonly List<IBusCoupler> _couplers = new();
         private readonly List<StsProtectedLoadBranch> _stsBranches = new();
+        private readonly List<IslandLoadBranch> _islandLoads = new();
 
         public RadialNetworkGraph(
             ElectricalNetwork network,
@@ -32,6 +33,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             BusGrid = new ElectricalBusNode(RuntimeBusIds.Grid, pccCfg.NominalLineVoltage);
             BusAfterMainBreaker = new ElectricalBusNode(RuntimeBusIds.AfterMainBreaker, pccCfg.NominalLineVoltage);
             Bus35 = new ElectricalBusNode(RuntimeBusIds.Station35, pccCfg.StationBusNominalLineVoltage);
+            Bus35Mains = new ElectricalBusNode(RuntimeBusIds.Station35Mains, pccCfg.StationBusNominalLineVoltage);
 
             var unitBuses = new List<ElectricalBusNode>();
             var extraBuses = new List<ElectricalBusNode>();
@@ -66,7 +68,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             ExtraUnitBuses690 = extraBuses;
 
             RegisterContributors(network, pvUnits, svg, dieselGenerator);
-            RegisterVoltageSources(network);
+            RegisterVoltageSources(network, dieselGenerator);
             WireCouplers(network);
             _log.Info(
                 $"[RadialGraph] 贡献者 35kV={Bus35.Contributors.Count} / 690V={AllUnit690Buses.Sum(b => b.Contributors.Count)}，Coupler={_couplers.Count}，STS={_stsBranches.Count}");
@@ -77,6 +79,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public ElectricalBusNode BusGrid { get; }
         public ElectricalBusNode BusAfterMainBreaker { get; }
         public ElectricalBusNode Bus35 { get; }
+        /// <summary>市电侧 35 kV 等值点：仅用于 STS A 区与汇总，不是新的一次设备。</summary>
+        public ElectricalBusNode Bus35Mains { get; }
         public IReadOnlyList<ElectricalBusNode> UnitBuses690 { get; }
         public IReadOnlyList<ElectricalBusNode> ExtraUnitBuses690 { get; }
         public IEnumerable<ElectricalBusNode> AllUnit690Buses => UnitBuses690.Concat(ExtraUnitBuses690);
@@ -89,14 +93,39 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 return BusAfterMainBreaker;
             if (string.Equals(busId, Bus35.BusId, StringComparison.Ordinal))
                 return Bus35;
+            if (string.Equals(busId, Bus35Mains.BusId, StringComparison.Ordinal))
+                return Bus35Mains;
             return UnitBuses690.Concat(ExtraUnitBuses690)
                 .FirstOrDefault(b => string.Equals(b.BusId, busId, StringComparison.Ordinal));
         }
 
         public IReadOnlyList<StsProtectedLoadBranch> StsBranches => _stsBranches;
+        public IReadOnlyList<IslandLoadBranch> IslandLoads => _islandLoads;
+
+        /// <summary>在 BUS_35 上挂接一条可投切孤岛负荷；配置 P/Q 按负荷消耗正数输入。</summary>
+        public IslandLoadBranch AttachIslandLoad(IslandLoadConfig config)
+        {
+            if (config == null)
+                throw new ArgumentNullException(nameof(config));
+            if (string.IsNullOrWhiteSpace(config.Id))
+                throw new ArgumentException("孤岛负荷 Id 不能为空", nameof(config));
+            if (_islandLoads.Any(l => string.Equals(l.Id, config.Id, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"孤岛负荷 Id 重复：{config.Id}", nameof(config));
+            if (!string.Equals(RuntimeBusIds.Canonicalize(config.BusId), RuntimeBusIds.Station35, StringComparison.Ordinal))
+                throw new ArgumentException($"孤岛负荷 {config.Id} 当前只支持 {RuntimeBusIds.Station35}", nameof(config));
+            if (!double.IsFinite(config.ActivePowerKw) || config.ActivePowerKw < 0)
+                throw new ArgumentOutOfRangeException(nameof(config), $"孤岛负荷 {config.Id} 有功需求必须为非负有限值");
+            if (!double.IsFinite(config.ReactivePowerKvar))
+                throw new ArgumentOutOfRangeException(nameof(config), $"孤岛负荷 {config.Id} 无功需求必须为有限值");
+
+            var branch = new IslandLoadBranch(config);
+            Bus35.RegisterContributor(branch);
+            _islandLoads.Add(branch);
+            return branch;
+        }
 
         /// <summary>
-        /// 挂接一个只带独立受保护负载的 STS 支路。首版不自动接入组态和 HTTP；
+        /// 挂接一个只带独立受保护负载的 STS 支路。当前由运行时配置接入，尚无组态图元；
         /// 调用方必须是站级集成层，并给出真正的目标电源接载许可。
         /// </summary>
         public StsProtectedLoadBranch AttachStsBranch(
@@ -163,11 +192,13 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 BusGrid.FrequencyHz,
                 sweep);
             ApplyLocalVoltageSources(sweep);
+            Bus35Mains.SetVoltage(Bus35.LineVoltageV, Bus35.FrequencyHz, sweep, notifyCouplers: false);
         }
 
         /// <summary>离网/主断分：直接设定 35kV 母线并传播至各单元 690V。</summary>
         public void PropagateVoltageIsland(PropagationSweepContext sweep, double bus35LineVoltageV)
         {
+            Bus35Mains.SetVoltage(0, 0, sweep, notifyCouplers: false);
             Bus35.SetVoltage(
                 bus35LineVoltageV,
                 bus35LineVoltageV > 1.0 ? sweep.SystemFrequencyHz : 0,
@@ -178,6 +209,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         /// <summary>在各 690V 母线上合并黑启动 PCS 等本地电压源。</summary>
         public void ApplyLocalVoltageSources(PropagationSweepContext sweep)
         {
+            Bus35.ApplyLocalVoltageSources(sweep);
             foreach (var bus690 in AllUnit690Buses)
                 bus690.ApplyLocalVoltageSources(sweep);
         }
@@ -227,8 +259,11 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             }
         }
 
-        private void RegisterVoltageSources(ElectricalNetwork network)
+        private void RegisterVoltageSources(ElectricalNetwork network, DieselGeneratorDevice? dieselGenerator)
         {
+            if (dieselGenerator != null)
+                Bus35.RegisterVoltageSource(new DieselGeneratorBusVoltageSource(dieselGenerator));
+
             for (int u = 0; u < UnitBuses690.Count; u++)
             {
                 var (baseChannel, pcsCount) = PcsUnitLayout.RangeOfUnit(network.PcsPerUnit, u);

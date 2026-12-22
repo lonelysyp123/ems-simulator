@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using EssSimulator.Configuration;
 using EssSimulator.Core;
 using EssSimulator.EssDeviceSimModel.Model;
+using EssSimulator.EssDeviceSimModel.Propagation;
 using EssSimulator.EssSimModelApi.Mappers;
 using log4net;
 using Microsoft.Extensions.Hosting;
@@ -33,7 +34,7 @@ namespace EssSimulator.Protocol.Modbus
     /// <summary>
     /// simDg1 点表桥接：三个必需点（StartStatus/StartCommand/StopCommand）与可选计量/故障点。
     /// 启停命令为高电平脉冲：读到 1 后执行本地门面命令，并在同一周期写回 0；两路同时为 1 时停机优先。
-    /// 不在这里实现市电失电自动转并网/带孤岛负荷，岛侧策略留待下一版本设计。
+    /// 孤岛建压/带载由设备与站级负荷控制器执行，本类只桥接只读遥测和启停脉冲。
     /// </summary>
     public sealed class DieselGeneratorModbusRuntime
     {
@@ -83,7 +84,8 @@ namespace EssSimulator.Protocol.Modbus
                 port.Write(StopCommandPoint, (ushort)0);
             }
 
-            var snapshot = SimulatorHost.Instance.TryGetEss()?.DieselGenerator?.GetSnapshot();
+            var ess = SimulatorHost.Instance.TryGetEss();
+            var snapshot = ess?.DieselGenerator?.GetSnapshot();
             if (snapshot == null)
                 return;
 
@@ -103,6 +105,26 @@ namespace EssSimulator.Protocol.Modbus
             port.Write("AlarmWord", (ushort)((int)snapshot.Alarms & 0xFFFF));
             foreach (var (name, alarm) in AlarmPoints)
                 port.Write(name, (ushort)(snapshot.Alarms.HasFlag(alarm) ? 1 : 0));
+
+            var loads = ess?.GetIslandLoadSnapshots() ?? Array.Empty<IslandLoadSnapshot>();
+            int connected = 0;
+            foreach (var load in loads)
+                if (load.IsConnected) connected++;
+            port.Write("IslandGridForming", (ushort)(snapshot.IslandGridForming ? 1 : 0));
+            port.Write("IslandOverload", (ushort)(snapshot.IslandOverload ? 1 : 0));
+            port.Write("IslandVoltageV", (float)snapshot.IslandVoltageV);
+            port.Write("IslandFrequencyHz", (float)snapshot.IslandFrequencyHz);
+            port.Write("IslandDemandActivePowerKw", (float)snapshot.IslandDemandActivePowerKw);
+            port.Write("IslandServedActivePowerKw", (float)snapshot.IslandServedActivePowerKw);
+            port.Write("IslandUnservedActivePowerKw", (float)snapshot.IslandUnservedActivePowerKw);
+            port.Write("IslandLoadCount", (ushort)Math.Min(ushort.MaxValue, loads.Count));
+            port.Write("IslandLoadConnectedCount", (ushort)Math.Min(ushort.MaxValue, connected));
+            port.Write("IslandLoadShedCount", (ushort)Math.Min(ushort.MaxValue, loads.Count - connected));
+            port.Write("IslandReconnectReady", (ushort)(snapshot.ReconnectReady ? 1 : 0));
+            port.Write("IslandAvailableHeadroomKw",
+                (float)Math.Max(0, snapshot.ActivePowerLimitKw - snapshot.IslandDemandActivePowerKw));
+            port.Write("IslandLossElapsedSec", (float)snapshot.IslandLossElapsedSec);
+            port.Write("GridRestoreElapsedSec", (float)snapshot.GridRestoreElapsedSec);
         }
 
         private static double ReadNumeric(IDieselGeneratorPointPort port, string name)

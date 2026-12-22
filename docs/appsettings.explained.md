@@ -185,7 +185,7 @@
 
 ### Simulator.DieselGenerator
 
-可选单对象，绑定到 `SimulatorConfig.DieselGenerator`；不配置时模型不创建。工程模式由组态 overlay 的同名单对象覆盖（工程无柴发节点则为 null）。当前只支持单台 35 kV 并网 PQ 注入，不构网、不转孤岛、不做自动启停；提供 `simDg1` Modbus 点表，失电转孤岛带载只记录在 [孤岛负荷设计方案](./孤岛负荷设计方案.md)（下一版本，尚未实现）。
+可选单对象，绑定到 `SimulatorConfig.DieselGenerator`；不配置时模型不创建。工程模式由组态 overlay 的同名单对象覆盖（工程无柴发节点则为 null）。支持单台 35 kV 并网 PQ 注入，以及可选的失电转孤岛 V/f 带载（默认关闭，需先手动启动柴发）；不做自动启停；提供 `simDg1` Modbus 点表。完整说明见 [柴发模型说明](./柴发并网模型说明.md) 与 [孤岛负荷设计方案](./孤岛负荷设计方案.md)。
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
@@ -200,6 +200,17 @@
 | `SyncPhaseAngleToleranceDeg` / `SyncSlipHz` / `SyncPhasePullHzPerDeg` / `InitialPhaseAngleDeg` | 10 / 0.5 / 0.05 / 0 | 同期相角允许偏差（°）、调速最大滑差（Hz）、相角牵引增益（Hz/°）与测试用初始相角偏移（°） |
 | `UnloadSec` / `CooldownSec` | 30 / 60 | 正常停机线性减载时间、冷却时间 |
 | `ReversePowerAlarmThresholdKw` | 10 | 负向有功超过该绝对值的命令报逆功率，不反送 |
+| `EnableIslandMode` | false | 允许主断已隔离失电母线后转入孤岛 V/f 带载；不自动启机 |
+| `IslandLossConfirmSec` / `IslandVoltageRampSec` / `IslandBuildConfirmSec` | 0.5 / 1 / 0.2 | 隔离失电确认、建压斜坡、建压窗口确认（秒） |
+| `IslandVoltageMinPu` / `IslandVoltageMaxPu` / `IslandFrequencyMinHz` / `IslandFrequencyMaxHz` | 0.95 / 1.05 / 49.5 / 50.5 | 孤岛建压完成电压、频率窗口 |
+| `IslandLoadPickupDelaySec` / `IslandLoadPickupIntervalSec` | 1 / 0.5 | 建压完成后首组负荷延时与逐条投入间隔（秒） |
+| `GridRestoreVoltageMinPu` / `GridRestoreVoltageMaxPu` / `GridRestoreFrequencyMinHz` / `GridRestoreFrequencyMaxHz` | 0.9 / 1.1 / 49.5 / 50.5 | 市电恢复稳定窗口（电压 pu、频率 Hz） |
+| `GridRestoreConfirmSec` | 5 | 市电恢复稳定连续确认时间（秒） |
+| `AutoReconnectOnGridRestore` | false | 满足恢复与同期条件后自动请求站级合主断；默认手动 `dg reconnect`/页面请求 |
+
+### Simulator.IslandLoads
+
+可选数组，绑定 `SimulatorConfig.IslandLoads`，默认空；仅在配置柴发时允许。每项字段：`Id`（必填唯一）、`Name`、`BusId`（当前固定 `BUS_35`）、`Priority`（数字越小越优先，先投入后切除）、`ActivePowerKw`（消耗有功，非负）、`ReactivePowerKvar`（消耗无功）。并网时按正常负荷参与潮流；柴发孤岛带载时站级按优先级在柴发有功/视在容量内逐条投切，容量不足切除低优先级。现有 `Load.ActivePowerPlan` 作为不可投切基础负荷一并计入容量。
 
 完整说明与 API 见 [柴发并网模型说明](./柴发并网模型说明.md)。
 

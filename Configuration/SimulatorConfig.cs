@@ -474,7 +474,7 @@ namespace EssSimulator.Configuration
 
     /// <summary>
     /// 单台 35 kV 并网柴发配置（Simulator.DieselGenerator / 组态 overlay.DieselGenerator）。
-    /// 当前只支持电网并联：不构网、不转孤岛、不闭合并网到失压母线。
+    /// 默认并网 PQ；可选 EnableIslandMode 在主断隔离后转孤岛 V/f（不自动启停）。
     /// </summary>
     public sealed class DieselGeneratorConfig
     {
@@ -514,6 +514,45 @@ namespace EssSimulator.Configuration
         public double CooldownSec { get; set; } = 60;
         /// <summary>反向有功告警阈值（kW）：有功命令低于该负值时报逆功率，不向母线反送。</summary>
         public double ReversePowerAlarmThresholdKw { get; set; } = 10;
+        /// <summary>是否允许主断已隔离的失电母线由柴发建压并转入孤岛带载。默认关闭，保持旧保护行为。</summary>
+        public bool EnableIslandMode { get; set; }
+        /// <summary>主断已分后确认失电/转孤岛的延时（s）。</summary>
+        public double IslandLossConfirmSec { get; set; } = 0.5;
+        /// <summary>孤岛建压斜坡时长（s）；0 表示阶跃。</summary>
+        public double IslandVoltageRampSec { get; set; } = 1.0;
+        /// <summary>孤岛建压完成判据的电压下限/上限（pu）。</summary>
+        public double IslandVoltageMinPu { get; set; } = 0.95;
+        public double IslandVoltageMaxPu { get; set; } = 1.05;
+        public double IslandFrequencyMinHz { get; set; } = 49.5;
+        public double IslandFrequencyMaxHz { get; set; } = 50.5;
+        /// <summary>电压频率进入允许窗口后的确认时间（s）。</summary>
+        public double IslandBuildConfirmSec { get; set; } = 0.2;
+        /// <summary>孤岛带载建立后第一组负荷投入前的等待（s）。</summary>
+        public double IslandLoadPickupDelaySec { get; set; } = 1.0;
+        /// <summary>相邻优先级负荷/负荷组的投入间隔（s）。</summary>
+        public double IslandLoadPickupIntervalSec { get; set; } = 0.5;
+        /// <summary>市电恢复判定窗口：电压 pu 与频率 Hz，连续稳定后允许同期并网。</summary>
+        public double GridRestoreVoltageMinPu { get; set; } = 0.90;
+        public double GridRestoreVoltageMaxPu { get; set; } = 1.10;
+        public double GridRestoreFrequencyMinHz { get; set; } = 49.5;
+        public double GridRestoreFrequencyMaxHz { get; set; } = 50.5;
+        public double GridRestoreConfirmSec { get; set; } = 5.0;
+        /// <summary>恢复并网满足同期条件后是否自动请求主断合闸；默认关闭，走受控回并。</summary>
+        public bool AutoReconnectOnGridRestore { get; set; }
+    }
+
+    /// <summary>孤岛模式下按优先级投切的负荷（当前仅接 35 kV 站用母线 BUS_35）。</summary>
+    public sealed class IslandLoadConfig
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string BusId { get; set; } = "BUS_35";
+        /// <summary>数字越小越关键，越晚切除；第一轮投入按该顺序。</summary>
+        public int Priority { get; set; } = 1;
+        /// <summary>消耗有功（kW，正数）。</summary>
+        public double ActivePowerKw { get; set; }
+        /// <summary>消耗无功（kvar，正数表示感性负载）。</summary>
+        public double ReactivePowerKvar { get; set; }
     }
 
     /// <summary>顶层仿真器配置（对应 appsettings.json: Simulator 节）</summary>
@@ -527,6 +566,8 @@ namespace EssSimulator.Configuration
         public List<PvUnitRuntimeConfig> PvUnits { get; set; } = new();
         /// <summary>可选的单台 35 kV 并网柴发。null 表示工程未配置柴发。</summary>
         public DieselGeneratorConfig? DieselGenerator { get; set; }
+        /// <summary>柴发孤岛模式下按优先级自动投切的 35 kV 负荷；默认空。</summary>
+        public List<IslandLoadConfig> IslandLoads { get; set; } = new();
 
         /// <summary>
         /// 可选的 STS 受保护负载支路。默认空，不改变既有工程；B 路接载许可仍需运行时由 B 区控制器注册。

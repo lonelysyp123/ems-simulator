@@ -39,6 +39,14 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 return (ok, detail);
             }, out message);
 
+        /// <summary>孤岛带载且市电恢复/同期满足后，请求站级主断合闸回并；不自动启机。</summary>
+        public static bool TryRequestDieselGridReconnect(out string message) =>
+            RunDieselControl(dg =>
+            {
+                bool ok = dg.TryRequestGridReconnect(out var detail);
+                return (ok, detail);
+            }, out message);
+
         /// <summary>注入单个柴发故障/告警位（按枚举名，忽略大小写）。</summary>
         public static bool TryInjectDieselFault(string faultName, out string message)
         {

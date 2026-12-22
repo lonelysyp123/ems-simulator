@@ -44,9 +44,15 @@ namespace EssSimulator.EssDeviceSimModel
         private readonly List<StsProtectedLoadBranch> _stsBranches = new();
         private readonly ConcurrentDictionary<string, Func<bool>> _stsSourceBAcceptance =
             new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<IslandLoadBranch> _islandLoads = new();
+        private double _islandLoadPickupClockSec;
+        private double _islandLoadNextPickupSec;
+        private int _islandLoadNextIndex;
+        private bool _islandLoadsManaged;
 
         /// <summary>按配置挂接的 STS 受保护负载支路；没有配置时为空。</summary>
         public IReadOnlyList<StsProtectedLoadBranch> StsBranches => _stsBranches;
+        public IReadOnlyList<IslandLoadBranch> IslandLoads => _islandLoads;
 
         /// <summary>站用 SVG。未启用时为空。</summary>
         public SvgDevice? Svg { get; private set; }
@@ -285,6 +291,7 @@ namespace EssSimulator.EssDeviceSimModel
 
             RadialGraph = new RadialNetworkGraph(
                 _electricalNetwork, pccCfg, pcsCfg, PvUnits, Svg, DieselGenerator);
+            InitializeIslandLoads(simCfg);
             InitializeStsBranches(simCfg);
             PowerSweepEngine = new RadialPowerSweepEngine(
                 RadialGraph,
@@ -346,6 +353,32 @@ namespace EssSimulator.EssDeviceSimModel
                     sourceBAcceptsLoad: () =>
                         _stsSourceBAcceptance.TryGetValue(branchId, out var gate) && gate());
                 _stsBranches.Add(branch);
+
+                // B 路引用站用 35 kV 母线且工程有柴发时，由柴发孤岛协调器作为
+                // “柴发独立 V/f 分区”的接载许可来源；后续调用方仍可 Register 覆盖。
+                if (DieselGenerator != null
+                    && string.Equals(RuntimeBusIds.Canonicalize(cfg.SourceBBusId),
+                        RuntimeBusIds.Station35, StringComparison.Ordinal))
+                {
+                    _stsSourceBAcceptance[branchId] = () => CanDieselAcceptStsLoad(branch);
+                }
+            }
+        }
+
+        /// <summary>挂接站级按优先级投切的 35 kV 孤岛负荷；无柴发时拒绝，避免形成不可供电的负荷。</summary>
+        private void InitializeIslandLoads(SimulatorConfig simCfg)
+        {
+            if (simCfg.IslandLoads == null || simCfg.IslandLoads.Count == 0)
+                return;
+            if (DieselGenerator == null)
+                throw new InvalidOperationException("配置了 IslandLoads 但没有 DieselGenerator");
+
+            foreach (var cfg in simCfg.IslandLoads)
+            {
+                if (cfg == null)
+                    throw new InvalidOperationException("IslandLoads 中存在 null 条目");
+                var branch = RadialGraph.AttachIslandLoad(cfg);
+                _islandLoads.Add(branch);
             }
         }
 
@@ -379,20 +412,192 @@ namespace EssSimulator.EssDeviceSimModel
         }
 
         /// <summary>
-        /// 电气步之前推进柴发时序：用上一拍 35 kV 母线电压/系统频率与当前主断状态判断同期/失网。
-        /// 柴发只作为母线功率贡献者，不进入构网或残差平衡。
+        /// 电气步之前推进柴发时序与孤岛负荷：并网时用上一拍母线做同期；
+        /// 隔离后由设备建压/合闸，站级控制器按优先级投切 IslandLoads，并把实际供电需求回给 V/f 源。
+        /// 主断合闸仍只由显式命令或满足条件的受控回并请求驱动，不自动启机。
         /// </summary>
-        internal void StepDieselGenerator(TimeSpan elapsed)
+        internal void StepDieselGenerator(DateTime simTime, TimeSpan elapsed)
         {
             if (DieselGenerator == null)
                 return;
 
-            DieselGenerator.SetGridState(
+            var dg = DieselGenerator;
+            bool pcsForming = false;
+            foreach (var pcs in _pcsList)
+            {
+                if (pcs.TryGetIslandBusVoltageInjection(out var pcsV, out _) && pcsV > 1.0)
+                {
+                    pcsForming = true;
+                    break;
+                }
+            }
+            dg.SetExternalGridFormingPresence(pcsForming);
+
+            _loadDevice.RefreshSchedule(simTime);
+            var (demandP, demandQ) = GetDieselIslandDemand();
+            dg.SetIslandLoadDemand(demandP, demandQ);
+
+            var gridAc = _electricalNetwork.Grid.Port.Output.Ac?.Internal;
+            double gridV = gridAc?.LineVoltageV ?? 0;
+            double gridNominalV = _electricalNetwork.Grid.NominalLineVoltageV;
+            double gridF = gridAc?.FrequencyHz ?? 0;
+            double utilityPu = gridV > 1.0 && gridNominalV > 1.0 ? gridV / gridNominalV : 0;
+            dg.SetGridState(
                 StationBus35LineVoltageV,
                 _electricalNetwork.SystemFrequencyHz,
-                IsMainBreakerClosed);
-            DieselGenerator.Step(elapsed);
+                IsMainBreakerClosed,
+                utilityPu,
+                gridF > 1.0 ? gridF : _electricalNetwork.Grid.NominalFrequencyHz);
+            dg.Step(elapsed);
+
+            UpdateIslandLoadController(elapsed);
+            (demandP, demandQ) = GetDieselIslandDemand();
+            dg.SetIslandLoadDemand(demandP, demandQ);
+
+            if (dg.ConsumeGridReconnectRequest())
+                SetMainBreakerClosed(true);
         }
+
+        private (double ActiveKw, double ReactiveKvar) GetDieselIslandDemand()
+        {
+            double active = Math.Max(0, -_loadDevice.ActivePowerSetpointKw);
+            double reactive = -_loadDevice.ReactivePowerSetpointKvar;
+            foreach (var load in _islandLoads)
+            {
+                if (!load.IsConnected)
+                    continue;
+                active += load.ActivePowerKw;
+                reactive += load.ReactivePowerKvar;
+            }
+
+            foreach (var branch in _stsBranches)
+            {
+                var allocation = branch.GetSnapshot().Allocation.SourceB;
+                active += allocation.ActivePowerKw;
+                reactive += allocation.ReactivePowerKvar;
+            }
+            return (active, reactive);
+        }
+
+        private static bool DieselIslandCapacityFit(double activeKw, double reactiveKvar, DieselGeneratorDevice dg)
+        {
+            double pLimit = dg.ActivePowerLimitKw;
+            double sLimit = dg.RatedApparentPowerKva;
+            const double Eps = 1e-6;
+            return activeKw <= pLimit + Eps
+                && Math.Sqrt(activeKw * activeKw + reactiveKvar * reactiveKvar) <= sLimit + Eps;
+        }
+
+        private bool CanDieselAcceptStsLoad(StsProtectedLoadBranch branch)
+        {
+            var dg = DieselGenerator;
+            if (dg == null)
+                return false;
+            var snap = dg.GetSnapshot();
+            if (!snap.EnableIslandMode
+                || snap.RunState != DieselGeneratorRunState.Islanded
+                || !snap.IslandGridForming)
+                return false;
+
+            var (active, reactive) = GetDieselIslandDemand();
+            if (branch.GetSnapshot().Device.ActiveSource != StsSourceId.B)
+            {
+                active += branch.ProtectedLoadActivePowerKw;
+                reactive += branch.ProtectedLoadReactivePowerKvar;
+            }
+            return DieselIslandCapacityFit(active, reactive, dg);
+        }
+
+        private void UpdateIslandLoadController(TimeSpan elapsed)
+        {
+            var dg = DieselGenerator;
+            if (dg == null || _islandLoads.Count == 0)
+                return;
+
+            var snap = dg.GetSnapshot();
+            bool managedNow = snap.EnableIslandMode
+                && snap.IslandGridForming
+                && snap.RunState is DieselGeneratorRunState.IslandForming
+                    or DieselGeneratorRunState.Islanded;
+            if (managedNow && !_islandLoadsManaged)
+            {
+                foreach (var load in _islandLoads)
+                {
+                    load.SetConnected(false);
+                    load.SetSupplied(false);
+                }
+                _islandLoadsManaged = true;
+                _islandLoadPickupClockSec = 0;
+                _islandLoadNextIndex = 0;
+                _islandLoadNextPickupSec = snap.IslandLoadPickupDelaySec;
+                return;
+            }
+            if (!managedNow)
+            {
+                _islandLoadsManaged = false;
+                _islandLoadPickupClockSec = 0;
+                _islandLoadNextIndex = 0;
+                // 孤岛退出（含停机/故障）不把负荷重新挂到失电母线；只有主断恢复或并网电源恢复后才复归接入。
+                if (IsMainBreakerClosed)
+                {
+                    foreach (var load in _islandLoads)
+                        load.SetConnected(true);
+                }
+                foreach (var load in _islandLoads)
+                    load.SetSupplied(false);
+                return;
+            }
+
+            if (snap.RunState != DieselGeneratorRunState.Islanded)
+            {
+                foreach (var load in _islandLoads)
+                    load.SetSupplied(false);
+                return;
+            }
+
+            var ordered = _islandLoads
+                .OrderBy(l => l.Priority)
+                .ThenBy(l => l.Id, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            double dt = Math.Max(0, elapsed.TotalSeconds);
+            _islandLoadPickupClockSec += dt;
+            while (_islandLoadNextIndex < ordered.Count
+                   && _islandLoadPickupClockSec + 1e-9 >= _islandLoadNextPickupSec)
+            {
+                var candidate = ordered[_islandLoadNextIndex++];
+                if (!candidate.IsConnected)
+                {
+                    var (active, reactive) = GetDieselIslandDemand();
+                    if (DieselIslandCapacityFit(
+                            active + candidate.ActivePowerKw,
+                            reactive + candidate.ReactivePowerKvar,
+                            dg))
+                        candidate.SetConnected(true);
+                }
+                _islandLoadNextPickupSec += Math.Max(0, snap.IslandLoadPickupIntervalSec);
+                if (snap.IslandLoadPickupIntervalSec <= 0)
+                    _islandLoadNextPickupSec = _islandLoadPickupClockSec;
+            }
+
+            // 容量变化或新接入负荷后仍越限时，从最低优先级（Priority 最大）向回切除。
+            foreach (var load in _islandLoads
+                         .Where(l => l.IsConnected)
+                         .OrderByDescending(l => l.Priority)
+                         .ThenByDescending(l => l.Id, StringComparer.OrdinalIgnoreCase)
+                         .ToList())
+            {
+                var (active, reactive) = GetDieselIslandDemand();
+                if (DieselIslandCapacityFit(active, reactive, dg))
+                    break;
+                load.SetConnected(false);
+            }
+
+            foreach (var load in _islandLoads)
+                load.SetSupplied(load.IsConnected);
+        }
+
+        public IReadOnlyList<IslandLoadSnapshot> GetIslandLoadSnapshots() =>
+            _islandLoads.Select(l => l.GetSnapshot()).ToList();
 
         /// <summary>阶段 4 起固定为 Solver 主路径 + 网络控制面。</summary>
         public bool UsesNetworkControlPlane => _electricalNetwork != null;

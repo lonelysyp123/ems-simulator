@@ -1,14 +1,14 @@
 # STS 静态转换开关模型说明（核心模型阶段）
 
-> **当前状态：设备核心模型、供电分区协调、径向潮流支路、运行时配置、本地 HTTP 接口和 Web STS 页面已实现；真实 B 区适配、组态和 Modbus 点表尚未接入。**
-> 目前已可由供电分区适配层提交两路实际电压/频率/接载许可来驱动，并输出快照与功率归属；真实 B 区（柴发＋储能）仍在并行开发，不能把当前模型当作已经完成了 A/B 两座真实电源的潮流联调。
+> **当前状态：设备核心模型、供电分区协调、径向潮流支路、运行时配置、本地 HTTP 接口、Web STS 页面及柴油机单源 B 区适配已实现；组态图元和独立 Modbus 点表尚未接入。**
+> 柴发工程可把 A 源接 `BUS_35_MAINS`（市电侧 35 kV 等值检测点）、B 源接 `BUS_35`（柴发孤岛母线），由 B 区在柴发孤岛带载且容量允许时给出接载许可；仍不支持柴油机＋储能的联合构网调度。
 
 ## 1. 首版范围
 
 - STS 按 **静态转换开关（Static Transfer Switch）** 建模：两路交流输入 A/B，一路受保护负载，同一时刻最多接通一路。
 - 首版只做主电源选择、先断后合、投入/退出判据和按故障选择。它不启动柴发、不控制 PCS 构网、不在 A/B 之间分配有功无功，也不模拟晶闸管换流波形。
-- A 区计划为市电电源分区；B 区计划为柴发＋储能构网形成的独立孤岛电源分区。STS 只消费 B 区给出的读数：
-  `IsEnergized / LineVoltageV / FrequencyHz / CanAcceptLoad`。B 区未来由孤立 PCS、柴发孤岛能力或其协调控制器生成这些量。
+- A 区可为市电电源分区（柴发工程使用 `BUS_35_MAINS` 等值检测母线）；B 区可由柴发孤岛 V/f 电源分区提供。STS 只消费 B 区给出的读数：
+  `IsEnergized / LineVoltageV / FrequencyHz / CanAcceptLoad`。当前 B 区的柴油机单源适配已实现，PCS＋储能联合构网与功率调度尚未实现。
 - `CanAcceptLoad` 是接载许可，只在选择要**投入**一路时检查；已经接通的电源是否保持，由电压、频率合格状态决定。B 区应先按自身 PCS、柴发、SOC 和余量计算该许可，不能只写一个调试布尔值。
 
 ## 2. 四档电压档案
@@ -72,9 +72,9 @@
 
 ## 5. 供电分区协调器与功率归属接口
 
-`IStsSupplyZone` 是上游供电分区对 STS 暴露的适配接口：读取本周期电压/频率/接载许可，并接收实际取自该分区的有功、无功。A 区计划由市电适配器实现，B 区计划由柴发＋储能构网协调器实现。
+`IStsSupplyZone` 是上游供电分区对 STS 暴露的适配接口：读取本周期电压/频率/接载许可，并接收实际取自该分区的有功、无功。A 区可由市电等值检测母线（`BUS_35_MAINS`）提供，B 区可使用柴发孤岛 35 kV 母线；柴发升级后的站级适配在 `EnergyStorageSystem.InitializeStsBranches` 中注册 B 接载许可，不再由调用方手工布尔值决定。
 
-`StsSubsystem` 把一台 STS 与 A/B 两个分区组合起来，固定顺序为：读两路分区读数 → 推进一步 STS → 计算功率归属 → 只把实际取电回写给当前电源分区。回写不参与本步选择，避免用切换后的结果反推本步是否应切换。分区 ID 不能为空或重复。当前还没有真实 A/B 分区实现接入 `EnergyStorageSystem`，所以协调器本身也只在单元测试中使用。
+`StsSubsystem` 把一台 STS 与 A/B 两个分区组合起来，固定顺序为：读两路分区读数 → 推进一步 STS → 计算功率归属 → 只把实际取电回写给当前电源分区。回写不参与本步选择，避免用切换后的结果反推本步是否应切换。分区 ID 不能为空或重复。`EnergyStorageSystem.InitializeStsBranches` 已把运行时支路挂到径向潮流；`BUS_35_MAINS` 作为 A 源的功率经 `RadialPowerSweepEngine` 汇入 `BUS_35` 账本。
 
 `StsPowerFlowAllocator.Allocate(snapshot)` 把稳态负载和损耗仅记到当前实际电源：
 
@@ -107,9 +107,9 @@
 }]
 ```
 
-这里用两条 690 V 单元母线仅说明配置结构；它们还不是规划中的“市电独立分区 / 柴发＋储能构网分区”，不能据此宣称已完成真实 A/B 潮流联调。
+这里用两条 690 V 单元母线仅说明配置结构。柴发孤岛联动时，A 源应配置为 `BUS_35_MAINS`、B 源为 `BUS_35` 并使用 `mv-35k` 电压档案，示例见 [孤岛负荷设计方案](./孤岛负荷设计方案.md)。既有 690 V 两条母线配置仍可用于单元级验证，不代表柴发＋储能联合构网已完成。
 
-`EnergyStorageSystem` 初始化时创建支路和设备。A 路 `CanAcceptLoad` 由集成层按市电可接载处理为真；B 路默认恒为假，必须由 B 区控制器的进程内回调 `RegisterStsSourceBAcceptance(branchId, Func<bool>)` 提供实时许可，未注册或传 `null` 撤销时 STS 不会切到 B。该许可没有 HTTP/Modbus 可写点，避免把真实容量判断替换成人工布尔值。
+`EnergyStorageSystem` 初始化时创建支路和设备。A 路 `CanAcceptLoad` 由集成层按市电可接载处理为真；B 路默认恒为假，必须由 B 区控制器的进程内回调 `RegisterStsSourceBAcceptance(branchId, Func<bool>)` 提供实时许可，未注册或传 `null` 撤销时 STS 不会切到 B。若工程配置了柴油机且 `SourceBBusId=BUS_35`，初始化会自动注册“柴发已 Islanded+IslandGridForming 且加入该受保护负荷后容量足够”的 B 许可；可用同一 `RegisterStsSourceBAcceptance` 覆盖。该许可没有 HTTP/Modbus 可写点，避免把真实容量判断替换成人工布尔值。
 
 本地接口：
 
@@ -123,7 +123,7 @@
 
 ## 7. 当前未实现
 
-- 市电/柴发＋储能的实际电源分区适配（配置已可引用现有母线，但 B 区的真实 U/f 与容量许可仍待上游实现）；
+- 柴油机＋储能联合构网的实际功率分配/SOC 与 BMS 限流约束（已支持柴油机单源 B 区和 PCS 已构网时的互斥/跟网，不等同于联合调度）；
 - 组态 `sts` 图元、拓扑校验和四档母线电压档案约束；
 - `esscmd` 子命令、独立协议 DTO、Modbus 厂商点表；
 - 自动回切所需的真实同期条件（当前不计算两路相角差，回切依靠 B 区 `CanAcceptLoad` 许可）；
@@ -138,6 +138,7 @@
 - `EssSimulator.Tests/Sts/StsProtectedLoadBranchTests.cs`：同档母线校验、负载只进入选中母线、失电等待 B 接载后归属切换，以及 `SolveCycle` 调用顺序。
 - `EssSimulator.Tests/Sts/StsRuntimeIntegrationTests.cs`：运行时配置挂接、非法配置拒绝、B 接载许可默认不可用及运行中注册。
 - `EssSimulator.Tests/Sts/StsControlFacadeTests.cs`：控制门面、外部控制权拦截、无配置拒绝和命令状态反馈。
+- `EssSimulator.Tests/Sts/StsDieselIslandIntegrationTests.cs`：柴发 B 区自动注册接载许可、主断隔离后 A→B 转移、容量不足拒绝 B、V/f 母线及有功账本。
 - `Web/src/views/StsView.vue`：状态/档案页面；`cd Web && npm run build` 已通过。
 
 本环境 `dotnet test` 的 VSTest testhost 在启动时因父进程句柄访问被拒（Win32 错误 5）无法运行；同一编译产物已用 xUnit 控制台 runner 跑通上述 STS 测试。全量测试与平台验证需在可运行 VSTest 的环境补跑。
