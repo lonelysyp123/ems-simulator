@@ -53,6 +53,7 @@ public class StsControlFacadeTests : SimulatorHostTestBase
 
         Assert.False(DeviceControlFacade.TryTransferSts("sts1", "None", out var badTarget));
         Assert.Contains("A 或 B", badTarget);
+        Assert.False(DeviceControlFacade.TryTransferSts("sts1", "1", out _));
         Assert.True(DeviceControlFacade.TryTransferSts("sts1", "B", out _));
         Assert.Equal(StsRunState.Isolated, device.GetSnapshot().RunState);
         Assert.Equal(StsSourceId.B, device.GetSnapshot().PendingSource);

@@ -9,9 +9,13 @@ namespace EssSimulator.EssSimModelApi.Mappers
         public static bool TryTransferSts(string branchId, string source, out string message)
         {
             message = string.Empty;
-            if (!Enum.TryParse<StsSourceId>(source?.Trim(), ignoreCase: true, out var target)
-                || target is not (StsSourceId.A or StsSourceId.B)
-                || string.Equals(source?.Trim(), nameof(StsSourceId.None), StringComparison.OrdinalIgnoreCase))
+            string normalized = source?.Trim() ?? "";
+            var target = string.Equals(normalized, "A", StringComparison.OrdinalIgnoreCase)
+                ? StsSourceId.A
+                : string.Equals(normalized, "B", StringComparison.OrdinalIgnoreCase)
+                    ? StsSourceId.B
+                    : StsSourceId.None;
+            if (target == StsSourceId.None)
             {
                 message = "STS 目标电源只能是 A 或 B";
                 return false;
