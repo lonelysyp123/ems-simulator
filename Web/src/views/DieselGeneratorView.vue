@@ -4,7 +4,7 @@
       <p class="card-title">柴发机组</p>
       <p class="hint">
         单台 35 kV 并网柴发。首版只做并网 PQ 发电注入：主断合闸且母线带电、同期条件满足后才允许合闸；
-        主断分闸或母线失压时立即分闸，不转孤岛、不带孤岛负荷。EMS 点位闭环暂未接入。
+        主断分闸或母线失压时立即分闸，不转孤岛、不带孤岛负荷。对外提供 simDg1 Modbus TCP 从站（默认端口 2401）。
       </p>
 
       <el-alert
@@ -22,14 +22,19 @@
             <el-tag :type="stateTagType(snap.runState)" size="small">{{ stateLabel(snap.runState) }}</el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="发动机运行">{{ snap.engineRunning ? '是' : '否' }}</el-descriptions-item>
+          <el-descriptions-item label="启动状态">{{ snap.startCompleted ? '启动完成' : '未启动' }}</el-descriptions-item>
           <el-descriptions-item label="出口断路器">{{ snap.breakerClosed ? '合闸' : '分闸' }}</el-descriptions-item>
           <el-descriptions-item label="主断/母线条件">{{ snap.gridAvailable ? '可同期' : '不具备' }}</el-descriptions-item>
           <el-descriptions-item label="同期确认累计">{{ fmt(snap.syncQualifiedSec, 2) }} s</el-descriptions-item>
+          <el-descriptions-item label="同期相角差">{{ fmt(snap.phaseAngleErrorDeg, 2) }}°</el-descriptions-item>
+          <el-descriptions-item label="机端电压 / 频率">{{ fmt(snap.outputVoltageV, 0) }} V / {{ fmt(snap.generatorFrequencyHz, 2) }} Hz</el-descriptions-item>
           <el-descriptions-item label="实发 P/Q">{{ fmt(snap.outputActivePowerKw, 1) }} kW / {{ fmt(snap.outputReactivePowerKvar, 1) }} kvar</el-descriptions-item>
+          <el-descriptions-item label="视在 / 功率因数">{{ fmt(snap.apparentPowerKva, 1) }} kVA / {{ fmt(snap.powerFactor, 3) }}</el-descriptions-item>
           <el-descriptions-item label="有效目标 P/Q">{{ fmt(snap.activePowerCommandKw, 1) }} kW / {{ fmt(snap.reactivePowerCommandKvar, 1) }} kvar</el-descriptions-item>
           <el-descriptions-item label="命令原始值 P/Q">{{ fmt(snap.requestedActivePowerKw, 1) }} kW / {{ fmt(snap.requestedReactivePowerKvar, 1) }} kvar</el-descriptions-item>
           <el-descriptions-item label="额定 / 视在容量">{{ fmt(snap.ratedPowerKw, 1) }} kW / {{ fmt(snap.ratedApparentPowerKva, 1) }} kVA</el-descriptions-item>
           <el-descriptions-item label="有功上限">{{ fmt(snap.activePowerLimitKw, 1) }} kW</el-descriptions-item>
+          <el-descriptions-item label="累计电量 / 运行">{{ fmt(snap.activeEnergyKwh, 2) }} kWh / {{ fmt(snap.runningHours, 3) }} h</el-descriptions-item>
           <el-descriptions-item label="告警">{{ alarmText(snap.alarms) }}</el-descriptions-item>
         </el-descriptions>
 
@@ -40,7 +45,16 @@
             <el-button type="success" :loading="busy" @click="runAction(() => postDieselBreaker(true))">合出口断路器</el-button>
             <el-button :loading="busy" @click="runAction(() => postDieselBreaker(false))">分出口断路器</el-button>
             <el-button :loading="busy" @click="runAction(postDieselReset)">告警/故障复位</el-button>
+            <el-button type="danger" :loading="busy" @click="runAction(postDieselEmergencyStop)">紧急停机</el-button>
           </el-space>
+        </div>
+
+        <div class="diesel-actions">
+          <span class="diesel-label">故障注入（联调）</span>
+          <el-select v-model="faultName" size="small" style="width: 200px">
+            <el-option v-for="f in FAULT_OPTIONS" :key="f.value" :label="`${f.label}（${f.value}）`" :value="f.value" />
+          </el-select>
+          <el-button type="danger" plain size="small" :loading="busy" @click="injectFault">注入</el-button>
         </div>
 
         <div class="diesel-actions">
@@ -62,6 +76,8 @@ import { ElMessage } from 'element-plus'
 import {
   getDieselGenerator,
   postDieselBreaker,
+  postDieselEmergencyStop,
+  postDieselFault,
   postDieselPower,
   postDieselReset,
   postDieselStart,
@@ -73,12 +89,31 @@ const snap = ref(null)
 const busy = ref(false)
 const activeKw = ref(0)
 const reactiveKvar = ref(0)
+const faultName = ref('LowOilPressure')
 let timer = null
 
 const STATE_LABELS = ['停机', '启动中', '待并网', '并网发电', '减载停机', '冷却中', '故障锁存']
 const STATE_TAGS = ['info', 'warning', 'warning', 'success', 'warning', 'info', 'danger']
 const ALARM_BITS = [
-  [1, '启动超时'], [2, '同期超时'], [4, '过载'], [8, '逆功率'], [16, '失网分闸'], [32, '紧急停机']
+  [1, '启动超时'], [2, '同期超时'], [4, '过载'], [8, '逆功率'],
+  [16, '失网分闸'], [32, '紧急停机'], [64, '低油压'], [128, '冷却液高温'],
+  [256, '超速'], [512, '过压'], [1024, '欠压'], [2048, '过频'],
+  [4096, '欠频'], [8192, '过流'], [16384, '断路器故障'], [32768, '燃油液位低']
+]
+const FAULT_OPTIONS = [
+  { value: 'LowOilPressure', label: '低油压跳闸' },
+  { value: 'HighCoolantTemp', label: '冷却液高温跳闸' },
+  { value: 'OverSpeed', label: '超速跳闸' },
+  { value: 'OverVoltage', label: '过压跳闸' },
+  { value: 'UnderVoltage', label: '欠压跳闸' },
+  { value: 'OverFrequency', label: '过频跳闸' },
+  { value: 'UnderFrequency', label: '欠频跳闸' },
+  { value: 'OverCurrent', label: '过流跳闸' },
+  { value: 'BreakerFailure', label: '断路器故障跳闸' },
+  { value: 'FuelLow', label: '燃油液位低告警' },
+  { value: 'Overload', label: '过载告警' },
+  { value: 'ReversePower', label: '逆功率告警' },
+  { value: 'EmergencyStop', label: '紧急停机' }
 ]
 
 function stateLabel(v) { return STATE_LABELS[Number(v)] || `状态 ${v}` }
@@ -119,6 +154,20 @@ async function setPower() {
   busy.value = true
   try {
     const r = await postDieselPower(Number(activeKw.value), Number(reactiveKvar.value))
+    if (r.success) ElMessage.success(r.message)
+    else ElMessage.warning(r.message)
+    await refresh()
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function injectFault() {
+  busy.value = true
+  try {
+    const r = await postDieselFault(faultName.value)
     if (r.success) ElMessage.success(r.message)
     else ElMessage.warning(r.message)
     await refresh()

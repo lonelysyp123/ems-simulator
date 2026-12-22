@@ -8,6 +8,7 @@
           <el-radio-button value="all">全部设备</el-radio-button>
           <el-radio-button value="bms">BMS</el-radio-button>
           <el-radio-button value="pcs">PCS</el-radio-button>
+          <el-radio-button value="diesel">柴发</el-radio-button>
         </el-radio-group>
         <el-select v-model="unitFilter" style="width:120px" clearable placeholder="全部舱">
           <el-option v-for="i in unitCount" :key="i" :label="`舱 ${i}`" :value="i" />
@@ -86,6 +87,8 @@ const visibleDevices = computed(() => {
     list = list.filter(d => d.deviceType === 'bms-rack' || d.deviceType === 'bms-stack')
   } else if (deviceFilter.value === 'pcs') {
     list = list.filter(d => d.deviceType === 'pcs')
+  } else if (deviceFilter.value === 'diesel') {
+    list = list.filter(d => d.deviceType === 'diesel')
   }
   if (unitFilter.value) {
     list = list.filter(d => d.unitNumber === unitFilter.value)
@@ -93,7 +96,7 @@ const visibleDevices = computed(() => {
   if (collapseOk.value) {
     list = list.filter(d => d.activeCount > 0 || visibleFlags(d).some(f => f.active))
     // 无触发时：全部/BMS 仍展示堆级卡片，避免整页空白；指定 PCS 时保持空列表，不盖掉筛选
-    if (!list.length && deviceFilter.value !== 'pcs' && (snap.value?.devices || []).length) {
+    if (!list.length && deviceFilter.value !== 'pcs' && deviceFilter.value !== 'diesel' && (snap.value?.devices || []).length) {
       list = (snap.value.devices || []).filter(d => d.deviceType === 'bms-stack')
       if (unitFilter.value) list = list.filter(d => d.unitNumber === unitFilter.value)
     }
@@ -105,6 +108,8 @@ const emptyHint = computed(() => {
   if (!(snap.value?.devices || []).length) return '暂无匹配设备（仿真未就绪或筛选过严）'
   if (deviceFilter.value === 'pcs' && collapseOk.value)
     return '当前无已触发的 PCS，可取消「折叠无告警设备」查看全部 PCS'
+  if (deviceFilter.value === 'diesel' && collapseOk.value)
+    return '当前无已触发的柴发告警，可取消「折叠无告警设备」查看全部柴发告警位'
   return '暂无匹配设备（仿真未就绪或筛选过严）'
 })
 
@@ -125,6 +130,7 @@ function typeLabel(t) {
   if (t === 'bms-rack') return 'BMS 簇'
   if (t === 'bms-stack') return 'BMS 堆'
   if (t === 'pcs') return 'PCS'
+  if (t === 'diesel') return '柴发'
   return t
 }
 

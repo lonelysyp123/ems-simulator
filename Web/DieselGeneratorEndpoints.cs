@@ -7,13 +7,18 @@ using Microsoft.AspNetCore.Routing;
 
 namespace EssSimulator.Web
 {
-    /// <summary>单台 35 kV 并网柴发的本地状态与控制接口（不涉及 EMS 点表）。</summary>
+    /// <summary>单台 35 kV 并网柴发的本地状态与控制接口；另由 simDg1 Modbus 从站提供点表。</summary>
     public static class DieselGeneratorEndpoints
     {
         public sealed class DieselPowerRequest
         {
             public double? ActivePowerKw { get; set; }
             public double? ReactivePowerKvar { get; set; }
+        }
+
+        public sealed class DieselFaultRequest
+        {
+            public string? Fault { get; set; }
         }
 
         public static IEndpointRouteBuilder MapDieselGeneratorEndpoints(this IEndpointRouteBuilder app)
@@ -30,7 +35,17 @@ namespace EssSimulator.Web
 
             g.MapPost("/start", () => ToResult(DeviceControlFacade.TryStartDieselGenerator(out var message), message));
             g.MapPost("/stop", () => ToResult(DeviceControlFacade.TryStopDieselGenerator(out var message), message));
+            g.MapPost("/emergency-stop", () =>
+                ToResult(DeviceControlFacade.TryEmergencyStopDieselGenerator(out var message), message));
             g.MapPost("/reset", () => ToResult(DeviceControlFacade.TryResetDieselGenerator(out var message), message));
+            g.MapPost("/fault", (DieselFaultRequest? req) =>
+            {
+                if (req == null)
+                    return Results.Ok(CommandResult.Fail("请求体为空"));
+                return ToResult(
+                    DeviceControlFacade.TryInjectDieselFault(req.Fault ?? "", out var message),
+                    message);
+            });
             g.MapPost("/breaker/{closed:bool}", (bool closed) =>
                 ToResult(DeviceControlFacade.TrySetDieselBreaker(closed, out var message), message));
             g.MapPost("/power", (DieselPowerRequest? req) =>
