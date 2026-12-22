@@ -196,6 +196,35 @@ namespace EssSimulator.EssDeviceSimModel.Sts
             }
         }
 
+        /// <summary>
+        /// 上游供电分区容量不足时的保护性甩负荷：立即断开当前通路，把备用电源设为首选等待，
+        /// 不把容量不足伪装成人工转电。备用电源合格并允许接载后仍按先断后合投入。
+        /// </summary>
+        internal StsCommandResult RequestAutomaticCapacityTransfer(StsSourceId target, string message)
+        {
+            lock (_gate)
+            {
+                if (_state == StsRunState.LockedOut)
+                    return new(false, "STS 已故障锁存，请先复位");
+                if (target is not (StsSourceId.A or StsSourceId.B))
+                    return new(false, "目标电源必须是 A 或 B");
+                if (_active == StsSourceId.None)
+                    return new(false, "STS 当前已断开，无需容量转移");
+                if (_active == target)
+                    return new(true, $"当前已由 {target} 电源供电");
+
+                OpenLocked(StsTransitionReason.AutomaticCapacityTransfer);
+                _preferred = target;
+                _pending = target;
+                _pendingReason = StsTransitionReason.AutomaticCapacityTransfer;
+                _pendingNeedsTransferCount = true;
+                _pendingOpenElapsedSec = 0;
+                _retransferElapsedSec = 0;
+                _holdOpen = false;
+                return new(true, message);
+            }
+        }
+
         /// <summary>断开并保持断开，直到下一次人工转电或重新使能自动。</summary>
         public StsCommandResult Open()
         {

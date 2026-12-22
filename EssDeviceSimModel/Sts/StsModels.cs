@@ -34,7 +34,9 @@ namespace EssSimulator.EssDeviceSimModel.Sts
         AutomaticRetransfer = 4,
         CommandOpen = 5,
         EmergencyTrip = 6,
-        Reset = 7
+        Reset = 7,
+        /// <summary>上游电源容量不足，自动退出当前电源并等待回到备用电源。</summary>
+        AutomaticCapacityTransfer = 8
     }
 
     /// <summary>
