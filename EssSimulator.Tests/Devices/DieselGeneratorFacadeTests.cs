@@ -81,6 +81,7 @@ public class DieselGeneratorFacadeTests : SimulatorHostTestBase
         Assert.False(dg.GetSnapshot().BreakerClosed);
         Assert.True(cmd.Execute(new[] { "dg", "stop" }).Success);
         Assert.Equal(DieselGeneratorRunState.Stopped, dg.GetSnapshot().RunState);
+        Assert.False(cmd.Execute(new[] { "dg", "reconnect" }).Success);
         Assert.True(cmd.Execute(new[] { "dg", "reset" }).Success);
     }
 

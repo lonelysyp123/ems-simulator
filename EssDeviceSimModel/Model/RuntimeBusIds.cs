@@ -6,6 +6,11 @@ namespace EssSimulator.EssDeviceSimModel.Model
         public const string Grid = "BUS_GRID";
         public const string AfterMainBreaker = "BUS_AFTER_MAIN_BRK";
         public const string Station35 = "BUS_35";
+        /// <summary>
+        /// 市电侧 35 kV 等值检测母线，仅用于 STS 的 A 区（市电侧）读数与功率归属中间汇总，
+        /// 不参与主变/柴发一次接线变更；主断分闸时该母线视为失电。
+        /// </summary>
+        public const string Station35Mains = "BUS_35_MAINS";
 
         /// <summary>历史径向图 Id，等价于 <see cref="AfterMainBreaker"/>。</summary>
         public const string LegacyAfterMainBreaker = "BUS_MAIN_SEC";

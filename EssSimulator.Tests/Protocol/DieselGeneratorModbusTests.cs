@@ -96,6 +96,9 @@ public class DieselGeneratorModbusTests : SimulatorHostTestBase
         Assert.Contains(map.DataMaps, e => e.ParamName == "ActiveEnergyKwh");
         Assert.Contains(map.DataMaps, e => e.ParamName == "LowOilPressure");
         Assert.Contains(map.DataMaps, e => e.ParamName == "FuelLow");
+        Assert.Contains(map.DataMaps, e => e.ParamName == "IslandGridForming" && e.Address == 39);
+        Assert.Contains(map.DataMaps, e => e.ParamName == "IslandReconnectReady" && e.Address == 54);
+        Assert.Contains(map.DataMaps, e => e.ParamName == "GridRestoreElapsedSec" && e.Address == 59);
         Assert.All(map.ControlMaps, e => Assert.Equal(6, e.FunctionCode));
         Assert.Equal("dg", DeviceModelRegistry.FindTypeForFile("dg.csv", FindRepoRoot()));
     }
@@ -165,6 +168,9 @@ public class DieselGeneratorModbusTests : SimulatorHostTestBase
         Assert.True(port.Values.ContainsKey("ActiveEnergyKwh"));
         Assert.True(port.Values.ContainsKey("OutputVoltageV"));
         Assert.True(port.Values.ContainsKey("RunningHours"));
+        Assert.True(port.Values.ContainsKey("IslandGridForming"));
+        Assert.True(port.Values.ContainsKey("IslandServedActivePowerKw"));
+        Assert.True(port.Values.ContainsKey("IslandReconnectReady"));
         Assert.Equal(0, Convert.ToDouble(port.Values["LowOilPressure"]));
 
         port.Values["StopCommand"] = 1d;

@@ -45,6 +45,7 @@ export async function postDieselStart() { return (await api.post('/diesel-genera
 export async function postDieselStop() { return (await api.post('/diesel-generator/stop')).data }
 export async function postDieselReset() { return (await api.post('/diesel-generator/reset')).data }
 export async function postDieselEmergencyStop() { return (await api.post('/diesel-generator/emergency-stop')).data }
+export async function postDieselReconnect() { return (await api.post('/diesel-generator/reconnect')).data }
 export async function postDieselFault(fault) {
   return (await api.post('/diesel-generator/fault', { fault })).data
 }

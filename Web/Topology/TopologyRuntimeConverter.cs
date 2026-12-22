@@ -90,7 +90,7 @@ namespace EssSimulator.Web.Topology
                     return (null, Fail("DIESEL_CONFIG_INVALID", $"柴发参数无效：{ex.Message}"));
                 }
                 overlay.Notes.Add(
-                    $"{overlay.DieselGenerator.Name} → 35 kV 母线（{overlay.DieselGenerator.RatedPowerKw:0.#} kW，仅并网 PQ 注入，不构网/不转孤岛）");
+                    $"{overlay.DieselGenerator.Name} → 35 kV 母线（{overlay.DieselGenerator.RatedPowerKw:0.#} kW，并网 PQ{(overlay.DieselGenerator.EnableIslandMode ? "，可失电转孤岛" : "，孤岛未启用")}）");
             }
 
             var grid = project.Nodes.FirstOrDefault(n => n.TemplateId == "grid");
@@ -522,7 +522,23 @@ namespace EssSimulator.Web.Topology
                 UnloadSec = TopologyParamHelper.GetDouble(p, "unloadSec", d.UnloadSec),
                 CooldownSec = TopologyParamHelper.GetDouble(p, "cooldownSec", d.CooldownSec),
                 ReversePowerAlarmThresholdKw = TopologyParamHelper.GetDouble(
-                    p, "reversePowerAlarmThresholdKw", d.ReversePowerAlarmThresholdKw)
+                    p, "reversePowerAlarmThresholdKw", d.ReversePowerAlarmThresholdKw),
+                EnableIslandMode = TopologyParamHelper.GetBool(p, "enableIslandMode", d.EnableIslandMode),
+                IslandLossConfirmSec = TopologyParamHelper.GetDouble(p, "islandLossConfirmSec", d.IslandLossConfirmSec),
+                IslandVoltageRampSec = TopologyParamHelper.GetDouble(p, "islandVoltageRampSec", d.IslandVoltageRampSec),
+                IslandVoltageMinPu = TopologyParamHelper.GetDouble(p, "islandVoltageMinPu", d.IslandVoltageMinPu),
+                IslandVoltageMaxPu = TopologyParamHelper.GetDouble(p, "islandVoltageMaxPu", d.IslandVoltageMaxPu),
+                IslandFrequencyMinHz = TopologyParamHelper.GetDouble(p, "islandFrequencyMinHz", d.IslandFrequencyMinHz),
+                IslandFrequencyMaxHz = TopologyParamHelper.GetDouble(p, "islandFrequencyMaxHz", d.IslandFrequencyMaxHz),
+                IslandBuildConfirmSec = TopologyParamHelper.GetDouble(p, "islandBuildConfirmSec", d.IslandBuildConfirmSec),
+                IslandLoadPickupDelaySec = TopologyParamHelper.GetDouble(p, "islandLoadPickupDelaySec", d.IslandLoadPickupDelaySec),
+                IslandLoadPickupIntervalSec = TopologyParamHelper.GetDouble(p, "islandLoadPickupIntervalSec", d.IslandLoadPickupIntervalSec),
+                GridRestoreVoltageMinPu = TopologyParamHelper.GetDouble(p, "gridRestoreVoltageMinPu", d.GridRestoreVoltageMinPu),
+                GridRestoreVoltageMaxPu = TopologyParamHelper.GetDouble(p, "gridRestoreVoltageMaxPu", d.GridRestoreVoltageMaxPu),
+                GridRestoreFrequencyMinHz = TopologyParamHelper.GetDouble(p, "gridRestoreFrequencyMinHz", d.GridRestoreFrequencyMinHz),
+                GridRestoreFrequencyMaxHz = TopologyParamHelper.GetDouble(p, "gridRestoreFrequencyMaxHz", d.GridRestoreFrequencyMaxHz),
+                GridRestoreConfirmSec = TopologyParamHelper.GetDouble(p, "gridRestoreConfirmSec", d.GridRestoreConfirmSec),
+                AutoReconnectOnGridRestore = TopologyParamHelper.GetBool(p, "autoReconnectOnGridRestore", d.AutoReconnectOnGridRestore)
             };
         }
 
