@@ -274,6 +274,118 @@ public class DieselGeneratorDeviceTests
     }
 
     [Fact]
+    public void Sync_WithPhaseOffset_PullsRotorIntoWindowBeforeClosing()
+    {
+        var cfg = FastConfig();
+        cfg.InitialPhaseAngleDeg = 120;
+        cfg.SyncConfirmSec = 0.5;
+        cfg.SyncFrequencyToleranceHz = 0.2;
+        var dg = NewDevice(cfg);
+        BringToReady(dg);
+        Assert.True(dg.GetSnapshot().StartCompleted);
+        Assert.InRange(Math.Abs(dg.GetSnapshot().PhaseAngleErrorDeg), 119, 121);
+
+        Assert.True(dg.TryRequestBreakerClose(out _));
+        dg.Step(TimeSpan.FromSeconds(0.1));
+        var pulling = dg.GetSnapshot();
+        Assert.False(pulling.BreakerClosed);
+        Assert.Equal(DieselGeneratorRunState.Ready, pulling.RunState);
+        Assert.True(Math.Abs(pulling.PhaseAngleErrorDeg) < 120);
+
+        bool closed = false;
+        for (int i = 0; i < 40 && !closed; i++)
+        {
+            dg.Step(TimeSpan.FromSeconds(0.1));
+            var snap = dg.GetSnapshot();
+            closed = snap.RunState == DieselGeneratorRunState.Connected;
+        }
+
+        var connected = dg.GetSnapshot();
+        Assert.True(closed);
+        Assert.True(connected.BreakerClosed);
+        Assert.InRange(Math.Abs(connected.PhaseAngleErrorDeg), 0, cfg.SyncPhaseAngleToleranceDeg);
+    }
+
+    [Fact]
+    public void FaultInjection_WarningDoesNotTrip_ProtectionTripsAndResets()
+    {
+        var dg = BringToReady(NewDevice());
+
+        Assert.True(dg.TryInjectFault(DieselGeneratorAlarm.FuelLow, out _));
+        var warned = dg.GetSnapshot();
+        Assert.Equal(DieselGeneratorRunState.Ready, warned.RunState);
+        Assert.True(warned.Alarms.HasFlag(DieselGeneratorAlarm.FuelLow));
+
+        Assert.True(dg.TryResetFault(out _));
+        Assert.Equal(DieselGeneratorAlarm.None, dg.GetSnapshot().Alarms);
+
+        Assert.True(dg.TryInjectFault(DieselGeneratorAlarm.LowOilPressure, out _));
+        var faulted = dg.GetSnapshot();
+        Assert.Equal(DieselGeneratorRunState.Fault, faulted.RunState);
+        Assert.False(faulted.EngineRunning);
+        Assert.False(faulted.StartCompleted);
+        Assert.False(faulted.BreakerClosed);
+        Assert.True(faulted.Alarms.HasFlag(DieselGeneratorAlarm.LowOilPressure));
+        Assert.Equal(0, faulted.OutputActivePowerKw);
+
+        Assert.True(dg.TryResetFault(out _));
+        Assert.Equal(DieselGeneratorRunState.Stopped, dg.GetSnapshot().RunState);
+        Assert.Equal(DieselGeneratorAlarm.None, dg.GetSnapshot().Alarms);
+    }
+
+    [Fact]
+    public void EmergencyStop_TripsFromConnected_AndRequiresReset()
+    {
+        var dg = BringToConnected(NewDevice(), p: 400, q: 0);
+        StepSeconds(dg, 2);
+        Assert.True(dg.GetSnapshot().OutputActivePowerKw > 0);
+
+        Assert.True(dg.TryEmergencyStop(out _));
+        var snap = dg.GetSnapshot();
+        Assert.Equal(DieselGeneratorRunState.Fault, snap.RunState);
+        Assert.True(snap.EmergencyStopActive);
+        Assert.True(snap.Alarms.HasFlag(DieselGeneratorAlarm.EmergencyStop));
+        Assert.False(snap.BreakerClosed);
+        Assert.Equal(0, snap.OutputActivePowerKw);
+        Assert.Equal(0, snap.GeneratorFrequencyHz);
+        Assert.False(dg.TryStart(out _));
+
+        Assert.True(dg.TryResetFault(out _));
+        var reset = dg.GetSnapshot();
+        Assert.Equal(DieselGeneratorRunState.Stopped, reset.RunState);
+        Assert.False(reset.EmergencyStopActive);
+        Assert.Equal(DieselGeneratorAlarm.None, reset.Alarms);
+    }
+
+    [Fact]
+    public void Metering_AccumulatesGeneratedEnergyAndRunningHours()
+    {
+        var cfg = FastConfig();
+        cfg.RampKwPerSec = 0;
+        var dg = BringToConnected(NewDevice(cfg), p: 600, q: 0);
+        dg.Step(TimeSpan.FromSeconds(3600));
+        var snap = dg.GetSnapshot();
+
+        Assert.Equal(600, snap.OutputActivePowerKw, 6);
+        Assert.InRange(snap.ActiveEnergyKwh, 599.9, 600.1);
+        Assert.True(snap.RunningHours >= 1.0);
+        Assert.Equal(1, snap.PowerFactor, 6);
+        Assert.Equal(600, snap.ApparentPowerKva, 6);
+        Assert.True(snap.OutputVoltageV > 100);
+        Assert.True(snap.GeneratorFrequencyHz > 1);
+    }
+
+    [Fact]
+    public void FaultInjection_RejectsEmptyOrCombinedFlags()
+    {
+        var dg = NewDevice();
+        Assert.False(dg.TryInjectFault(DieselGeneratorAlarm.None, out _));
+        Assert.False(dg.TryInjectFault(
+            DieselGeneratorAlarm.LowOilPressure | DieselGeneratorAlarm.OverSpeed, out _));
+        Assert.Equal(DieselGeneratorAlarm.None, dg.GetSnapshot().Alarms);
+    }
+
+    [Fact]
     public void InvalidConfiguration_IsRejected()
     {
         var cfg = FastConfig();

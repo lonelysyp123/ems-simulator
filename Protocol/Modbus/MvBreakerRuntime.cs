@@ -95,14 +95,15 @@ namespace EssSimulator.Protocol.Modbus
              *   GridSign = 主断路器是否合闸（已含跳闸判断）
              *   RunSign  = 仿真已启动完成
              *   LCBSign  = 负载断路器反馈（本轮未建模，固定合闸）
-             *   DGSign   = 柴发运行反馈（首版柴发未接 EMS 点表，固定未运行）
+             *   DGSign   = 柴发启动完成反馈（与 simDg1.StartStatus 同源；未配置柴发为 0）
              * 这样把 simMv1 作为 EMS children[3][0] (type=IO) 时，EMS 的
              * ems_io_read_feedback 就能按点名读到，不需要真实干/湿接点。
              */
             server.Write("GridSign", ess != null && ess.IsMainBreakerClosed ? 1 : 0);
             server.Write("RunSign", ess != null ? 1 : 0);
             server.Write("LCBSign", 1);
-            server.Write("DGSign", 0);
+            var diesel = ess?.DieselGenerator?.GetSnapshot();
+            server.Write("DGSign", diesel is { StartCompleted: true } ? 1 : 0);
         }
 
         private LcMvMeterSnap ResolveSnap(MvBreakerEndpoint ep, EnergyStorageSystem? ess)

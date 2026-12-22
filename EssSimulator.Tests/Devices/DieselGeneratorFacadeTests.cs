@@ -83,4 +83,31 @@ public class DieselGeneratorFacadeTests : SimulatorHostTestBase
         Assert.Equal(DieselGeneratorRunState.Stopped, dg.GetSnapshot().RunState);
         Assert.True(cmd.Execute(new[] { "dg", "reset" }).Success);
     }
+
+    [Fact]
+    public void FacadeAndCli_EmergencyStopAndFaultInjection_FollowExternalGateAndReset()
+    {
+        using var ess = CreateEss(withDiesel: true);
+        var dg = ess.DieselGenerator!;
+        var cmd = new EssCommand();
+
+        Assert.True(cmd.Execute(new[] { "dg", "start" }).Success);
+        var t = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc);
+        ess.PlantEngine.Step(t, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+        Assert.Equal(DieselGeneratorRunState.Ready, dg.GetSnapshot().RunState);
+
+        Assert.False(DeviceControlFacade.TryInjectDieselFault("NotAFault", out var bad));
+        Assert.Contains("未知柴发故障", bad);
+        Assert.True(DeviceControlFacade.TryInjectDieselFault("LowOilPressure", out _));
+        Assert.Equal(DieselGeneratorRunState.Fault, dg.GetSnapshot().RunState);
+        Assert.True(dg.GetSnapshot().Alarms.HasFlag(DieselGeneratorAlarm.LowOilPressure));
+        Assert.True(cmd.Execute(new[] { "dg", "reset" }).Success);
+
+        Assert.True(DeviceControlFacade.TryStartDieselGenerator(out _));
+        Assert.True(DeviceControlFacade.TryEmergencyStopDieselGenerator(out _));
+        Assert.True(dg.GetSnapshot().EmergencyStopActive);
+        Assert.Equal(DieselGeneratorRunState.Fault, dg.GetSnapshot().RunState);
+        Assert.True(cmd.Execute(new[] { "dg", "reset" }).Success);
+        Assert.False(dg.GetSnapshot().EmergencyStopActive);
+    }
 }

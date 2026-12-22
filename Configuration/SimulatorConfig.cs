@@ -234,6 +234,12 @@ namespace EssSimulator.Configuration
 
         /// <summary>中压断路器端口步长。</summary>
         public int MvPortStep { get; set; } = 1;
+
+        /// <summary>并网柴发 Modbus TCP 端口（单台 simDg1）。</summary>
+        public int BaseDgModbusPort { get; set; } = 2401;
+
+        /// <summary>柴发端口步长（为后续多台预留）。</summary>
+        public int DgPortStep { get; set; } = 1;
     }
 
     /// <summary>组态三相断路器在协议层的角色。</summary>
@@ -468,7 +474,7 @@ namespace EssSimulator.Configuration
 
     /// <summary>
     /// 单台 35 kV 并网柴发配置（Simulator.DieselGenerator / 组态 overlay.DieselGenerator）。
-    /// 首版只支持电网并联：不构网、不转孤岛、不闭合并网到失压母线。
+    /// 当前只支持电网并联：不构网、不转孤岛、不闭合并网到失压母线。
     /// </summary>
     public sealed class DieselGeneratorConfig
     {
@@ -496,6 +502,14 @@ namespace EssSimulator.Configuration
         public double SyncConfirmSec { get; set; } = 1;
         /// <summary>同期等待超时（s）；≤0 关闭。</summary>
         public double SyncTimeoutSec { get; set; } = 15;
+        /// <summary>同期允许的转子—电网相角差（度，取 [-180,180] 最短差）。</summary>
+        public double SyncPhaseAngleToleranceDeg { get; set; } = 10;
+        /// <summary>同期调速器允许相对母线频率的最大滑差（Hz）。</summary>
+        public double SyncSlipHz { get; set; } = 0.5;
+        /// <summary>相角差每度对应的调速修正量（Hz/度），用于把转子牵引到零相角差。</summary>
+        public double SyncPhasePullHzPerDeg { get; set; } = 0.05;
+        /// <summary>起动时转子相对电网的初始相角（度），仅用于同期与测试；0 为已对齐的理想初值。</summary>
+        public double InitialPhaseAngleDeg { get; set; }
         public double UnloadSec { get; set; } = 30;
         public double CooldownSec { get; set; } = 60;
         /// <summary>反向有功告警阈值（kW）：有功命令低于该负值时报逆功率，不向母线反送。</summary>

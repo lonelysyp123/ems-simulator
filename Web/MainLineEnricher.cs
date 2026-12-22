@@ -76,6 +76,7 @@ namespace EssSimulator.Web
                 MainBreakerLabel = FormatBreaker(snap.MainBreakerClosed, snap.MainBreakerTripped),
                 Units = snap.Units.Select(u => EnrichUnit(u, channelCount, simCfg)).ToList(),
                 PvUnits = ReadPvUnits(),
+                DieselGenerator = SimulatorHost.Instance.TryGetEss()?.DieselGenerator?.GetSnapshot(),
                 MvBreakerClosed = MvBreakerProtocolState.Copy()
             };
 
@@ -400,6 +401,8 @@ namespace EssSimulator.Web
         public string BlackStartSummary { get; set; } = "";
         public List<MainLineUnitViewModel> Units { get; set; } = new();
         public List<MainLinePvUnitViewModel> PvUnits { get; set; } = new();
+        /// <summary>单台并网柴发快照；工程未配置时为 null。</summary>
+        public DieselGeneratorSnapshot? DieselGenerator { get; set; }
         /// <summary>未绑定储能单元的三相断路器协议合闸。键为组态节点 id。</summary>
         public Dictionary<string, bool> MvBreakerClosed { get; set; } = new();
 

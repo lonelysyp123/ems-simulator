@@ -22,7 +22,8 @@ namespace EssSimulator.Protocol.Modbus
         Sel,
         PvInverter,
         Svg,
-        Mv
+        Mv,
+        Dg
     }
 
     /// <summary>单个协议设备的端口/从站号计划条目。</summary>
@@ -101,7 +102,8 @@ namespace EssSimulator.Protocol.Modbus
                 ? cfg.EffectiveEssUnitCount
                 : 0;
             int mv = cfg.MvBreakers?.Count ?? 0;
-            return bms + emu + pv + lc + mv + 1;
+            int dg = cfg.DieselGenerator != null ? 1 : 0;
+            return bms + emu + pv + lc + mv + dg + 1;
         }
 
         public ProtocolPortEntry? Find(string name) =>
@@ -172,6 +174,15 @@ namespace EssSimulator.Protocol.Modbus
                     p.BaseMvModbusPort + i * p.MvPortStep);
                 entry.Label = breakers[i].Label ?? "";
                 plan.Entries.Add(entry);
+            }
+
+            if (cfg.DieselGenerator != null)
+            {
+                plan.Entries.Add(MakeEntry(
+                    DieselGeneratorModbusRuntime.ServerName,
+                    ProtocolDeviceType.Dg,
+                    DieselGeneratorModbusRuntime.PointMapFile,
+                    p.BaseDgModbusPort));
             }
 
             return plan;

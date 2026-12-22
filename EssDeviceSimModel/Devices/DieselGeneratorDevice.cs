@@ -11,6 +11,11 @@ namespace EssSimulator.EssDeviceSimModel.Devices
     public sealed class DieselGeneratorDevice
     {
         private const double Epsilon = 1e-9;
+        private const DieselGeneratorAlarm NonTripAlarms =
+            DieselGeneratorAlarm.SyncTimeout
+            | DieselGeneratorAlarm.Overload
+            | DieselGeneratorAlarm.ReversePower
+            | DieselGeneratorAlarm.FuelLow;
         private readonly object _gate = new();
         private readonly DieselGeneratorConfig _config;
         private readonly double _ratedApparentPowerKva;
@@ -24,6 +29,9 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         private double _busLineVoltageV;
         private double _frequencyHz;
         private bool _gridAvailable;
+        private double _gridPhaseAngleDeg;
+        private double _rotorPhaseAngleDeg;
+        private double _generatorFrequencyHz;
 
         private double _requestedActiveKw;
         private double _requestedReactiveKvar;
@@ -38,6 +46,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         private double _unloadStartActiveKw;
         private double _unloadStartReactiveKvar;
         private DieselGeneratorAlarm _alarms;
+        private double _activeEnergyKwh;
+        private double _runningHours;
 
         public DieselGeneratorDevice(string deviceId, DieselGeneratorConfig config)
         {
@@ -112,13 +122,13 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 _breakerClosed = false;
                 _activeOutputKw = 0;
                 _reactiveOutputKvar = 0;
+                _generatorFrequencyHz = 0;
                 _closeRequested = false;
                 _syncQualifiedSec = 0;
                 _closeWaitSec = 0;
-                _alarms &= ~(DieselGeneratorAlarm.StartTimeout
-                    | DieselGeneratorAlarm.SyncTimeout
-                    | DieselGeneratorAlarm.GridLost
-                    | DieselGeneratorAlarm.EmergencyStop);
+                _rotorPhaseAngleDeg = NormalizeAngle(
+                    _gridPhaseAngleDeg + _config.InitialPhaseAngleDeg);
+                _alarms = DieselGeneratorAlarm.None;
                 UpdateEffectiveTargets();
                 message = "柴发启动命令已受理";
                 return true;
@@ -238,17 +248,55 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     _closeRequested = false;
                     _syncQualifiedSec = 0;
                     _alarms = DieselGeneratorAlarm.None;
+                    _generatorFrequencyHz = 0;
                     UpdateEffectiveTargets();
                     message = "柴发故障已复位";
                     return true;
                 }
 
-                _alarms &= ~(DieselGeneratorAlarm.StartTimeout
-                    | DieselGeneratorAlarm.SyncTimeout
-                    | DieselGeneratorAlarm.GridLost
-                    | DieselGeneratorAlarm.EmergencyStop);
+                _alarms = DieselGeneratorAlarm.None;
                 UpdateEffectiveTargets();
                 message = "柴发告警已复归";
+                return true;
+            }
+        }
+
+        /// <summary>紧急停机：立即分出口断路器、停机并锁存 EmergencyStop，需复位。</summary>
+        public bool TryEmergencyStop(out string message)
+        {
+            lock (_gate)
+            {
+                ApplyTrip(DieselGeneratorAlarm.EmergencyStop);
+                message = "柴发紧急停机，出口断路器已分闸";
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// 注入单个设备故障/告警位，供保护与 EMS 联调。
+        /// FuelLow/Overload/ReversePower/SyncTimeout 仅置告警；其余故障立即跳闸锁存。
+        /// </summary>
+        public bool TryInjectFault(DieselGeneratorAlarm fault, out string message)
+        {
+            int raw = (int)fault;
+            if (raw <= 0 || (raw & (raw - 1)) != 0 || !Enum.IsDefined(typeof(DieselGeneratorAlarm), fault))
+            {
+                message = "故障类型须为单个已定义的柴发告警位";
+                return false;
+            }
+
+            lock (_gate)
+            {
+                if ((fault & ~NonTripAlarms) != 0)
+                {
+                    ApplyTrip(fault);
+                    message = $"已注入故障 {fault}，柴发跳闸锁存";
+                }
+                else
+                {
+                    _alarms |= fault;
+                    message = $"已注入告警 {fault}";
+                }
                 return true;
             }
         }
@@ -282,6 +330,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             double dt = Math.Max(0, step.TotalSeconds);
             lock (_gate)
             {
+                if (dt > 0)
+                    AdvanceAngles(dt);
                 switch (_runState)
                 {
                     case DieselGeneratorRunState.Starting:
@@ -304,6 +354,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                         _reactiveOutputKvar = 0;
                         break;
                 }
+                if (_engineRunning && dt > 0)
+                    _runningHours += dt / 3600.0;
             }
         }
 
@@ -311,12 +363,24 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         {
             lock (_gate)
             {
+                double apparent = Math.Sqrt(
+                    _activeOutputKw * _activeOutputKw + _reactiveOutputKvar * _reactiveOutputKvar);
+                double powerFactor = apparent > Epsilon && _activeOutputKw >= 0
+                    ? _activeOutputKw / apparent
+                    : 0;
+                bool startCompleted = _engineRunning
+                    && _runState is DieselGeneratorRunState.Ready
+                        or DieselGeneratorRunState.Connected
+                        or DieselGeneratorRunState.Unloading
+                        or DieselGeneratorRunState.Cooling;
                 return new DieselGeneratorSnapshot
                 {
                     DeviceId = DeviceId,
                     Name = _config.Name,
                     RunState = _runState,
                     EngineRunning = _engineRunning,
+                    StartCompleted = startCompleted,
+                    EmergencyStopActive = _alarms.HasFlag(DieselGeneratorAlarm.EmergencyStop),
                     BreakerClosed = _breakerClosed,
                     GridAvailable = _gridAvailable,
                     OutputActivePowerKw = _activeOutputKw,
@@ -328,6 +392,17 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     RatedPowerKw = _config.RatedPowerKw,
                     RatedApparentPowerKva = _ratedApparentPowerKva,
                     ActivePowerLimitKw = _maxActivePowerKw,
+                    ApparentPowerKva = apparent,
+                    PowerFactor = powerFactor,
+                    OutputVoltageV = _gridAvailable
+                        ? _busLineVoltageV
+                        : (_engineRunning ? _config.AcNominalLineVoltageV : 0),
+                    GeneratorFrequencyHz = _generatorFrequencyHz,
+                    GridPhaseAngleDeg = _gridPhaseAngleDeg,
+                    RotorPhaseAngleDeg = _rotorPhaseAngleDeg,
+                    PhaseAngleErrorDeg = PhaseAngleErrorDeg(),
+                    ActiveEnergyKwh = _activeEnergyKwh,
+                    RunningHours = _runningHours,
                     SyncQualifiedSec = _syncQualifiedSec,
                     Alarms = _alarms,
                     CloseRequested = _closeRequested
@@ -435,6 +510,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
 
             double qCap = ReactiveCapabilityKvar(_activeOutputKw);
             _reactiveOutputKvar = Math.Clamp(_reactiveTargetKvar, -qCap, qCap);
+            if (dt > 0)
+                _activeEnergyKwh += Math.Max(0, _activeOutputKw) * dt / 3600.0;
         }
 
         private void StepUnloading(double dt)
@@ -478,6 +555,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 _breakerClosed = false;
                 _activeOutputKw = 0;
                 _reactiveOutputKvar = 0;
+                _generatorFrequencyHz = 0;
             }
         }
 
@@ -511,6 +589,82 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             _closeRequested = false;
             _syncQualifiedSec = 0;
             _closeWaitSec = 0;
+            _generatorFrequencyHz = 0;
+        }
+
+        private void ApplyTrip(DieselGeneratorAlarm alarm)
+        {
+            _alarms |= alarm;
+            _runState = DieselGeneratorRunState.Fault;
+            _stateElapsedSec = 0;
+            _engineRunning = false;
+            _breakerClosed = false;
+            _activeOutputKw = 0;
+            _reactiveOutputKvar = 0;
+            _closeRequested = false;
+            _syncQualifiedSec = 0;
+            _closeWaitSec = 0;
+            _generatorFrequencyHz = 0;
+        }
+
+        private void AdvanceAngles(double dt)
+        {
+            if (_gridAvailable)
+                _gridPhaseAngleDeg = NormalizeAngle(_gridPhaseAngleDeg + 360.0 * _frequencyHz * dt);
+
+            if (!_engineRunning)
+            {
+                _generatorFrequencyHz = 0;
+                return;
+            }
+
+            if (_runState == DieselGeneratorRunState.Connected && _gridAvailable)
+            {
+                _generatorFrequencyHz = _frequencyHz;
+                _rotorPhaseAngleDeg = _gridPhaseAngleDeg;
+                return;
+            }
+
+            if (_runState == DieselGeneratorRunState.Ready
+                && _closeRequested
+                && _gridAvailable
+                && _config.SyncSlipHz > 0
+                && _config.SyncPhasePullHzPerDeg > 0)
+            {
+                double error = PhaseAngleErrorDeg();
+                double rate = _config.SyncPhasePullHzPerDeg * 360.0;
+                double maxStep = _config.SyncSlipHz * 360.0 * dt;
+                double step = Math.Abs(error) * (1.0 - Math.Exp(-rate * dt));
+                if (step > maxStep)
+                    step = maxStep;
+                double direction = Math.Sign(error);
+                _rotorPhaseAngleDeg = NormalizeAngle(_rotorPhaseAngleDeg - direction * step);
+                _generatorFrequencyHz = dt > 0
+                    ? _frequencyHz - direction * step / (360.0 * dt)
+                    : _frequencyHz;
+                return;
+            }
+
+            _generatorFrequencyHz = _config.FrequencyNominalHz;
+
+            _rotorPhaseAngleDeg = NormalizeAngle(
+                _rotorPhaseAngleDeg + 360.0 * _generatorFrequencyHz * dt);
+        }
+
+        private double PhaseAngleErrorDeg()
+        {
+            double diff = (_rotorPhaseAngleDeg - _gridPhaseAngleDeg) % 360.0;
+            if (diff > 180.0) diff -= 360.0;
+            if (diff < -180.0) diff += 360.0;
+            return diff;
+        }
+
+        private static double NormalizeAngle(double angle)
+        {
+            if (!double.IsFinite(angle))
+                return 0;
+            double normalized = angle % 360.0;
+            return normalized < 0 ? normalized + 360.0 : normalized;
         }
 
         private bool IsSyncQualified()
@@ -518,8 +672,13 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             double nominalV = _config.AcNominalLineVoltageV;
             double vErrorPercent = Math.Abs(_busLineVoltageV - nominalV) / nominalV * 100.0;
             double fError = Math.Abs(_frequencyHz - _config.FrequencyNominalHz);
+            double genFreqError = _gridAvailable
+                ? Math.Abs(_generatorFrequencyHz - _frequencyHz)
+                : double.PositiveInfinity;
             return vErrorPercent <= _config.SyncVoltageTolerancePercent + Epsilon
-                && fError <= _config.SyncFrequencyToleranceHz + Epsilon;
+                && fError <= _config.SyncFrequencyToleranceHz + Epsilon
+                && genFreqError <= _config.SyncFrequencyToleranceHz + Epsilon
+                && Math.Abs(PhaseAngleErrorDeg()) <= _config.SyncPhaseAngleToleranceDeg + Epsilon;
         }
 
         private void UpdateEffectiveTargets()
@@ -600,6 +759,11 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             RequireNonNegative(c.SyncVoltageTolerancePercent, nameof(c.SyncVoltageTolerancePercent));
             RequireNonNegative(c.SyncFrequencyToleranceHz, nameof(c.SyncFrequencyToleranceHz));
             RequireNonNegative(c.SyncConfirmSec, nameof(c.SyncConfirmSec));
+            RequireNonNegative(c.SyncPhaseAngleToleranceDeg, nameof(c.SyncPhaseAngleToleranceDeg));
+            RequireNonNegative(c.SyncSlipHz, nameof(c.SyncSlipHz));
+            RequireNonNegative(c.SyncPhasePullHzPerDeg, nameof(c.SyncPhasePullHzPerDeg));
+            if (!double.IsFinite(c.InitialPhaseAngleDeg))
+                throw new ArgumentOutOfRangeException(nameof(c.InitialPhaseAngleDeg), "初始相角须为有限数值");
             RequireNonNegative(c.UnloadSec, nameof(c.UnloadSec));
             RequireNonNegative(c.CooldownSec, nameof(c.CooldownSec));
             RequireNonNegative(c.ReversePowerAlarmThresholdKw, nameof(c.ReversePowerAlarmThresholdKw));
