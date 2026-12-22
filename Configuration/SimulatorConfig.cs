@@ -234,6 +234,12 @@ namespace EssSimulator.Configuration
 
         /// <summary>中压断路器端口步长。</summary>
         public int MvPortStep { get; set; } = 1;
+
+        /// <summary>并网柴发 Modbus TCP 端口（单台 simDg1）。</summary>
+        public int BaseDgModbusPort { get; set; } = 2401;
+
+        /// <summary>柴发端口步长（为后续多台预留）。</summary>
+        public int DgPortStep { get; set; } = 1;
     }
 
     /// <summary>组态三相断路器在协议层的角色。</summary>
@@ -466,6 +472,89 @@ namespace EssSimulator.Configuration
         public double OperatingYears { get; set; }
     }
 
+    /// <summary>
+    /// 单台 35 kV 并网柴发配置（Simulator.DieselGenerator / 组态 overlay.DieselGenerator）。
+    /// 默认并网 PQ；可选 EnableIslandMode 在主断隔离后转孤岛 V/f（不自动启停）。
+    /// </summary>
+    public sealed class DieselGeneratorConfig
+    {
+        public const string Section = "DieselGenerator";
+
+        public string Name { get; set; } = "柴发1";
+        public double AcNominalLineVoltageV { get; set; } = 35000;
+        public double FrequencyNominalHz { get; set; } = 50;
+        public double RatedPowerKw { get; set; } = 1000;
+        public double RatedPowerFactor { get; set; } = 0.8;
+        /// <summary>允许调度的有功下限（kW）；仅约束并网出力，不阻断空载运行。</summary>
+        public double MinActivePowerKw { get; set; }
+        /// <summary>最大有功（kW）；≤0 时取额定有功。仍受额定视在功率约束。</summary>
+        public double MaxActivePowerKw { get; set; }
+        /// <summary>并网有功速率（kW/s）；≤0 表示阶跃无爬坡。</summary>
+        public double RampKwPerSec { get; set; } = 200;
+        public double StartDelaySec { get; set; } = 10;
+        /// <summary>启动超时（s）；≤0 关闭。正常运行会在 StartDelaySec 后进入 Ready，超时仅用于异常配置或故障注入。</summary>
+        public double StartTimeoutSec { get; set; } = 15;
+        public double WarmupSec { get; set; } = 30;
+        /// <summary>机组出口断路器同期电压允许偏差（相对额定线电压，%）。</summary>
+        public double SyncVoltageTolerancePercent { get; set; } = 5;
+        /// <summary>同期频率允许偏差（Hz）。</summary>
+        public double SyncFrequencyToleranceHz { get; set; } = 0.2;
+        public double SyncConfirmSec { get; set; } = 1;
+        /// <summary>同期等待超时（s）；≤0 关闭。</summary>
+        public double SyncTimeoutSec { get; set; } = 15;
+        /// <summary>同期允许的转子—电网相角差（度，取 [-180,180] 最短差）。</summary>
+        public double SyncPhaseAngleToleranceDeg { get; set; } = 10;
+        /// <summary>同期调速器允许相对母线频率的最大滑差（Hz）。</summary>
+        public double SyncSlipHz { get; set; } = 0.5;
+        /// <summary>相角差每度对应的调速修正量（Hz/度），用于把转子牵引到零相角差。</summary>
+        public double SyncPhasePullHzPerDeg { get; set; } = 0.05;
+        /// <summary>起动时转子相对电网的初始相角（度），仅用于同期与测试；0 为已对齐的理想初值。</summary>
+        public double InitialPhaseAngleDeg { get; set; }
+        public double UnloadSec { get; set; } = 30;
+        public double CooldownSec { get; set; } = 60;
+        /// <summary>反向有功告警阈值（kW）：有功命令低于该负值时报逆功率，不向母线反送。</summary>
+        public double ReversePowerAlarmThresholdKw { get; set; } = 10;
+        /// <summary>是否允许主断已隔离的失电母线由柴发建压并转入孤岛带载。默认关闭，保持旧保护行为。</summary>
+        public bool EnableIslandMode { get; set; }
+        /// <summary>主断已分后确认失电/转孤岛的延时（s）。</summary>
+        public double IslandLossConfirmSec { get; set; } = 0.5;
+        /// <summary>孤岛建压斜坡时长（s）；0 表示阶跃。</summary>
+        public double IslandVoltageRampSec { get; set; } = 1.0;
+        /// <summary>孤岛建压完成判据的电压下限/上限（pu）。</summary>
+        public double IslandVoltageMinPu { get; set; } = 0.95;
+        public double IslandVoltageMaxPu { get; set; } = 1.05;
+        public double IslandFrequencyMinHz { get; set; } = 49.5;
+        public double IslandFrequencyMaxHz { get; set; } = 50.5;
+        /// <summary>电压频率进入允许窗口后的确认时间（s）。</summary>
+        public double IslandBuildConfirmSec { get; set; } = 0.2;
+        /// <summary>孤岛带载建立后第一组负荷投入前的等待（s）。</summary>
+        public double IslandLoadPickupDelaySec { get; set; } = 1.0;
+        /// <summary>相邻优先级负荷/负荷组的投入间隔（s）。</summary>
+        public double IslandLoadPickupIntervalSec { get; set; } = 0.5;
+        /// <summary>市电恢复判定窗口：电压 pu 与频率 Hz，连续稳定后允许同期并网。</summary>
+        public double GridRestoreVoltageMinPu { get; set; } = 0.90;
+        public double GridRestoreVoltageMaxPu { get; set; } = 1.10;
+        public double GridRestoreFrequencyMinHz { get; set; } = 49.5;
+        public double GridRestoreFrequencyMaxHz { get; set; } = 50.5;
+        public double GridRestoreConfirmSec { get; set; } = 5.0;
+        /// <summary>恢复并网满足同期条件后是否自动请求主断合闸；默认关闭，走受控回并。</summary>
+        public bool AutoReconnectOnGridRestore { get; set; }
+    }
+
+    /// <summary>孤岛模式下按优先级投切的负荷（当前仅接 35 kV 站用母线 BUS_35）。</summary>
+    public sealed class IslandLoadConfig
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string BusId { get; set; } = "BUS_35";
+        /// <summary>数字越小越关键，越晚切除；第一轮投入按该顺序。</summary>
+        public int Priority { get; set; } = 1;
+        /// <summary>消耗有功（kW，正数）。</summary>
+        public double ActivePowerKw { get; set; }
+        /// <summary>消耗无功（kvar，正数表示感性负载）。</summary>
+        public double ReactivePowerKvar { get; set; }
+    }
+
     /// <summary>顶层仿真器配置（对应 appsettings.json: Simulator 节）</summary>
     public class SimulatorConfig
     {
@@ -475,6 +564,15 @@ namespace EssSimulator.Configuration
         public ProtocolConfig Protocol { get; set; } = new();
         public List<EssUnitConfig> Devices { get; set; } = new();
         public List<PvUnitRuntimeConfig> PvUnits { get; set; } = new();
+        /// <summary>可选的单台 35 kV 并网柴发。null 表示工程未配置柴发。</summary>
+        public DieselGeneratorConfig? DieselGenerator { get; set; }
+        /// <summary>柴发孤岛模式下按优先级自动投切的 35 kV 负荷；默认空。</summary>
+        public List<IslandLoadConfig> IslandLoads { get; set; } = new();
+
+        /// <summary>
+        /// 可选的 STS 受保护负载支路。默认空，不改变既有工程；B 路接载许可仍需运行时由 B 区控制器注册。
+        /// </summary>
+        public List<StsBranchRuntimeConfig> StsBranches { get; set; } = new();
 
         /// <summary>
         /// 写死测试工程 Id。空表示普通工程，端口计划仍按 appsettings 与 protocol-ports.json。

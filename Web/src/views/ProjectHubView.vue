@@ -8,6 +8,7 @@
         </el-tag>
         <span class="meta">储能单元 {{ state.runtimeUnitCount }}</span>
         <span class="meta">光伏单元 {{ state.runtimePvUnitCount }}</span>
+        <span v-if="state.runtimeDieselGeneratorPresent" class="meta">柴发 1 台</span>
         <span v-if="state.activeProjectName" class="meta">运行模板：{{ state.activeProjectName }}</span>
       </div>
       <div class="run-row">
@@ -197,6 +198,7 @@ const state = reactive({
   source: 'appsettings',
   runtimeUnitCount: 0,
   runtimePvUnitCount: 0,
+  runtimeDieselGeneratorPresent: false,
   activeProjectName: '',
   activeProjectId: null,
   pointmaps: []
@@ -272,6 +274,7 @@ async function reload() {
   state.source = cfg.source || 'appsettings'
   state.runtimeUnitCount = cfg.runtimeUnitCount || 0
   state.runtimePvUnitCount = cfg.runtimePvUnitCount || 0
+  state.runtimeDieselGeneratorPresent = !!cfg.runtimeDieselGeneratorPresent
   state.activeProjectName = cfg.activeProjectName || ''
   state.activeProjectId = cfg.activeProjectId || null
   state.pointmaps = cfg.pointmaps || []

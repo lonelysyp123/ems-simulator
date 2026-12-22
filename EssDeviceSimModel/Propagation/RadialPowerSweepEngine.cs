@@ -57,6 +57,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             NetworkControlBridge.SyncLoadPlan(_network, _ess._loadDevice, simTime);
             // 生产路径唯一一次：PlantEngine 不再重复同步；Solver 夹具走 NetworkStepOrchestrator.SyncBeforeSolverStep。
             NetworkControlBridge.SyncBmsLinksFromRacks(_network, _ess._bmsRackDevices);
+            // 用上一周期母线读数推进 STS 选择，再让本周期汇总只命中当前选中的电源母线。
+            _graph.StepStsBranches(simTime, step);
 
             Phase1CollectLeafPower(context);
             Phase2AggregatePowerBottomUp(context);
@@ -66,7 +68,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             RefreshSeriesDevicesAfterLeafStep(context, step);
 
             RunQuvRefinementIterations(context, step);
-            SystemFrequencyResolver.Refresh(_network, context);
+            SystemFrequencyResolver.Refresh(_network, context, _ess.DieselGenerator);
             SamplePccMeter(meterIntegrationStep);
 
             NetworkStepOrchestrator.ApplyGridResultsToEnergyStorageSystem(
@@ -79,6 +81,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         private void Phase1CollectLeafPower(DeviceStepContext context)
         {
             _graph.Bus35.ResetPowerAggregation();
+            _graph.Bus35Mains.ResetPowerAggregation();
             foreach (var bus690 in _graph.AllUnit690Buses)
                 bus690.ResetPowerAggregation();
         }
@@ -87,6 +90,11 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         private void Phase2AggregatePowerBottomUp(DeviceStepContext context)
         {
             _graph.Bus35.CollectFromContributors(context);
+            // 市电侧 35 kV 等值点只承接 STS A 区受保护负载，并汇入站用 35 kV 功率账本。
+            _graph.Bus35Mains.CollectFromContributors(context);
+            _graph.Bus35.AddPower(
+                _graph.Bus35Mains.TotalActivePowerKw,
+                _graph.Bus35Mains.TotalReactivePowerKvar);
 
             foreach (var bus690 in _graph.AllUnit690Buses)
             {
@@ -106,7 +114,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             _grid.Activate(context, step);
 
             _graph.BusGrid.LineVoltageV = _network.Grid.Port.Output.Ac?.Internal.LineVoltageV ?? 0;
-            SystemFrequencyResolver.Refresh(_network, context);
+            SystemFrequencyResolver.Refresh(_network, context, _ess.DieselGenerator);
             _graph.BusGrid.FrequencyHz = _network.SystemFrequencyHz;
         }
 
@@ -374,6 +382,11 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
 
         private double EstimateBus35WhenMainOpen()
         {
+            if (_ess.DieselGenerator is { } diesel
+                && diesel.TryGetIslandVoltageInjection(out var dieselV, out _)
+                && dieselV > 1.0)
+                return dieselV;
+
             if (!NetworkControlBridge.IsBreakerClosed(_network.MainBreaker))
             {
                 return EssIslandBusLogic.EstimateIslandedBus35LineVoltageV(

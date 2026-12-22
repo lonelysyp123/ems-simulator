@@ -46,6 +46,9 @@ namespace EssSimulator.Display
             if (verb.StartsWith("setpv", StringComparison.OrdinalIgnoreCase))
                 return ExecuteSetPv(args);
 
+            if (verb.Equals("dg", StringComparison.OrdinalIgnoreCase))
+                return ExecuteDiesel(args);
+
             return CommandResult.Fail("未知子命令，请使用 esscmd help 查看用法");
         }
 
@@ -81,6 +84,13 @@ namespace EssSimulator.Display
                 "  setpvN array A|B temperature <℃> // 设定光伏方阵环境温度（电池温度由 NOCT 估算）",
                 "  setpvN array A|B angle <度>    // 设定光伏方阵光照入射角（90=正对 1000 W/㎡，0/180=0）",
                 "  setpvN array A|B albedo <0~1>  // 设定方阵地面反照率（G_rear = 反照率 × 平面辐照；0 关闭双面）",
+                "  dg start|stop                   // 单台 35 kV 柴发启停（手动命令；不自动启停）",
+                "  dg breaker close|open           // 柴发出口断路器合/分（本地直控）",
+                "  dg power <kW>|reactive <kvar>   // 柴发并网有功/无功设定（按容量限幅）",
+                "  dg reset                        // 柴发告警/故障复位",
+                "  dg emergency                    // 柴发紧急停机（分闸停机并锁存急停）",
+                "  dg fault <枚举名>               // 注入故障/告警，如 LowOilPressure、FuelLow",
+                "  dg reconnect                    // 孤岛带载且条件满足后请求同期回并主断",
                 "",
                 "说明:",
                 "  - link off：关闭 TCP 监听，模拟通信中断；与 setbms power 无关",
@@ -462,6 +472,69 @@ namespace EssSimulator.Display
 
             UiSnapshotNotifier.RequestImmediatePush();
             return CommandResult.Ok($"执行成功: {message}");
+        }
+
+        private static CommandResult ExecuteDiesel(string[] args)
+        {
+            const string usage = "用法: esscmd dg start|stop|reset|emergency|reconnect\n      esscmd dg breaker close|open\n      esscmd dg power <kW>\n      esscmd dg reactive <kvar>\n      esscmd dg fault <枚举名>";
+            if (args.Length == 2)
+            {
+                string action = args[1].ToLowerInvariant();
+                if (action is "start" or "stop" or "reset" or "emergency" or "estop" or "reconnect")
+                {
+                    string message = string.Empty;
+                    bool ok = action switch
+                    {
+                        "start" => DeviceControlFacade.TryStartDieselGenerator(out message),
+                        "stop" => DeviceControlFacade.TryStopDieselGenerator(out message),
+                        "emergency" or "estop" => DeviceControlFacade.TryEmergencyStopDieselGenerator(out message),
+                        "reconnect" => DeviceControlFacade.TryRequestDieselGridReconnect(out message),
+                        _ => DeviceControlFacade.TryResetDieselGenerator(out message)
+                    };
+                    return ok ? CommandResult.Ok($"执行成功: {message}") : CommandResult.Fail($"操作失败: {message}");
+                }
+            }
+
+            if (args.Length == 3 && args[1].Equals("breaker", StringComparison.OrdinalIgnoreCase))
+            {
+                bool? closed = args[2].ToLowerInvariant() switch
+                {
+                    "close" or "closed" or "on" or "true" or "1" => true,
+                    "open" or "opened" or "off" or "false" or "0" => false,
+                    _ => null
+                };
+                if (closed == null)
+                    return CommandResult.Fail("用法: esscmd dg breaker close|open");
+                if (!DeviceControlFacade.TrySetDieselBreaker(closed.Value, out var message))
+                    return CommandResult.Fail($"操作失败: {message}");
+                return CommandResult.Ok($"执行成功: {message}");
+            }
+
+            if (args.Length == 3 &&
+                (args[1].Equals("power", StringComparison.OrdinalIgnoreCase) ||
+                 args[1].Equals("reactive", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!double.TryParse(args[2], out var value))
+                    return CommandResult.Fail("请输入有效的数字");
+                bool active = args[1].Equals("power", StringComparison.OrdinalIgnoreCase);
+                if (!DeviceControlFacade.TrySetDieselPower(
+                        active ? value : null,
+                        active ? null : value,
+                        out var message))
+                {
+                    return CommandResult.Fail($"操作失败: {message}");
+                }
+                return CommandResult.Ok($"执行成功: {message}");
+            }
+
+            if (args.Length == 3 && args[1].Equals("fault", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!DeviceControlFacade.TryInjectDieselFault(args[2], out var message))
+                    return CommandResult.Fail($"操作失败: {message}");
+                return CommandResult.Ok($"执行成功: {message}");
+            }
+
+            return CommandResult.Fail(usage);
         }
 
         private static CommandResult ExecuteSetPvInverter(int pv1Based, string[] args)

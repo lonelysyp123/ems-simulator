@@ -19,7 +19,7 @@
 
 | 配置段 | 绑定类型 | 说明 |
 |--------|----------|------|
-| `Simulator` | `SimulatorConfig` | 运行时、协议端口、Web；`PvUnits` 通常由组态 overlay 写入 |
+| `Simulator` | `SimulatorConfig` | 运行时、协议端口、Web、可选 `DieselGenerator`；`PvUnits` 通常由组态 overlay 写入 |
 | `EssUnits` | `List<EssUnitConfig>` → `SimulatorConfig.Devices` | 储能单元清单（每单元 PCS/BMS 台数可配，未配默认 2） |
 | `DataExchange` | `DataExchangeOptions` | simEmu / simBms / simEm 遥测与控制轮询 |
 | `Pcc` | `PccConfig` | 220kV 并网点无功—电压模型 |
@@ -52,6 +52,7 @@
   - `BasePvLoggerModbusPort = 1801`，`PvLoggerPortStep = 1`
   - `BasePvMeterModbusPort = 1901`，`PvMeterPortStep = 1`
   - `BaseMvModbusPort = 2301`，`MvPortStep = 1`（中压断路器，组态里有几台三相断路器就有几路 `simMvN`）
+  - `BaseDgModbusPort = 2401`，`DgPortStep = 1`（单台并网柴发 `simDg1`；仅配置 `DieselGenerator` 或组态有柴发节点时创建）
 - **`EssUnits`**
   - 共 **8** 个 Unit（Unit-1 ~ Unit-8），每单元 2 路 PCS + 2 路 BMS
   - BMS 拓扑一致：`ClusterCount=12`、`PackCount=4`、`CellSeriesCount=104`、`CellParallelCount=1`
@@ -181,6 +182,37 @@
 | `ModuleModel` | `TSM-NEG21C.20Q` | 须在 `TrinaPvModuleCatalog` 内 |
 | `GroundAlbedo` | 0 | 方阵 A/B 反照率初值；0 关闭双面增益 |
 | `OperatingYears` | 0 | 投运年限；0 为新产品、无衰减 |
+
+### Simulator.DieselGenerator
+
+可选单对象，绑定到 `SimulatorConfig.DieselGenerator`；不配置时模型不创建。工程模式由组态 overlay 的同名单对象覆盖（工程无柴发节点则为 null）。支持单台 35 kV 并网 PQ 注入，以及可选的失电转孤岛 V/f 带载（默认关闭，需先手动启动柴发）；不做自动启停；提供 `simDg1` Modbus 点表。完整说明见 [柴发模型说明](./柴发并网模型说明.md) 与 [孤岛负荷设计方案](./孤岛负荷设计方案.md)。
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `Name` | `"柴发1"` | 展示名 |
+| `AcNominalLineVoltageV` / `FrequencyNominalHz` | 35000 / 50 | 交流额定线电压、频率 |
+| `RatedPowerKw` / `RatedPowerFactor` | 1000 / 0.8 | 额定有功、功率因数；视在容量 = 有功 / 功率因数 |
+| `MinActivePowerKw` / `MaxActivePowerKw` | 0 / 0 | 并网有功下限；上限 0 取额定有功，最终受视在功率约束 |
+| `RampKwPerSec` | 200 | 并网有功爬坡速率；≤0 阶跃 |
+| `StartDelaySec` / `WarmupSec` | 10 / 30 | 起动延时、暖机稳频稳压时间（秒） |
+| `StartTimeoutSec` / `SyncTimeoutSec` | 15 / 15 | 起动/同期超时；≤0 关闭 |
+| `SyncVoltageTolerancePercent` / `SyncFrequencyToleranceHz` / `SyncConfirmSec` | 5 / 0.2 / 1 | 同期电压偏差（%）、频率偏差（Hz）与连续确认时间 |
+| `SyncPhaseAngleToleranceDeg` / `SyncSlipHz` / `SyncPhasePullHzPerDeg` / `InitialPhaseAngleDeg` | 10 / 0.5 / 0.05 / 0 | 同期相角允许偏差（°）、调速最大滑差（Hz）、相角牵引增益（Hz/°）与测试用初始相角偏移（°） |
+| `UnloadSec` / `CooldownSec` | 30 / 60 | 正常停机线性减载时间、冷却时间 |
+| `ReversePowerAlarmThresholdKw` | 10 | 负向有功超过该绝对值的命令报逆功率，不反送 |
+| `EnableIslandMode` | false | 允许主断已隔离失电母线后转入孤岛 V/f 带载；不自动启机 |
+| `IslandLossConfirmSec` / `IslandVoltageRampSec` / `IslandBuildConfirmSec` | 0.5 / 1 / 0.2 | 隔离失电确认、建压斜坡、建压窗口确认（秒） |
+| `IslandVoltageMinPu` / `IslandVoltageMaxPu` / `IslandFrequencyMinHz` / `IslandFrequencyMaxHz` | 0.95 / 1.05 / 49.5 / 50.5 | 孤岛建压完成电压、频率窗口 |
+| `IslandLoadPickupDelaySec` / `IslandLoadPickupIntervalSec` | 1 / 0.5 | 建压完成后首组负荷延时与逐条投入间隔（秒） |
+| `GridRestoreVoltageMinPu` / `GridRestoreVoltageMaxPu` / `GridRestoreFrequencyMinHz` / `GridRestoreFrequencyMaxHz` | 0.9 / 1.1 / 49.5 / 50.5 | 市电恢复稳定窗口（电压 pu、频率 Hz） |
+| `GridRestoreConfirmSec` | 5 | 市电恢复稳定连续确认时间（秒） |
+| `AutoReconnectOnGridRestore` | false | 满足恢复与同期条件后自动请求站级合主断；默认手动 `dg reconnect`/页面请求 |
+
+### Simulator.IslandLoads
+
+可选数组，绑定 `SimulatorConfig.IslandLoads`，默认空；仅在配置柴发时允许。每项字段：`Id`（必填唯一）、`Name`、`BusId`（当前固定 `BUS_35`）、`Priority`（数字越小越优先，先投入后切除）、`ActivePowerKw`（消耗有功，非负）、`ReactivePowerKvar`（消耗无功）。并网时按正常负荷参与潮流；柴发孤岛带载时站级按优先级在柴发有功/视在容量内逐条投切，容量不足切除低优先级。现有 `Load.ActivePowerPlan` 作为不可投切基础负荷一并计入容量。
+
+完整说明与 API 见 [柴发并网模型说明](./柴发并网模型说明.md)。
 
 ### Simulator.Web
 

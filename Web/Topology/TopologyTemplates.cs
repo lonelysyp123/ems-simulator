@@ -1,6 +1,6 @@
 namespace EssSimulator.Web.Topology
 {
-    /// <summary>内置组态基础模板（电网 / 母线 / 断路器 / 变压器 / 电表 / 负载 / SVG / EMU 虚拟单元 / PCS / 光伏单元 / 光伏 PCS / 光伏方阵 / BMS / 直流母线）。</summary>
+    /// <summary>内置组态基础模板（电网 / 母线 / 断路器 / 变压器 / 电表 / 负载 / SVG / EMU 虚拟单元 / PCS / 光伏单元 / 并网柴发 / 光伏组串 / BMS / 直流母线）。</summary>
     public static class TopologyTemplates
     {
         public static IReadOnlyList<TopologyTemplate> All { get; } = BuildAll();
@@ -10,6 +10,7 @@ namespace EssSimulator.Web.Topology
 
         public const string TransformerId = "transformer";
         public const string SplitTransformerId = "split_transformer";
+        public const string DieselGeneratorId = "diesel_generator";
         /// <summary>每个 EMU 可绑定的双耳变压器上限（对应 4 台 PCS / 2 台箱变）。</summary>
         public const int MaxSplitTransformersPerEmu = 2;
 
@@ -53,6 +54,7 @@ namespace EssSimulator.Web.Topology
             BuildPvu(),
             BuildPvPcs(),
             BuildPvArray(),
+            BuildDieselGenerator(),
             BuildBms(),
             BuildDcBus()
         };
@@ -634,6 +636,107 @@ namespace EssSimulator.Web.Topology
                 ["groundAlbedo"] = 0d,
                 ["modulesPerString"] = 30d,
                 ["stringCount"] = 16d
+            }
+        };
+
+        /// <summary>
+        /// 单台 35 kV 并网柴发：AC 三相出口直接接 35 kV 母线（机组出口断路器在模型内部）。
+        /// 首版仅作并网 PQ 发电注入，不是构网电压源，也不参与组态多源校验。
+        /// </summary>
+        private static TopologyTemplate BuildDieselGenerator() => new()
+        {
+            Id = DieselGeneratorId,
+            Name = "柴发机组（35 kV 并网）",
+            Category = "电源",
+            Description = "单台 35 kV 柴发，AC 三相出口接 35 kV 母线。默认只并网 PQ 发电；可启用失电转孤岛 V/f 带载（需先隔离主断、不自动启机）。工程最多放置一台。",
+            IsVoltageSource = false,
+            Ports =
+            {
+                new() { Id = "ac_a", Label = "AC-A", Kind = "ac_phase", Phase = "A", Side = "top", Offset = 0.2, VoltageParam = "acNominalLineVoltageV" },
+                new() { Id = "ac_b", Label = "AC-B", Kind = "ac_phase", Phase = "B", Side = "top", Offset = 0.5, VoltageParam = "acNominalLineVoltageV" },
+                new() { Id = "ac_c", Label = "AC-C", Kind = "ac_phase", Phase = "C", Side = "top", Offset = 0.8, VoltageParam = "acNominalLineVoltageV" }
+            },
+            Parameters =
+            {
+                new() { Key = "name", Label = "名称", Type = "string" },
+                new() { Key = "acNominalLineVoltageV", Label = "额定交流线电压", Type = "number", Unit = "V", Min = 100, Description = "首版固定接 35 kV 站用母线，默认 35000 V" },
+                new() { Key = "frequencyNominalHz", Label = "额定频率", Type = "number", Unit = "Hz", Min = 40, Max = 65 },
+                new() { Key = "ratedPowerKw", Label = "额定有功功率", Type = "number", Unit = "kW", Min = 1 },
+                new() { Key = "ratedPowerFactor", Label = "额定功率因数", Type = "number", Min = 0.1, Max = 1, Description = "决定视在容量 Sn = 额定有功 / 功率因数" },
+                new() { Key = "minActivePowerKw", Label = "最小并网有功", Type = "number", Unit = "kW", Min = 0, Description = "0 允许空载并网；正数时并网有功不低于该值" },
+                new() { Key = "maxActivePowerKw", Label = "最大有功上限", Type = "number", Unit = "kW", Min = 0, Description = "0 表示等于额定有功；最终仍受视在功率约束" },
+                new() { Key = "rampKwPerSec", Label = "并网有功速率", Type = "number", Unit = "kW/s", Min = 0, Description = "0 为无爬坡阶跃；默认 200 kW/s" },
+                new() { Key = "startDelaySec", Label = "起动延时", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "startTimeoutSec", Label = "起动超时", Type = "number", Unit = "s", Min = 0, Description = "仅用于起动阶段异常；≤0 关闭" },
+                new() { Key = "warmupSec", Label = "暖机稳频稳压时间", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "syncVoltageTolerancePercent", Label = "同期电压允许偏差", Type = "number", Unit = "%", Min = 0 },
+                new() { Key = "syncFrequencyToleranceHz", Label = "同期频率允许偏差", Type = "number", Unit = "Hz", Min = 0 },
+                new() { Key = "syncPhaseAngleToleranceDeg", Label = "同期相角允许偏差", Type = "number", Unit = "°", Min = 0, Max = 180, Description = "转子与电网最短相角差进入该范围才允许合闸" },
+                new() { Key = "syncSlipHz", Label = "同期最大滑差", Type = "number", Unit = "Hz", Min = 0, Description = "自动同期调频相对母线频率的最大修正量" },
+                new() { Key = "syncPhasePullHzPerDeg", Label = "相角牵引增益", Type = "number", Unit = "Hz/°", Min = 0, Description = "相角差每度对应的调速修正；与最大滑差共同限幅" },
+                new() { Key = "initialPhaseAngleDeg", Label = "初始相角偏移", Type = "number", Unit = "°", Description = "仅测试/同期用；起动时转子相对电网的初始相角，0 为对齐" },
+                new() { Key = "syncConfirmSec", Label = "同期条件确认时间", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "syncTimeoutSec", Label = "同期等待超时", Type = "number", Unit = "s", Min = 0, Description = "≤0 关闭" },
+                new() { Key = "unloadSec", Label = "停机减载时间", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "cooldownSec", Label = "停机冷却时间", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "reversePowerAlarmThresholdKw", Label = "逆功率告警阈值", Type = "number", Unit = "kW", Min = 0 },
+                new() { Key = "enableIslandMode", Label = "允许失电转孤岛", Type = "boolean", Description = "主断已分且失电确认后自动建压带孤岛负荷；仍需先手动启动柴发，不自动启停" },
+                new() { Key = "islandLossConfirmSec", Label = "失电确认延时", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "islandVoltageRampSec", Label = "孤岛建压时间", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "islandVoltageMinPu", Label = "孤岛建压电压下限", Type = "number", Unit = "pu", Min = 0.1, Max = 1 },
+                new() { Key = "islandVoltageMaxPu", Label = "孤岛建压电压上限", Type = "number", Unit = "pu", Min = 1, Max = 2 },
+                new() { Key = "islandFrequencyMinHz", Label = "孤岛建压频率下限", Type = "number", Unit = "Hz", Min = 1 },
+                new() { Key = "islandFrequencyMaxHz", Label = "孤岛建压频率上限", Type = "number", Unit = "Hz", Min = 1 },
+                new() { Key = "islandBuildConfirmSec", Label = "孤岛建压确认", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "islandLoadPickupDelaySec", Label = "孤岛负荷首投延时", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "islandLoadPickupIntervalSec", Label = "孤岛负荷投入间隔", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "gridRestoreVoltageMinPu", Label = "市电恢复电压下限", Type = "number", Unit = "pu", Min = 0.1, Max = 1.5 },
+                new() { Key = "gridRestoreVoltageMaxPu", Label = "市电恢复电压上限", Type = "number", Unit = "pu", Min = 0.1, Max = 2 },
+                new() { Key = "gridRestoreFrequencyMinHz", Label = "市电恢复频率下限", Type = "number", Unit = "Hz", Min = 1 },
+                new() { Key = "gridRestoreFrequencyMaxHz", Label = "市电恢复频率上限", Type = "number", Unit = "Hz", Min = 1 },
+                new() { Key = "gridRestoreConfirmSec", Label = "市电恢复确认延时", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "autoReconnectOnGridRestore", Label = "满足条件自动回并主断", Type = "boolean", Description = "默认关闭；关闭时页面/命令在同期合格后手动请求回并。仍不自动停机" }
+            },
+            DefaultParameters = new Dictionary<string, object?>
+            {
+                ["name"] = "柴发1",
+                ["acNominalLineVoltageV"] = 35000d,
+                ["frequencyNominalHz"] = 50d,
+                ["ratedPowerKw"] = 1000d,
+                ["ratedPowerFactor"] = 0.8d,
+                ["minActivePowerKw"] = 0d,
+                ["maxActivePowerKw"] = 0d,
+                ["rampKwPerSec"] = 200d,
+                ["startDelaySec"] = 10d,
+                ["startTimeoutSec"] = 15d,
+                ["warmupSec"] = 30d,
+                ["syncVoltageTolerancePercent"] = 5d,
+                ["syncFrequencyToleranceHz"] = 0.2d,
+                ["syncPhaseAngleToleranceDeg"] = 10d,
+                ["syncSlipHz"] = 0.5d,
+                ["syncPhasePullHzPerDeg"] = 0.05d,
+                ["initialPhaseAngleDeg"] = 0d,
+                ["syncConfirmSec"] = 1d,
+                ["syncTimeoutSec"] = 15d,
+                ["unloadSec"] = 30d,
+                ["cooldownSec"] = 60d,
+                ["reversePowerAlarmThresholdKw"] = 10d,
+                ["enableIslandMode"] = false,
+                ["islandLossConfirmSec"] = 0.5d,
+                ["islandVoltageRampSec"] = 1d,
+                ["islandVoltageMinPu"] = 0.95d,
+                ["islandVoltageMaxPu"] = 1.05d,
+                ["islandFrequencyMinHz"] = 49.5d,
+                ["islandFrequencyMaxHz"] = 50.5d,
+                ["islandBuildConfirmSec"] = 0.2d,
+                ["islandLoadPickupDelaySec"] = 1d,
+                ["islandLoadPickupIntervalSec"] = 0.5d,
+                ["gridRestoreVoltageMinPu"] = 0.9d,
+                ["gridRestoreVoltageMaxPu"] = 1.1d,
+                ["gridRestoreFrequencyMinHz"] = 49.5d,
+                ["gridRestoreFrequencyMaxHz"] = 50.5d,
+                ["gridRestoreConfirmSec"] = 5d,
+                ["autoReconnectOnGridRestore"] = false
             }
         };
 

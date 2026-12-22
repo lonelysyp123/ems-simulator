@@ -121,6 +121,16 @@ namespace EssSimulator
                         _manager.RegisterDevice(mv, ProtocolDeviceType.Mv, "mv.csv");
                     }
 
+                    if (_cfg.DieselGenerator != null)
+                    {
+                        var dg = new ModbusSimServer(
+                            DieselGeneratorModbusRuntime.PointMapFile, 0,
+                            DieselGeneratorModbusRuntime.ServerName,
+                            dataExchangeOptions: _dataExchange);
+                        store.Register(DieselGeneratorModbusRuntime.ServerName, dg);
+                        _manager.RegisterDevice(dg, ProtocolDeviceType.Dg, DieselGeneratorModbusRuntime.PointMapFile);
+                    }
+
                     // 按端口计划（默认配置 + protocol-ports.json 覆盖）统一分配端口并启动
                     var result = _manager.StartAll(_cfg);
                     Log.Info($"Modbus 从站注册完成，共 {result.Devices.Count} 个设备，成功启动 {result.Devices.Count(d => d.Started)} 个");

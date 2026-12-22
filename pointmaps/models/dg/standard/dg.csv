@@ -1,0 +1,47 @@
+FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
+4,0,u16,16,StartStatus,1,"柴发启动状态(只读: 0未启动 1启动完成)",0
+4,1,u16,16,RunState,1,"柴发运行状态(0停机 1启动中 2待并网 3并网发电 4减载停机 5冷却中 6故障锁存 7孤岛建压 8孤岛带载)",0
+4,2,u16,16,BreakerClosed,1,"柴发出口断路器(1合闸 0分闸)",0
+4,3,u16,16,GridAvailable,1,"主断合且35kV母线有压有频(1是 0否)",0
+4,4,float,32,ActivePowerKw,1,"并网有功功率(kW)",0
+4,6,float,32,ReactivePowerKvar,1,"并网无功功率(kvar)",0
+4,8,float,32,ApparentPowerKva,1,"视在功率(kVA)",0
+4,10,float,32,PowerFactor,1,"功率因数",0
+4,12,float,32,OutputVoltageV,1,"发电机输出电压(V)",0
+4,14,float,32,OutputFrequencyHz,1,"发电机频率(Hz)",0
+4,16,float,32,PhaseAngleErrorDeg,1,"转子与电网相角差(度)",0
+4,18,float,32,ActiveEnergyKwh,1,"累计并网发电量(kWh)",0
+4,20,float,32,RunningHours,1,"累计发动机运行小时",0
+4,22,u16,16,AlarmWord,1,"告警字(Bit0启动超时 Bit1同期超时 Bit2过载 Bit3逆功率 Bit4失网 Bit5急停 Bit6低油压 Bit7高水温 Bit8超速 Bit9过压 Bit10欠压 Bit11过频 Bit12欠频 Bit13过流 Bit14断路器故障 Bit15低油位)",0
+4,23,u16,16,LowOilPressure,1,"低油压故障(1故障)",0
+4,24,u16,16,HighCoolantTemp,1,"冷却液高温故障(1故障)",0
+4,25,u16,16,OverSpeed,1,"超速故障(1故障)",0
+4,26,u16,16,OverVoltage,1,"过压故障(1故障)",0
+4,27,u16,16,UnderVoltage,1,"欠压故障(1故障)",0
+4,28,u16,16,OverFrequency,1,"过频故障(1故障)",0
+4,29,u16,16,UnderFrequency,1,"欠频故障(1故障)",0
+4,30,u16,16,OverCurrent,1,"过流故障(1故障)",0
+4,31,u16,16,BreakerFailure,1,"出口断路器故障(1故障)",0
+4,32,u16,16,FuelLow,1,"燃油液位低告警(1告警)",0
+4,33,u16,16,EmergencyStop,1,"紧急停机(1触发)",0
+4,34,u16,16,StartTimeout,1,"启动超时(1触发)",0
+4,35,u16,16,SyncTimeout,1,"同期超时告警(1告警)",0
+4,36,u16,16,Overload,1,"过载告警(1告警)",0
+4,37,u16,16,ReversePower,1,"逆功率告警(1告警)",0
+4,38,u16,16,GridLost,1,"市电失电/主断分闸跳闸记录(1触发)",0
+6,0,u16,16,StartCommand,1,"柴发启动(写1触发,自动复位0)",0
+6,1,u16,16,StopCommand,1,"柴发停机(写1触发,自动复位0)",0
+4,39,u16,16,IslandGridForming,1,"柴发是否承担孤岛构网V/f(1是 0否)",0
+4,40,u16,16,IslandOverload,1,"孤岛负荷需求超过柴发容量(1是 0否)",0
+4,41,float,32,IslandVoltageV,1,"孤岛V/f目标/实际线电压(V)",0
+4,43,float,32,IslandFrequencyHz,1,"孤岛V/f频率(Hz)",0
+4,45,float,32,IslandDemandActivePowerKw,1,"孤岛负荷总有功需求(kW)",0
+4,47,float,32,IslandServedActivePowerKw,1,"孤岛已供有功(kW)",0
+4,49,float,32,IslandUnservedActivePowerKw,1,"孤岛容量不足未供有功(kW)",0
+4,51,u16,16,IslandLoadCount,1,"配置的孤岛可投切负荷数",0
+4,52,u16,16,IslandLoadConnectedCount,1,"当前已接入孤岛负荷数",0
+4,53,u16,16,IslandLoadShedCount,1,"当前切除了孤岛负荷数",0
+4,54,u16,16,IslandReconnectReady,1,"市电恢复且同期满足可请求回并(1是 0否)",0
+4,55,float,32,IslandAvailableHeadroomKw,1,"孤岛剩余有功裕量(kW,按有功上限估算)",0
+4,57,float,32,IslandLossElapsedSec,1,"失电隔离确认累计时间(s)",0
+4,59,float,32,GridRestoreElapsedSec,1,"市电恢复稳定确认累计时间(s)",0
