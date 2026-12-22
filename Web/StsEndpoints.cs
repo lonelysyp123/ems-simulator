@@ -80,13 +80,17 @@ namespace EssSimulator.Web
             g.MapPost("/{id}/trip", (string id) =>
                 ToResult(DeviceControlFacade.TryTripSts(id, out var message), message));
             g.MapPost("/{id}/auto-transfer", (string id, StsEnabledRequest? req) =>
-                ToResult(
-                    DeviceControlFacade.TrySetStsAutoTransfer(id, req?.Enabled ?? false, out var message),
-                    message));
+                req == null
+                    ? Results.Ok(CommandResult.Fail("请求体为空"))
+                    : ToResult(
+                        DeviceControlFacade.TrySetStsAutoTransfer(id, req.Enabled, out var message),
+                        message));
             g.MapPost("/{id}/auto-retransfer", (string id, StsEnabledRequest? req) =>
-                ToResult(
-                    DeviceControlFacade.TrySetStsAutoRetransfer(id, req?.Enabled ?? false, out var message),
-                    message));
+                req == null
+                    ? Results.Ok(CommandResult.Fail("请求体为空"))
+                    : ToResult(
+                        DeviceControlFacade.TrySetStsAutoRetransfer(id, req.Enabled, out var message),
+                        message));
             return app;
         }
 
