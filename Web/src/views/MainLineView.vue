@@ -83,6 +83,47 @@
       </div>
     </div>
 
+    <div v-if="snap.dieselGenerator" class="card">
+      <p class="card-title">
+        柴发机组
+        <span class="card-hint">simDg1 · 35 kV 并网 PQ 注入 · 不构网 / 不带孤岛负荷</span>
+      </p>
+      <div class="metric-grid">
+        <div class="metric-item">
+          <div class="label">启动状态</div>
+          <div class="value" :class="snap.dieselGenerator.startCompleted ? 'tag-online' : 'tag-offline'">
+            {{ snap.dieselGenerator.startCompleted ? '启动完成' : '未启动' }}
+          </div>
+        </div>
+        <div class="metric-item">
+          <div class="label">运行状态</div>
+          <div class="value">{{ dgStateLabel(snap.dieselGenerator.runState) }}</div>
+        </div>
+        <div class="metric-item">
+          <div class="label">出口断路器</div>
+          <div class="value" :class="snap.dieselGenerator.breakerClosed ? 'tag-online' : 'tag-offline'">
+            {{ snap.dieselGenerator.breakerClosed ? '合闸' : '分闸' }}
+          </div>
+        </div>
+        <div class="metric-item">
+          <div class="label">实发 P / Q</div>
+          <div class="value">{{ fmtKw(snap.dieselGenerator.outputActivePowerKw) }} / {{ fmtKvar(snap.dieselGenerator.outputReactivePowerKvar) }}</div>
+        </div>
+        <div class="metric-item">
+          <div class="label">功率因数</div>
+          <div class="value">{{ Number(snap.dieselGenerator.powerFactor || 0).toFixed(3) }}</div>
+        </div>
+        <div class="metric-item">
+          <div class="label">累计电量 / 运行</div>
+          <div class="value">{{ Number(snap.dieselGenerator.activeEnergyKwh || 0).toFixed(1) }} kWh / {{ Number(snap.dieselGenerator.runningHours || 0).toFixed(2) }} h</div>
+        </div>
+        <div class="metric-item">
+          <div class="label">告警 / 故障</div>
+          <div class="value">{{ dgAlarmText(snap.dieselGenerator.alarms) }}</div>
+        </div>
+      </div>
+    </div>
+
     <div class="card">
       <p class="card-title">
         电站概览
@@ -320,6 +361,20 @@ function fmtBreaker(closed, tripped) { return tripped ? '跳闸' : closed ? '合
 function fmtPf(v) {
   if (v == null || Number.isNaN(Number(v))) return '—'
   return Number(v).toFixed(3)
+}
+
+const DG_STATES = ['停机', '启动中', '待并网', '并网发电', '减载停机', '冷却中', '故障锁存']
+const DG_ALARMS = [
+  [1, '启动超时'], [2, '同期超时'], [4, '过载'], [8, '逆功率'],
+  [16, '失网分闸'], [32, '紧急停机'], [64, '低油压'], [128, '冷却液高温'],
+  [256, '超速'], [512, '过压'], [1024, '欠压'], [2048, '过频'],
+  [4096, '欠频'], [8192, '过流'], [16384, '断路器故障'], [32768, '燃油液位低']
+]
+function dgStateLabel(v) { return DG_STATES[Number(v)] || '—' }
+function dgAlarmText(bits) {
+  const value = Number(bits || 0)
+  if (!value) return '无'
+  return DG_ALARMS.filter(([bit]) => value & bit).map(([, label]) => label).join('、')
 }
 function unitLabel(u) {
   return `UNIT ${u.unitNumber ?? (u.unitIndex ?? 0) + 1}`

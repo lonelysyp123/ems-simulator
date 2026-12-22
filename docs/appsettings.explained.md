@@ -52,6 +52,7 @@
   - `BasePvLoggerModbusPort = 1801`，`PvLoggerPortStep = 1`
   - `BasePvMeterModbusPort = 1901`，`PvMeterPortStep = 1`
   - `BaseMvModbusPort = 2301`，`MvPortStep = 1`（中压断路器，组态里有几台三相断路器就有几路 `simMvN`）
+  - `BaseDgModbusPort = 2401`，`DgPortStep = 1`（单台并网柴发 `simDg1`；仅配置 `DieselGenerator` 或组态有柴发节点时创建）
 - **`EssUnits`**
   - 共 **8** 个 Unit（Unit-1 ~ Unit-8），每单元 2 路 PCS + 2 路 BMS
   - BMS 拓扑一致：`ClusterCount=12`、`PackCount=4`、`CellSeriesCount=104`、`CellParallelCount=1`
@@ -184,7 +185,7 @@
 
 ### Simulator.DieselGenerator
 
-可选单对象，绑定到 `SimulatorConfig.DieselGenerator`；不配置时模型不创建。工程模式由组态 overlay 的同名单对象覆盖（工程无柴发节点则为 null）。首版只支持单台 35 kV 并网 PQ 注入，不构网、不转孤岛、不接 EMS 点位。
+可选单对象，绑定到 `SimulatorConfig.DieselGenerator`；不配置时模型不创建。工程模式由组态 overlay 的同名单对象覆盖（工程无柴发节点则为 null）。当前只支持单台 35 kV 并网 PQ 注入，不构网、不转孤岛、不做自动启停；提供 `simDg1` Modbus 点表，失电转孤岛带载只记录在 [孤岛负荷设计方案](./孤岛负荷设计方案.md)（下一版本，尚未实现）。
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
@@ -196,6 +197,7 @@
 | `StartDelaySec` / `WarmupSec` | 10 / 30 | 起动延时、暖机稳频稳压时间（秒） |
 | `StartTimeoutSec` / `SyncTimeoutSec` | 15 / 15 | 起动/同期超时；≤0 关闭 |
 | `SyncVoltageTolerancePercent` / `SyncFrequencyToleranceHz` / `SyncConfirmSec` | 5 / 0.2 / 1 | 同期电压偏差（%）、频率偏差（Hz）与连续确认时间 |
+| `SyncPhaseAngleToleranceDeg` / `SyncSlipHz` / `SyncPhasePullHzPerDeg` / `InitialPhaseAngleDeg` | 10 / 0.5 / 0.05 / 0 | 同期相角允许偏差（°）、调速最大滑差（Hz）、相角牵引增益（Hz/°）与测试用初始相角偏移（°） |
 | `UnloadSec` / `CooldownSec` | 30 / 60 | 正常停机线性减载时间、冷却时间 |
 | `ReversePowerAlarmThresholdKw` | 10 | 负向有功超过该绝对值的命令报逆功率，不反送 |
 

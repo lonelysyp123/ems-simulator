@@ -1,10 +1,11 @@
 using EssSimulator.Core;
 using EssSimulator.EssDeviceSimModel.Devices;
+using EssSimulator.EssDeviceSimModel.Model;
 
 namespace EssSimulator.EssSimModelApi.Mappers
 {
     /// <summary>
-    /// 并网柴发本地直控门面：与 Web 按钮、命令和场景脚本共用，不经过 EMS 点表。
+    /// 并网柴发直控门面：与 Web 按钮、esscmd、场景脚本及 simDg1 脉冲桥接共用。
     /// 所有方法受 <see cref="ExternalControlGate"/> 约束；设备命令与联锁由柴发模型统一判断。
     /// </summary>
     public static partial class DeviceControlFacade
@@ -29,6 +30,33 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 bool ok = dg.TryResetFault(out var detail);
                 return (ok, detail);
             }, out message);
+
+        /// <summary>紧急停机：立即分闸停机并锁存 EmergencyStop，须复位后重新启动。</summary>
+        public static bool TryEmergencyStopDieselGenerator(out string message) =>
+            RunDieselControl(dg =>
+            {
+                bool ok = dg.TryEmergencyStop(out var detail);
+                return (ok, detail);
+            }, out message);
+
+        /// <summary>注入单个柴发故障/告警位（按枚举名，忽略大小写）。</summary>
+        public static bool TryInjectDieselFault(string faultName, out string message)
+        {
+            message = string.Empty;
+            if (string.IsNullOrWhiteSpace(faultName)
+                || !Enum.TryParse<DieselGeneratorAlarm>(faultName.Trim(), ignoreCase: true, out var alarm)
+                || alarm == DieselGeneratorAlarm.None)
+            {
+                message = "未知柴发故障类型，请使用 DieselGeneratorAlarm 枚举名（如 LowOilPressure）";
+                return false;
+            }
+
+            return RunDieselControl(dg =>
+            {
+                bool ok = dg.TryInjectFault(alarm, out var detail);
+                return (ok, detail);
+            }, out message);
+        }
 
         public static bool TrySetDieselBreaker(bool closed, out string message) =>
             RunDieselControl(dg =>

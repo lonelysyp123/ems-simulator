@@ -17,7 +17,10 @@ namespace EssSimulator.EssDeviceSimModel.Model
         Fault = 6
     }
 
-    /// <summary>柴发告警位。过载/逆功率是当前命令的即时越限，其余为事件锁存。</summary>
+    /// <summary>
+    /// 柴发告警/故障位（16 位，可直接写入 AlarmWord）。
+    /// Overload/ReversePower 为当前命令越限；FuelLow/SyncTimeout 为告警；其余为故障锁存。
+    /// </summary>
     [Flags]
     public enum DieselGeneratorAlarm
     {
@@ -27,7 +30,17 @@ namespace EssSimulator.EssDeviceSimModel.Model
         Overload = 1 << 2,
         ReversePower = 1 << 3,
         GridLost = 1 << 4,
-        EmergencyStop = 1 << 5
+        EmergencyStop = 1 << 5,
+        LowOilPressure = 1 << 6,
+        HighCoolantTemp = 1 << 7,
+        OverSpeed = 1 << 8,
+        OverVoltage = 1 << 9,
+        UnderVoltage = 1 << 10,
+        OverFrequency = 1 << 11,
+        UnderFrequency = 1 << 12,
+        OverCurrent = 1 << 13,
+        BreakerFailure = 1 << 14,
+        FuelLow = 1 << 15
     }
 
     /// <summary>不可变状态快照，供 Web/日志/测试读取，避免暴露模型可变字段。</summary>
@@ -37,6 +50,9 @@ namespace EssSimulator.EssDeviceSimModel.Model
         public string Name { get; init; } = "";
         public DieselGeneratorRunState RunState { get; init; }
         public bool EngineRunning { get; init; }
+        /// <summary>启动完成反馈：Ready/并网/减载/冷却期间为 1；起动中、停机、故障为 0。</summary>
+        public bool StartCompleted { get; init; }
+        public bool EmergencyStopActive { get; init; }
         public bool BreakerClosed { get; init; }
         public bool GridAvailable { get; init; }
         public double OutputActivePowerKw { get; init; }
@@ -48,6 +64,15 @@ namespace EssSimulator.EssDeviceSimModel.Model
         public double RatedPowerKw { get; init; }
         public double RatedApparentPowerKva { get; init; }
         public double ActivePowerLimitKw { get; init; }
+        public double ApparentPowerKva { get; init; }
+        public double PowerFactor { get; init; }
+        public double OutputVoltageV { get; init; }
+        public double GeneratorFrequencyHz { get; init; }
+        public double GridPhaseAngleDeg { get; init; }
+        public double RotorPhaseAngleDeg { get; init; }
+        public double PhaseAngleErrorDeg { get; init; }
+        public double ActiveEnergyKwh { get; init; }
+        public double RunningHours { get; init; }
         public double SyncQualifiedSec { get; init; }
         public DieselGeneratorAlarm Alarms { get; init; }
         public bool CloseRequested { get; init; }

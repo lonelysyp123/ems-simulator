@@ -3,6 +3,7 @@ using System.Reflection;
 using EssSimulator.Core;
 using EssSimulator.Display;
 using EssSimulator.EssDeviceSimModel.Bms;
+using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.EssSimModelApi.BatteryManagementSystem;
 
 namespace EssSimulator.Web
@@ -209,6 +210,26 @@ namespace EssSimulator.Web
             "LvrtRunning", "HvrtRunning"
         };
 
+        internal static readonly (DieselGeneratorAlarm Alarm, string Name, string Label, string Kind)[] DieselAlarmFlags =
+        {
+            (DieselGeneratorAlarm.StartTimeout, "StartTimeout", "启动超时", "fault"),
+            (DieselGeneratorAlarm.SyncTimeout, "SyncTimeout", "同期超时", "alarm"),
+            (DieselGeneratorAlarm.Overload, "Overload", "过载", "alarm"),
+            (DieselGeneratorAlarm.ReversePower, "ReversePower", "逆功率", "alarm"),
+            (DieselGeneratorAlarm.GridLost, "GridLost", "失网分闸", "fault"),
+            (DieselGeneratorAlarm.EmergencyStop, "EmergencyStop", "紧急停机", "fault"),
+            (DieselGeneratorAlarm.LowOilPressure, "LowOilPressure", "低油压", "fault"),
+            (DieselGeneratorAlarm.HighCoolantTemp, "HighCoolantTemp", "冷却液高温", "fault"),
+            (DieselGeneratorAlarm.OverSpeed, "OverSpeed", "超速", "fault"),
+            (DieselGeneratorAlarm.OverVoltage, "OverVoltage", "过压", "fault"),
+            (DieselGeneratorAlarm.UnderVoltage, "UnderVoltage", "欠压", "fault"),
+            (DieselGeneratorAlarm.OverFrequency, "OverFrequency", "过频", "fault"),
+            (DieselGeneratorAlarm.UnderFrequency, "UnderFrequency", "欠频", "fault"),
+            (DieselGeneratorAlarm.OverCurrent, "OverCurrent", "过流", "fault"),
+            (DieselGeneratorAlarm.BreakerFailure, "BreakerFailure", "出口断路器故障", "fault"),
+            (DieselGeneratorAlarm.FuelLow, "FuelLow", "燃油液位低", "alarm")
+        };
+
         public static AlarmSnapshotDto ReadAll()
         {
             int unitCount = Math.Max(1, GuiSimDataAccess.GetEssUnitCount());
@@ -239,6 +260,10 @@ namespace EssSimulator.Web
                 }
             }
 
+            var diesel = SimulatorHost.Instance.TryGetEss()?.DieselGenerator;
+            if (diesel != null)
+                devices.Add(ReadDieselGenerator(diesel));
+
             return new AlarmSnapshotDto
             {
                 UnitCount = unitCount,
@@ -246,6 +271,26 @@ namespace EssSimulator.Web
                 ActiveDeviceCount = devices.Count(d => d.ActiveCount > 0),
                 ActiveFlagCount = devices.Sum(d => d.ActiveCount)
             };
+        }
+
+        private static AlarmDeviceDto ReadDieselGenerator(
+            EssSimulator.EssDeviceSimModel.Devices.DieselGeneratorDevice diesel)
+        {
+            var snap = diesel.GetSnapshot();
+            var flags = DieselAlarmFlags.Select(d => new AlarmFlagDto
+            {
+                Name = d.Name,
+                Label = d.Label,
+                Kind = d.Kind,
+                Active = snap.Alarms.HasFlag(d.Alarm)
+            }).ToList();
+            return BuildDevice(
+                "diesel",
+                $"simDg1.{snap.DeviceId}",
+                $"{snap.Name}（{snap.DeviceId}）",
+                1,
+                null,
+                flags);
         }
 
         public static AlarmSnapshotDto ReadBmsUnit(int unitNumber, int? rackIndex)
