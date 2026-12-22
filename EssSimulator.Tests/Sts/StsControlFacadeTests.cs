@@ -1,5 +1,6 @@
 using EssSimulator.Configuration;
 using EssSimulator.Core;
+using EssSimulator.Display;
 using EssSimulator.EssDeviceSimModel;
 using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.EssDeviceSimModel.Sts;
@@ -89,5 +90,41 @@ public class StsControlFacadeTests : SimulatorHostTestBase
         Assert.False(DeviceControlFacade.TryOpenSts("sts1", out var message));
         Assert.Contains("未配置 STS", message);
         Assert.False(DeviceControlFacade.TryTransferSts("sts1", "A", out _));
+    }
+
+    [Fact]
+    public void EssCommand_Sts_ControlsBranchAndReportsPhysicalSnapshot()
+    {
+        using var ess = CreateEss();
+        var device = ess.StsBranches[0].Device;
+        var cmd = new EssCommand();
+
+        Assert.False(cmd.Execute(new[] { "sts" }).Success);
+        Assert.False(cmd.Execute(new[] { "sts", "sts1" }).Success);
+        Assert.False(cmd.Execute(new[] { "sts", "sts1", "transfer" }).Success);
+        Assert.False(cmd.Execute(new[] { "sts", "missing", "status" }).Success);
+
+        var listed = cmd.Execute(new[] { "sts", "list" });
+        Assert.True(listed.Success);
+        Assert.Contains("sts1", listed.Message);
+
+        Assert.True(cmd.Execute(new[] { "sts", "sts1", "transfer", "B" }).Success);
+        Assert.Equal(StsRunState.Isolated, device.GetSnapshot().RunState);
+        Assert.Equal(StsSourceId.B, device.GetSnapshot().PendingSource);
+        var status = cmd.Execute(new[] { "sts", "sts1", "status" });
+        Assert.True(status.Success);
+        Assert.Contains("pending=B", status.Message);
+
+        Assert.True(cmd.Execute(new[] { "sts", "sts1", "auto", "off" }).Success);
+        Assert.False(device.GetSnapshot().AutoTransferEnabled);
+        Assert.True(cmd.Execute(new[] { "sts", "sts1", "retransfer", "on" }).Success);
+        Assert.True(device.GetSnapshot().AutoRetransferEnabled);
+        Assert.False(cmd.Execute(new[] { "sts", "sts1", "auto", "maybe" }).Success);
+
+        Assert.True(cmd.Execute(new[] { "sts", "sts1", "trip" }).Success);
+        Assert.Equal(StsRunState.LockedOut, device.GetSnapshot().RunState);
+        Assert.True(cmd.Execute(new[] { "sts", "sts1", "reset" }).Success);
+        Assert.Equal(StsRunState.Isolated, device.GetSnapshot().RunState);
+        Assert.True(cmd.Execute(new[] { "sts", "sts1", "open" }).Success);
     }
 }

@@ -15,6 +15,7 @@ const SIZE = {
   ac_meter: { w: 110, h: 72 },
   load: { w: 110, h: 72 },
   svg: { w: 120, h: 84 },
+  sts: { w: 140, h: 96 },
   emu: { w: 140, h: 96 },
   pcs: { w: 120, h: 96 },
   pv_unit: { w: 140, h: 96 },
@@ -83,6 +84,7 @@ export const SLD_ROLES = {
   ac_meter: 'tap',
   load: 'tap',
   svg: 'tap',
+  sts: 'tap',
   pcs: 'feeder',
   pv_unit: 'feeder',
   pv_pcs: 'feeder',
@@ -166,6 +168,7 @@ export function templateColor(templateId) {
     case 'ac_meter': return '#8e44ad'
     case 'load': return '#c0392b'
     case 'svg': return '#3d9a6a'
+    case 'sts': return '#6c4bb6'
     case 'emu': return '#16a085'
     case 'emu_group': return '#0f8a9d'
     case 'pcs': return '#0e7a6a'

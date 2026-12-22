@@ -278,6 +278,7 @@ namespace EssSimulator
                     if (topologyOverlay.PvUnits != null)
                         opt.PvUnits = topologyOverlay.PvUnits;
                     opt.DieselGenerator = topologyOverlay.DieselGenerator;
+                    opt.StsBranches = topologyOverlay.StsBranches ?? new List<StsBranchRuntimeConfig>();
 
                     opt.EnableSvg = topologyOverlay.EnableSvg;
                     if (topologyOverlay.EnableSvg && topologyOverlay.SvgRatedCapacityKvar > 0)
@@ -415,6 +416,7 @@ namespace EssSimulator
             builder.Services.AddHostedService<ModbusHostedService>();
             builder.Services.AddHostedService<MvBreakerHostedService>();
             builder.Services.AddHostedService<EssSimulator.Protocol.Modbus.DieselGeneratorModbusHostedService>();
+            builder.Services.AddHostedService<EssSimulator.Protocol.Modbus.StsModbusHostedService>();
             builder.Services.AddHostedService<EssSimulator.Protocol.Iec61850.Iec61850HostedService>();
             builder.Services.AddHostedService<EssSimulator.Protocol.Ptp.PtpHostedService>();
             if (builder.Configuration.GetSection(SimulatorConfig.Section)

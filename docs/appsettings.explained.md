@@ -53,6 +53,7 @@
   - `BasePvMeterModbusPort = 1901`，`PvMeterPortStep = 1`
   - `BaseMvModbusPort = 2301`，`MvPortStep = 1`（中压断路器，组态里有几台三相断路器就有几路 `simMvN`）
   - `BaseDgModbusPort = 2401`，`DgPortStep = 1`（单台并网柴发 `simDg1`；仅配置 `DieselGenerator` 或组态有柴发节点时创建）
+  - `BaseStsModbusPort = 2501`，`StsPortStep = 1`（每台 `StsBranches` 支路一路 `simStsN`，点表 `sts.csv`；`esscmd sts` 与 `/api/sts` 同一套门面）
 - **`EssUnits`**
   - 共 **8** 个 Unit（Unit-1 ~ Unit-8），每单元 2 路 PCS + 2 路 BMS
   - BMS 拓扑一致：`ClusterCount=12`、`PackCount=4`、`CellSeriesCount=104`、`CellParallelCount=1`

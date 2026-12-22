@@ -99,7 +99,17 @@ namespace EssSimulator.EssDeviceSimModel.Sts
         public StsSubsystemSnapshot GetSnapshot()
         {
             lock (_gate)
-                return _last;
+            {
+                // 命令会立即改变设备通路（如转电先断开），不能等下一电气步才回读旧快照。
+                var device = Device.GetSnapshot();
+                return new StsSubsystemSnapshot
+                {
+                    SourceAZoneId = _zoneA.ZoneId,
+                    SourceBZoneId = _zoneB.ZoneId,
+                    Device = device,
+                    Allocation = StsPowerFlowAllocator.Allocate(device)
+                };
+            }
         }
     }
 }

@@ -9,7 +9,7 @@
 
       <el-alert
         v-if="!configured"
-        title="当前工程未配置 STS 支路。请在 Simulator.StsBranches 中配置同档 A/B 母线和受保护负载；真实 B 区的建压与接载许可尚未接入时，B 不会自动成为备用电源。"
+        title="当前工程未配置 STS 支路。可在组态编辑「开关」分类放置 STS 并选择同档 A/B 母线，或配置 Simulator.StsBranches；B 区未建压/无接载许可时，B 不会自动成为备用电源。"
         type="info"
         :closable="false"
         show-icon

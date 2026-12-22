@@ -49,6 +49,9 @@ namespace EssSimulator.Display
             if (verb.Equals("dg", StringComparison.OrdinalIgnoreCase))
                 return ExecuteDiesel(args);
 
+            if (verb.Equals("sts", StringComparison.OrdinalIgnoreCase))
+                return ExecuteSts(args);
+
             return CommandResult.Fail("未知子命令，请使用 esscmd help 查看用法");
         }
 
@@ -91,6 +94,11 @@ namespace EssSimulator.Display
                 "  dg emergency                    // 柴发紧急停机（分闸停机并锁存急停）",
                 "  dg fault <枚举名>               // 注入故障/告警，如 LowOilPressure、FuelLow",
                 "  dg reconnect                    // 孤岛带载且条件满足后请求同期回并主断",
+                "  sts list|status                 // 列出已配置 STS/查看支路快照（如 sts sts1 status）",
+                "  sts <id> transfer A|B           // 人工转电，先断后合；等待目标合格且允许接载",
+                "  sts <id> open|reset|trip        // 断开保持 / 复位锁存 / 故障锁存",
+                "  sts <id> auto on|off            // 允许/禁止失格自动切换",
+                "  sts <id> retransfer on|off      // 允许/禁止首选恢复自动回切",
                 "",
                 "说明:",
                 "  - link off：关闭 TCP 监听，模拟通信中断；与 setbms power 无关",
@@ -535,6 +543,81 @@ namespace EssSimulator.Display
             }
 
             return CommandResult.Fail(usage);
+        }
+
+        private static CommandResult ExecuteSts(string[] args)
+        {
+            const string usage = "用法: esscmd sts list\n      esscmd sts <id> status\n      esscmd sts <id> transfer A|B\n      esscmd sts <id> open|reset|trip\n      esscmd sts <id> auto on|off\n      esscmd sts <id> retransfer on|off";
+            if (args.Length == 2 && args[1].Equals("list", StringComparison.OrdinalIgnoreCase))
+            {
+                var ess = SimulatorHost.Instance.TryGetEss();
+                if (ess == null)
+                    return CommandResult.Fail("找不到 ess 模型，请确认仿真已启动");
+                if (ess.StsBranches.Count == 0)
+                    return CommandResult.Ok("当前工程未配置 STS 支路");
+                var lines = ess.StsBranches.Select(b =>
+                {
+                    var s = b.GetSnapshot().Device;
+                    return $"{b.BranchId}: state={s.RunState} active={s.ActiveSource} pending={s.PendingSource} preferred={s.PreferredSource} output={s.OutputActivePowerKw:F1}kW";
+                });
+                return CommandResult.Ok(string.Join(Environment.NewLine, lines));
+            }
+
+            if (args.Length < 3)
+                return CommandResult.Fail(usage);
+
+            string id = args[1];
+            string action = args[2].ToLowerInvariant();
+            string message = string.Empty;
+            bool ok;
+            switch (action)
+            {
+                case "status":
+                {
+                    var ess = SimulatorHost.Instance.TryGetEss();
+                    if (ess == null || !ess.TryGetStsBranch(id, out var branch))
+                        return CommandResult.Fail($"未配置 STS 支路：{id}");
+                    var s = branch.GetSnapshot();
+                    return CommandResult.Ok(
+                        $"STS {branch.BranchId}: state={s.Device.RunState} active={s.Device.ActiveSource} pending={s.Device.PendingSource} " +
+                        $"sourceA={s.Device.SourceA.IsQualified}/{s.Device.SourceA.CanAcceptLoad} " +
+                        $"sourceB={s.Device.SourceB.IsQualified}/{s.Device.SourceB.CanAcceptLoad} " +
+                        $"output={s.Device.OutputLineVoltageV:F1}V {s.Device.OutputFrequencyHz:F2}Hz {s.Device.OutputActivePowerKw:F1}kW " +
+                        $"unserved={s.Allocation.UnservedActivePowerKw:F1}kW alarms={s.Device.Alarms}");
+                }
+                case "transfer":
+                    if (args.Length != 4)
+                        return CommandResult.Fail("用法: esscmd sts <id> transfer A|B");
+                    ok = DeviceControlFacade.TryTransferSts(id, args[3], out message);
+                    break;
+                case "open":
+                    if (args.Length != 3) return CommandResult.Fail("用法: esscmd sts <id> open");
+                    ok = DeviceControlFacade.TryOpenSts(id, out message);
+                    break;
+                case "reset":
+                    if (args.Length != 3) return CommandResult.Fail("用法: esscmd sts <id> reset");
+                    ok = DeviceControlFacade.TryResetSts(id, out message);
+                    break;
+                case "trip":
+                case "emergency":
+                    if (args.Length != 3) return CommandResult.Fail("用法: esscmd sts <id> trip");
+                    ok = DeviceControlFacade.TryTripSts(id, out message);
+                    break;
+                case "auto":
+                case "retransfer":
+                {
+                    if (args.Length != 4 || !TryParseLinkState(args[3], out bool enabled, out var stateMessage))
+                        return CommandResult.Fail($"用法: esscmd sts <id> {action} on|off");
+                    ok = action == "auto"
+                        ? DeviceControlFacade.TrySetStsAutoTransfer(id, enabled, out message)
+                        : DeviceControlFacade.TrySetStsAutoRetransfer(id, enabled, out message);
+                    break;
+                }
+                default:
+                    return CommandResult.Fail(usage);
+            }
+
+            return ok ? CommandResult.Ok($"执行成功: {message}") : CommandResult.Fail($"操作失败: {message}");
         }
 
         private static CommandResult ExecuteSetPvInverter(int pv1Based, string[] args)
