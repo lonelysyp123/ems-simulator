@@ -1,0 +1,35 @@
+FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
+4,0,u16,16,RunState,1,"STS运行状态(0断开 1 A路供电 2 B路供电 3故障锁存)",0
+4,1,u16,16,ActiveSource,1,"实际供电电源(0无 1 A 2 B)",0
+4,2,u16,16,PreferredSource,1,"首选电源(1 A 2 B)",0
+4,3,u16,16,PendingSource,1,"待投入电源(0无 1 A 2 B)",0
+4,4,u16,16,AutoTransferEnabled,1,"允许电源失格自动切换(1是 0否)",0
+4,5,u16,16,AutoRetransferEnabled,1,"允许首选电源恢复自动回切(1是 0否)",0
+4,6,u16,16,HoldOpen,1,"人工断开保持(1是 0否)",0
+4,7,u16,16,AlarmWord,1,"告警字(Bit0当前/上一供电失格 Bit1故障锁存)",0
+4,8,u16,16,TransferCount,1,"A/B实际电源切换次数(饱和u16)",0
+4,9,u16,16,SourceAQualified,1,"A路电压频率合格(1是 0否)",0
+4,10,u16,16,SourceBQualified,1,"B路电压频率合格(1是 0否)",0
+4,11,u16,16,SourceACanAcceptLoad,1,"A路允许接载(1是 0否)",0
+4,12,u16,16,SourceBCanAcceptLoad,1,"B路允许接载(1是 0否；柴发孤岛由站级容量校核)",0
+4,14,float,32,OutputVoltageV,1,"STS输出线电压(V)",0
+4,16,float,32,OutputFrequencyHz,1,"STS输出频率(Hz)",0
+4,18,float,32,OutputCurrentA,1,"STS输出线电流(A)",0
+4,20,float,32,OutputActivePowerKw,1,"输送到受保护负载的有功(kW)",0
+4,22,float,32,OutputReactivePowerKvar,1,"受保护负载无功(kvar)",0
+4,24,float,32,InputActivePowerKw,1,"从当前电源取用有功，含STS损耗(kW)",0
+4,26,float,32,LossKw,1,"STS导通损耗(kW)",0
+4,28,float,32,UnservedActivePowerKw,1,"断开/失电时未供受保护负载有功(kW)",0
+4,30,float,32,SourceAVoltageV,1,"A路实测线电压(V)",0
+4,32,float,32,SourceAFrequencyHz,1,"A路实测频率(Hz)",0
+4,34,float,32,SourceBVoltageV,1,"B路实测线电压(V)",0
+4,36,float,32,SourceBFrequencyHz,1,"B路实测频率(Hz)",0
+6,0,u16,16,TripCommand,1,"故障锁存(写1触发,优先执行并自动复位0)",0
+6,1,u16,16,OpenCommand,1,"断开并保持(写1触发,自动复位0)",0
+6,2,u16,16,ResetCommand,1,"复位告警和锁存但保持断开(写1触发,自动复位0)",0
+6,3,u16,16,TransferACommand,1,"人工转A(写1触发,自动复位0)",0
+6,4,u16,16,TransferBCommand,1,"人工转B(写1触发,自动复位0)",0
+6,5,u16,16,AutoTransferEnableCommand,1,"使能自动切换(写1触发,自动复位0)",0
+6,6,u16,16,AutoTransferDisableCommand,1,"关闭自动切换(写1触发,自动复位0)",0
+6,7,u16,16,AutoRetransferEnableCommand,1,"使能自动回切(写1触发,自动复位0)",0
+6,8,u16,16,AutoRetransferDisableCommand,1,"关闭自动回切(写1触发,自动复位0)",0

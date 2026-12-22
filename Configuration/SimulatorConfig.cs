@@ -240,6 +240,12 @@ namespace EssSimulator.Configuration
 
         /// <summary>柴发端口步长（为后续多台预留）。</summary>
         public int DgPortStep { get; set; } = 1;
+
+        /// <summary>STS 静态转换开关 Modbus TCP 基础端口（每台 STS 支路一路，simStsN）。</summary>
+        public int BaseStsModbusPort { get; set; } = 2501;
+
+        /// <summary>STS 端口步长。</summary>
+        public int StsPortStep { get; set; } = 1;
     }
 
     /// <summary>组态三相断路器在协议层的角色。</summary>

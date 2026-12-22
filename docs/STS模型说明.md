@@ -1,6 +1,6 @@
 # STS 静态转换开关模型说明（核心模型阶段）
 
-> **当前状态：设备核心模型、供电分区协调、径向潮流支路、运行时配置、本地 HTTP 接口、Web STS 页面及柴油机单源 B 区适配已实现；组态图元和独立 Modbus 点表尚未接入。**
+> **当前状态：设备核心模型、供电分区协调、径向潮流支路、运行时配置、本地 HTTP 接口、Web STS 页面、柴油机单源 B 区适配、`esscmd sts` 与独立 Modbus 从站已实现；组态图元尚未接入。**
 > 柴发工程可把 A 源接 `BUS_35_MAINS`（市电侧 35 kV 等值检测点）、B 源接 `BUS_35`（柴发孤岛母线），由 B 区在柴发孤岛带载且容量允许时给出接载许可；仍不支持柴油机＋储能的联合构网调度。
 
 ## 1. 首版范围
@@ -120,13 +120,29 @@
 - `POST /api/sts/{id}/open|reset|trip`；
 - `POST /api/sts/{id}/auto-transfer`、`POST /api/sts/{id}/auto-retransfer`，请求体 `{"enabled":true|false}`。
 
-控制命令统一走 `DeviceControlFacade.Try*Sts` 并受 `ExternalControlGate` 限制。命令回执只说明受理，实际接通以 `GET /api/sts` 的设备快照为准。侧栏「STS 静态转换开关」页面（`/sts`）轮询显示每台支路的 A/B 合格与接载许可、当前供电、输出量、告警和四档档案，并可发起同样的命令。页面不创建支路，也不能写入 B 接载许可；当前没有 `esscmd` 子命令和 STS Modbus 点表。
+控制命令统一走 `DeviceControlFacade.Try*Sts` 并受 `ExternalControlGate` 限制。命令回执只说明受理，实际接通以 `GET /api/sts` 的设备快照为准；快照在读取时按当前设备状态重新计算归属，不等待下一步电气周期才反映断开。侧栏「STS 静态转换开关」页面（`/sts`）轮询显示每台支路的 A/B 合格与接载许可、当前供电、输出量、告警和四档档案，并可发起同样的命令。页面不创建支路，也不能写入 B 接载许可。
+
+`esscmd` 控制入口：
+
+```text
+esscmd sts list
+esscmd sts <id> status
+esscmd sts <id> transfer A|B
+esscmd sts <id> open|reset|trip
+esscmd sts <id> auto on|off
+esscmd sts <id> retransfer on|off
+```
+
+每台运行时支路按配置顺序注册独立 Modbus TCP 从站 `simStsN`，点表为 `pointmaps/models/sts/standard/sts.csv`（类型 `sts`）。默认基础端口 `Protocol.BaseStsModbusPort=2501`，按 `StsPortStep=1` 递增，可在「协议端口」页单独覆盖。与柴发单台从站 `simDg1` 分属不同端口。
+
+- FC4 只读遥测：运行状态、实际/首选/待投电源、自动切换与回切使能、人工断开保持、告警字、切换次数、A/B 合格与接载许可、输出电压/频率/电流/有功/无功、取用有功、损耗、未供电负载及两路输入电压频率。
+- FC6 脉冲遥控地址 0～8：`TripCommand`、`OpenCommand`、`ResetCommand`、`TransferACommand`、`TransferBCommand`、`AutoTransferEnableCommand`、`AutoTransferDisableCommand`、`AutoRetransferEnableCommand`、`AutoRetransferDisableCommand`。写 1 触发，若存在任一非零命令则整批复位为 0；多个命令同时为 1 按上面顺序只执行最前一个，只有 1 触发动作。命令仍经过 `DeviceControlFacade`，不直接写状态位。遥测与命令分别占 FC4/FC6 地址空间，允许各自从 0 开始。
 
 ## 7. 当前未实现
 
 - 柴油机＋储能联合构网的实际功率分配/SOC 与 BMS 限流约束（已支持柴油机单源 B 区和 PCS 已构网时的互斥/跟网，不等同于联合调度）；
 - 组态 `sts` 图元、拓扑校验和四档母线电压档案约束；
-- `esscmd` 子命令、独立协议 DTO、Modbus 厂商点表；
+- 现场厂商 STS 专属 Modbus 点表（当前 `standard/sts.csv` 为项目通用独立点表，不代表任何厂商寄存器）；
 - 自动回切所需的真实同期条件（当前不计算两路相角差，回切依靠 B 区 `CanAcceptLoad` 许可）；
 - 过载反时限、晶闸管开路/短路故障注入、超温、机械检修旁路与隔离联锁、现场共用母联闭锁；
 - 暂态电流、电压跌落、电动机残压和毫秒切换波形。模型是准稳态选择/联调模型。
@@ -139,6 +155,7 @@
 - `EssSimulator.Tests/Sts/StsProtectedLoadBranchTests.cs`：同档母线校验、负载只进入选中母线、失电等待 B 接载后归属切换，以及 `SolveCycle` 调用顺序。
 - `EssSimulator.Tests/Sts/StsRuntimeIntegrationTests.cs`：运行时配置挂接、非法配置拒绝、B 接载许可默认不可用及运行中注册。
 - `EssSimulator.Tests/Sts/StsControlFacadeTests.cs`：控制门面、外部控制权拦截、无配置拒绝和命令状态反馈。
+- `EssSimulator.Tests/Protocol/StsModbusTests.cs`：点表地址与读写功能码、每支路端口计划、模拟量写出、脉冲自动复位、多命令优先级及通过门面改变物理通路。
 - `EssSimulator.Tests/Sts/StsDieselIslandIntegrationTests.cs`：柴发 B 区自动注册接载许可、主断隔离后 A→B 转移、容量不足拒绝 B、V/f 母线及有功账本；B 路带载后柴发过载先切可调岛负荷、仍不足自动退出 B 并在 A 恢复后回切。
 - `Web/src/views/StsView.vue`：状态/档案页面；`cd Web && npm run build` 已通过。
 

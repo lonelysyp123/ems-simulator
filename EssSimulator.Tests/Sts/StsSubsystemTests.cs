@@ -84,6 +84,10 @@ public class StsSubsystemTests
 
         Assert.True(subsystem.Device.Open().Accepted);
         Assert.Equal(StsRunState.Isolated, subsystem.Device.GetSnapshot().RunState);
+        var immediate = subsystem.GetSnapshot();
+        Assert.Equal(StsRunState.Isolated, immediate.Device.RunState);
+        Assert.Equal(0, immediate.Allocation.SourceA.ActivePowerKw);
+        Assert.Equal(100, immediate.Allocation.UnservedActivePowerKw);
         var held = subsystem.Step(T0.AddSeconds(1), TimeSpan.FromSeconds(1), 100);
         Assert.Equal(StsRunState.Isolated, held.Device.RunState);
         Assert.Equal(0, held.Allocation.SourceA.ActivePowerKw);

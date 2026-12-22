@@ -415,6 +415,7 @@ namespace EssSimulator
             builder.Services.AddHostedService<ModbusHostedService>();
             builder.Services.AddHostedService<MvBreakerHostedService>();
             builder.Services.AddHostedService<EssSimulator.Protocol.Modbus.DieselGeneratorModbusHostedService>();
+            builder.Services.AddHostedService<EssSimulator.Protocol.Modbus.StsModbusHostedService>();
             builder.Services.AddHostedService<EssSimulator.Protocol.Iec61850.Iec61850HostedService>();
             builder.Services.AddHostedService<EssSimulator.Protocol.Ptp.PtpHostedService>();
             if (builder.Configuration.GetSection(SimulatorConfig.Section)
