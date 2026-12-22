@@ -9,7 +9,7 @@
 - 首版只做主电源选择、先断后合、投入/退出判据和按故障选择。它不启动柴发、不控制 PCS 构网、不在 A/B 之间分配有功无功，也不模拟晶闸管换流波形。
 - A 区可为市电电源分区（柴发工程使用 `BUS_35_MAINS` 等值检测母线）；B 区可由柴发孤岛 V/f 电源分区提供。STS 只消费 B 区给出的读数：
   `IsEnergized / LineVoltageV / FrequencyHz / CanAcceptLoad`。当前 B 区的柴油机单源适配已实现，PCS＋储能联合构网与功率调度尚未实现。
-- `CanAcceptLoad` 是接载许可，只在选择要**投入**一路时检查；已经接通的电源是否保持，由电压、频率合格状态决定。B 区应先按自身 PCS、柴发、SOC 和余量计算该许可，不能只写一个调试布尔值。
+- `CanAcceptLoad` 是接载许可，只在选择要**投入**一路时检查；已经接通的电源是否保持，由电压、频率合格状态决定。B 区应先按自身 PCS、柴发、SOC 和余量计算该许可，不能只写一个调试布尔值。上游容量不足时集成层可调用内部容量退出入口主动断开 B 路，不由 STS 自行轮询该许可。
 
 ## 2. 四档电压档案
 
@@ -51,6 +51,7 @@
 
 - `RequestTransfer(A|B)`：人工转电，同时把目标置为首选；先立即断开当前通路，再等待目标合格及允许接载。目标不可用时保持断开，不回显为已接通。
 - `Open()`：断开并保持，不自动重连。
+- 容量不足保护（内部由上游分区调用）：`RequestAutomaticCapacityTransfer(A)` 立即断开当前 B 路并把 A 设为待投首选，`LastTransitionReason=AutomaticCapacityTransfer`；A 合格且允许接载后按正常先断后合投入。该动作不等同于人工转电，也不会由 STS 自身判断柴油机容量。
 - `SetAutoTransfer(bool)`：允许或禁止自动切换；禁止自动不会取消已经受理的人工转电。
 - `SetAutoRetransfer(bool)`：允许或禁止自动回切。
 - `Trip()`：急停/内部故障立即断开并锁存 `LockedOut`、`EmergencyTrip`，必须 `Reset()`。
@@ -138,7 +139,7 @@
 - `EssSimulator.Tests/Sts/StsProtectedLoadBranchTests.cs`：同档母线校验、负载只进入选中母线、失电等待 B 接载后归属切换，以及 `SolveCycle` 调用顺序。
 - `EssSimulator.Tests/Sts/StsRuntimeIntegrationTests.cs`：运行时配置挂接、非法配置拒绝、B 接载许可默认不可用及运行中注册。
 - `EssSimulator.Tests/Sts/StsControlFacadeTests.cs`：控制门面、外部控制权拦截、无配置拒绝和命令状态反馈。
-- `EssSimulator.Tests/Sts/StsDieselIslandIntegrationTests.cs`：柴发 B 区自动注册接载许可、主断隔离后 A→B 转移、容量不足拒绝 B、V/f 母线及有功账本。
+- `EssSimulator.Tests/Sts/StsDieselIslandIntegrationTests.cs`：柴发 B 区自动注册接载许可、主断隔离后 A→B 转移、容量不足拒绝 B、V/f 母线及有功账本；B 路带载后柴发过载先切可调岛负荷、仍不足自动退出 B 并在 A 恢复后回切。
 - `Web/src/views/StsView.vue`：状态/档案页面；`cd Web && npm run build` 已通过。
 
 本环境 `dotnet test` 的 VSTest testhost 在启动时因父进程句柄访问被拒（Win32 错误 5）无法运行；同一编译产物已用 xUnit 控制台 runner 跑通上述 STS 测试。全量测试与平台验证需在可运行 VSTest 的环境补跑。

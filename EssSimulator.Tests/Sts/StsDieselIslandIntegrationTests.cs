@@ -8,7 +8,7 @@ namespace EssSimulator.Tests.Sts;
 
 public class StsDieselIslandIntegrationTests
 {
-    private static EnergyStorageSystem CreateEss()
+    private static EnergyStorageSystem CreateEss(bool withIslandLoads = false)
     {
         var cfg = new SimulatorConfig
         {
@@ -52,6 +52,16 @@ public class StsDieselIslandIntegrationTests
                 }
             }
         };
+        if (withIslandLoads)
+        {
+            // 先让 STS B 路建立供电，再按延时投入可切岛负荷，检验后续过载的切除顺序。
+            cfg.DieselGenerator.IslandLoadPickupDelaySec = 1.0;
+            cfg.IslandLoads = new List<IslandLoadConfig>
+            {
+                new() { Id = "L1-critical", Name = "控制负荷", Priority = 1, ActivePowerKw = 200 },
+                new() { Id = "L2-process", Name = "工艺负荷", Priority = 2, ActivePowerKw = 300 }
+            };
+        }
         var ess = new EnergyStorageSystem(
             cfg,
             new PcsPhysicalConfig(),
@@ -165,5 +175,89 @@ public class StsDieselIslandIntegrationTests
         Assert.Equal(DieselGeneratorRunState.Islanded, smallDg.GetSnapshot().RunState);
         Assert.NotEqual(StsRunState.OnB, smallBranch.GetSnapshot().Device.RunState);
         Assert.Equal(0, smallBranch.GetSnapshot().Allocation.SourceB.ActivePowerKw);
+    }
+
+    [Fact]
+    public void DieselIslandOverload_WhileStsOnB_ShedsStsThenRestoresOnA()
+    {
+        using var ess = CreateEss();
+        var dg = ess.DieselGenerator!;
+        var branch = Assert.Single(ess.StsBranches);
+        var time = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc);
+
+        Assert.True(dg.TryStart(out _));
+        for (int i = 0; i < 8 && branch.GetSnapshot().Device.ActiveSource != StsSourceId.A; i++)
+            time = Step(ess, time);
+        Assert.Equal(StsSourceId.A, branch.GetSnapshot().Device.ActiveSource);
+
+        ess.SetMainBreakerClosed(false);
+        for (int i = 0; i < 80 && branch.GetSnapshot().Device.ActiveSource != StsSourceId.B; i++)
+            time = Step(ess, time);
+        Assert.Equal(StsSourceId.B, branch.GetSnapshot().Device.ActiveSource);
+        Assert.False(dg.GetSnapshot().IslandOverload);
+
+        // 柴发 1000 kW；站用基础负荷升至 700 kW 后，与 STS B 路 600 kW 合计超过有功上限。
+        ess.SetLoadCharacteristic("activePower", -700);
+        time = Step(ess, time);
+
+        var branchSnap = branch.GetSnapshot();
+        Assert.Equal(StsRunState.Isolated, branchSnap.Device.RunState);
+        Assert.Equal(StsSourceId.None, branchSnap.Device.ActiveSource);
+        Assert.Equal(StsSourceId.A, branchSnap.Device.PendingSource);
+        Assert.Equal(StsTransitionReason.AutomaticCapacityTransfer, branchSnap.Device.LastTransitionReason);
+        Assert.Equal(0, branchSnap.Allocation.SourceB.ActivePowerKw);
+        Assert.Equal(0, branchSnap.Allocation.SourceA.ActivePowerKw);
+        Assert.Equal(600, branchSnap.Allocation.UnservedActivePowerKw, 6);
+
+        var dgSnap = dg.GetSnapshot();
+        Assert.True(dgSnap.IslandGridForming);
+        Assert.Equal(DieselGeneratorRunState.Islanded, dgSnap.RunState);
+        Assert.Equal(700, dgSnap.IslandDemandActivePowerKw, 6);
+        Assert.Equal(700, dgSnap.OutputActivePowerKw, 6);
+        Assert.False(dgSnap.IslandOverload);
+
+        // A 源恢复后，STS 按容量保护原因自动回切 A，而不是把 B 负载重新接回柴油机。
+        ess.SetMainBreakerClosed(true);
+        for (int i = 0; i < 30 && branch.GetSnapshot().Device.ActiveSource != StsSourceId.A; i++)
+            time = Step(ess, time);
+        var restored = branch.GetSnapshot();
+        Assert.Equal(StsSourceId.A, restored.Device.ActiveSource);
+        Assert.Equal(StsRunState.OnA, restored.Device.RunState);
+        Assert.Equal(StsTransitionReason.AutomaticCapacityTransfer, restored.Device.LastTransitionReason);
+        Assert.Equal(600, restored.Allocation.SourceA.ActivePowerKw, 6);
+    }
+
+    [Fact]
+    public void DieselIslandOverload_ShedsAdjustableIslandLoadBeforeStsB()
+    {
+        using var ess = CreateEss(withIslandLoads: true);
+        var dg = ess.DieselGenerator!;
+        var branch = Assert.Single(ess.StsBranches);
+        var time = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc);
+
+        Assert.True(dg.TryStart(out _));
+        for (int i = 0; i < 8 && branch.GetSnapshot().Device.ActiveSource != StsSourceId.A; i++)
+            time = Step(ess, time);
+
+        ess.SetMainBreakerClosed(false);
+        for (int i = 0; i < 80 && branch.GetSnapshot().Device.ActiveSource != StsSourceId.B; i++)
+            time = Step(ess, time);
+        Assert.Equal(StsSourceId.B, branch.GetSnapshot().Device.ActiveSource);
+        // 留出后续节拍完成岛侧负荷按容量投入/切除。
+        for (int i = 0; i < 12 && !ess.GetIslandLoadSnapshots().Any(l => l.IsConnected); i++)
+            time = Step(ess, time);
+        time = Step(ess, time);
+
+        var branchSnap = branch.GetSnapshot();
+        Assert.Equal(StsSourceId.B, branchSnap.Device.ActiveSource);
+        Assert.Equal(600, branchSnap.Allocation.SourceB.ActivePowerKw, 6);
+
+        var loads = ess.GetIslandLoadSnapshots().ToDictionary(l => l.Id);
+        Assert.True(loads["L1-critical"].IsConnected);
+        Assert.False(loads["L2-process"].IsConnected);
+        var dgSnap = dg.GetSnapshot();
+        Assert.Equal(800, dgSnap.IslandDemandActivePowerKw, 6);
+        Assert.Equal(800, dgSnap.OutputActivePowerKw, 6);
+        Assert.False(dgSnap.IslandOverload);
     }
 }
