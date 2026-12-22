@@ -54,6 +54,27 @@ export async function postDieselPower(activePowerKw, reactivePowerKvar) {
 }
 export async function postDpcTest(name) { return (await api.post(`/dpctest/${name}`)).data }
 
+export async function getSts() { return (await api.get('/sts')).data }
+export async function getStsProfiles() { return (await api.get('/sts/profiles')).data }
+export async function postStsTransfer(id, source) {
+  return (await api.post(`/sts/${encodeURIComponent(id)}/transfer`, { source })).data
+}
+export async function postStsOpen(id) {
+  return (await api.post(`/sts/${encodeURIComponent(id)}/open`)).data
+}
+export async function postStsReset(id) {
+  return (await api.post(`/sts/${encodeURIComponent(id)}/reset`)).data
+}
+export async function postStsTrip(id) {
+  return (await api.post(`/sts/${encodeURIComponent(id)}/trip`)).data
+}
+export async function postStsAutoTransfer(id, enabled) {
+  return (await api.post(`/sts/${encodeURIComponent(id)}/auto-transfer`, { enabled })).data
+}
+export async function postStsAutoRetransfer(id, enabled) {
+  return (await api.post(`/sts/${encodeURIComponent(id)}/auto-retransfer`, { enabled })).data
+}
+
 export async function getDroopSliceStatus() { return (await api.get('/droop-slices/status')).data }
 export async function getDroopSlices(limit = 100, offset = 0) {
   return (await api.get('/droop-slices', { params: { limit, offset } })).data

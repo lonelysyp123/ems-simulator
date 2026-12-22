@@ -1,6 +1,6 @@
 # STS 静态转换开关模型说明（核心模型阶段）
 
-> **当前状态：设备核心模型、供电分区协调、径向潮流支路、运行时配置和本地 HTTP 接口已实现；真实 B 区适配、组态、Modbus 点表和界面尚未接入。**
+> **当前状态：设备核心模型、供电分区协调、径向潮流支路、运行时配置、本地 HTTP 接口和 Web STS 页面已实现；真实 B 区适配、组态和 Modbus 点表尚未接入。**
 > 目前已可由供电分区适配层提交两路实际电压/频率/接载许可来驱动，并输出快照与功率归属；真实 B 区（柴发＋储能）仍在并行开发，不能把当前模型当作已经完成了 A/B 两座真实电源的潮流联调。
 
 ## 1. 首版范围
@@ -119,13 +119,13 @@
 - `POST /api/sts/{id}/open|reset|trip`；
 - `POST /api/sts/{id}/auto-transfer`、`POST /api/sts/{id}/auto-retransfer`，请求体 `{"enabled":true|false}`。
 
-控制命令统一走 `DeviceControlFacade.Try*Sts` 并受 `ExternalControlGate` 限制。命令回执只说明受理，实际接通以 `GET /api/sts` 的设备快照为准。当前没有 Web 页面、`esscmd` 子命令和 STS Modbus 点表。
+控制命令统一走 `DeviceControlFacade.Try*Sts` 并受 `ExternalControlGate` 限制。命令回执只说明受理，实际接通以 `GET /api/sts` 的设备快照为准。侧栏「STS 静态转换开关」页面（`/sts`）轮询显示每台支路的 A/B 合格与接载许可、当前供电、输出量、告警和四档档案，并可发起同样的命令。页面不创建支路，也不能写入 B 接载许可；当前没有 `esscmd` 子命令和 STS Modbus 点表。
 
 ## 7. 当前未实现
 
 - 市电/柴发＋储能的实际电源分区适配（配置已可引用现有母线，但 B 区的真实 U/f 与容量许可仍待上游实现）；
 - 组态 `sts` 图元、拓扑校验和四档母线电压档案约束；
-- Web 展示、命令/协议 DTO、Modbus 厂商点表；
+- `esscmd` 子命令、独立协议 DTO、Modbus 厂商点表；
 - 自动回切所需的真实同期条件（当前不计算两路相角差，回切依靠 B 区 `CanAcceptLoad` 许可）；
 - 过载反时限、晶闸管开路/短路故障注入、超温、机械检修旁路与隔离联锁、现场共用母联闭锁；
 - 暂态电流、电压跌落、电动机残压和毫秒切换波形。模型是准稳态选择/联调模型。
@@ -138,5 +138,6 @@
 - `EssSimulator.Tests/Sts/StsProtectedLoadBranchTests.cs`：同档母线校验、负载只进入选中母线、失电等待 B 接载后归属切换，以及 `SolveCycle` 调用顺序。
 - `EssSimulator.Tests/Sts/StsRuntimeIntegrationTests.cs`：运行时配置挂接、非法配置拒绝、B 接载许可默认不可用及运行中注册。
 - `EssSimulator.Tests/Sts/StsControlFacadeTests.cs`：控制门面、外部控制权拦截、无配置拒绝和命令状态反馈。
+- `Web/src/views/StsView.vue`：状态/档案页面；`cd Web && npm run build` 已通过。
 
 本环境 `dotnet test` 的 VSTest testhost 在启动时因父进程句柄访问被拒（Win32 错误 5）无法运行；同一编译产物已用 xUnit 控制台 runner 跑通上述 STS 测试。全量测试与平台验证需在可运行 VSTest 的环境补跑。
