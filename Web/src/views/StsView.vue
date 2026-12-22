@@ -158,7 +158,7 @@ let timer = null
 
 const STATE_LABELS = ['断开', 'A 路供电', 'B 路供电', '故障锁存']
 const STATE_TYPES = ['info', 'success', 'success', 'danger']
-const REASON_LABELS = ['无', '首次自动投入', '人工转电', '电源失格自动切换', '首选恢复自动回切', '人工断开', '故障锁存', '复位']
+const REASON_LABELS = ['无', '首次自动投入', '人工转电', '电源失格自动切换', '首选恢复自动回切', '人工断开', '故障锁存', '复位', '容量不足自动退出']
 const PROFILE_NAMES = { 'lv-380': '380 V 低压', 'lv-690': '690 V 低压', 'mv-10k': '10 kV 中压', 'mv-35k': '35 kV 中压' }
 const ALARM_BITS = [[1, '供电电源失格'], [2, '故障锁存']]
 

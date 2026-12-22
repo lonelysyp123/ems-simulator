@@ -1,6 +1,7 @@
 using EssSimulator.Core;
 using EssSimulator.Display;
 using EssSimulator.EssDeviceSimModel;
+using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.EssSimModelApi.EnergyManagementSystem;
 
 namespace EssSimulator.EssSimModelApi.Mappers
@@ -76,6 +77,24 @@ namespace EssSimulator.EssSimModelApi.Mappers
             {
                 message = "找不到 ess 模型，请确认仿真已启动";
                 return false;
+            }
+
+            if (closed && !ess.IsMainBreakerClosed)
+            {
+                var diesel = ess.DieselGenerator?.GetSnapshot();
+                if (diesel is
+                    {
+                        EnableIslandMode: true,
+                        RunState: DieselGeneratorRunState.Islanded,
+                        IslandGridForming: true,
+                        ReconnectReady: false
+                    })
+                {
+                    message =
+                        $"柴发孤岛构网中，未满足市电恢复/同期条件（恢复确认已累计 {diesel.GridRestoreElapsedSec:0.0} s，"
+                        + $"相角差 {diesel.PhaseAngleErrorDeg:0.0}°），禁止合主断；请先确认同期或使用 dg reconnect";
+                    return false;
+                }
             }
 
             ess.SetMainBreakerClosed(closed);

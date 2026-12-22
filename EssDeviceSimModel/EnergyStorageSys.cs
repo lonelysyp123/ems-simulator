@@ -44,6 +44,8 @@ namespace EssSimulator.EssDeviceSimModel
         private readonly List<StsProtectedLoadBranch> _stsBranches = new();
         private readonly ConcurrentDictionary<string, Func<bool>> _stsSourceBAcceptance =
             new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _dieselManagedStsBranches =
+            new(StringComparer.OrdinalIgnoreCase);
         private readonly List<IslandLoadBranch> _islandLoads = new();
         private double _islandLoadPickupClockSec;
         private double _islandLoadNextPickupSec;
@@ -316,6 +318,7 @@ namespace EssSimulator.EssDeviceSimModel
             if (string.IsNullOrWhiteSpace(branchId)
                 || !_stsBranches.Any(b => string.Equals(b.BranchId, branchId, StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException($"未配置 STS 支路：{branchId}", nameof(branchId));
+            _dieselManagedStsBranches.Remove(branchId);
             if (acceptance == null)
                 _stsSourceBAcceptance.TryRemove(branchId, out _);
             else
@@ -361,6 +364,7 @@ namespace EssSimulator.EssDeviceSimModel
                         RuntimeBusIds.Station35, StringComparison.Ordinal))
                 {
                     _stsSourceBAcceptance[branchId] = () => CanDieselAcceptStsLoad(branch);
+                    _dieselManagedStsBranches.Add(branchId);
                 }
             }
         }
@@ -453,6 +457,7 @@ namespace EssSimulator.EssDeviceSimModel
             UpdateIslandLoadController(elapsed);
             (demandP, demandQ) = GetDieselIslandDemand();
             dg.SetIslandLoadDemand(demandP, demandQ);
+            RelieveDieselIslandOverloadOnSts(dg);
 
             if (dg.ConsumeGridReconnectRequest())
                 SetMainBreakerClosed(true);
@@ -506,6 +511,55 @@ namespace EssSimulator.EssDeviceSimModel
                 reactive += branch.ProtectedLoadReactivePowerKvar;
             }
             return DieselIslandCapacityFit(active, reactive, dg);
+        }
+
+        /// <summary>
+        /// 可投切 IslandLoads 已经按优先级切至最小后，柴发仍过载时，自动断开由柴发 B 许可接入的
+        /// STS 支路并等待 A 电源。只处理由站级默认注册的支路，不覆盖调用方 Register 的自定义许可。
+        /// </summary>
+        private void RelieveDieselIslandOverloadOnSts(DieselGeneratorDevice dg)
+        {
+            if (_dieselManagedStsBranches.Count == 0)
+                return;
+
+            var snap = dg.GetSnapshot();
+            if (!snap.IslandGridForming
+                || snap.RunState != DieselGeneratorRunState.Islanded
+                || !snap.IslandOverload)
+                return;
+
+            var (active, reactive) = GetDieselIslandDemand();
+            if (DieselIslandCapacityFit(active, reactive, dg))
+                return;
+
+            bool changed = false;
+            var candidates = _stsBranches
+                .Where(b => _dieselManagedStsBranches.Contains(b.BranchId))
+                .OrderByDescending(b => b.ProtectedLoadActivePowerKw)
+                .ThenBy(b => b.BranchId, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            foreach (var branch in candidates)
+            {
+                var device = branch.GetSnapshot().Device;
+                if (device.ActiveSource != StsSourceId.B)
+                    continue;
+
+                var allocation = branch.GetSnapshot().Allocation.SourceB;
+                var result = branch.Device.RequestAutomaticCapacityTransfer(
+                    StsSourceId.A,
+                    $"柴发容量不足：已断开 {branch.BranchId} 的 B 路，等待 A 电源合格后投入");
+                if (!result.Accepted)
+                    continue;
+
+                active -= allocation.ActivePowerKw;
+                reactive -= allocation.ReactivePowerKvar;
+                changed = true;
+                if (DieselIslandCapacityFit(active, reactive, dg))
+                    break;
+            }
+
+            if (changed)
+                dg.SetIslandLoadDemand(Math.Max(0, active), reactive);
         }
 
         private void UpdateIslandLoadController(TimeSpan elapsed)
