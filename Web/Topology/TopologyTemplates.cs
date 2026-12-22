@@ -648,7 +648,7 @@ namespace EssSimulator.Web.Topology
             Id = DieselGeneratorId,
             Name = "柴发机组（35 kV 并网）",
             Category = "电源",
-            Description = "单台 35 kV 并网柴发，AC 三相出口接 35 kV 母线。首版只并网发电：需要主断合闸、母线带电并满足同期条件，不转孤岛、不带孤岛负荷。工程最多放置一台。",
+            Description = "单台 35 kV 柴发，AC 三相出口接 35 kV 母线。默认只并网 PQ 发电；可启用失电转孤岛 V/f 带载（需先隔离主断、不自动启机）。工程最多放置一台。",
             IsVoltageSource = false,
             Ports =
             {
@@ -679,7 +679,23 @@ namespace EssSimulator.Web.Topology
                 new() { Key = "syncTimeoutSec", Label = "同期等待超时", Type = "number", Unit = "s", Min = 0, Description = "≤0 关闭" },
                 new() { Key = "unloadSec", Label = "停机减载时间", Type = "number", Unit = "s", Min = 0 },
                 new() { Key = "cooldownSec", Label = "停机冷却时间", Type = "number", Unit = "s", Min = 0 },
-                new() { Key = "reversePowerAlarmThresholdKw", Label = "逆功率告警阈值", Type = "number", Unit = "kW", Min = 0 }
+                new() { Key = "reversePowerAlarmThresholdKw", Label = "逆功率告警阈值", Type = "number", Unit = "kW", Min = 0 },
+                new() { Key = "enableIslandMode", Label = "允许失电转孤岛", Type = "boolean", Description = "主断已分且失电确认后自动建压带孤岛负荷；仍需先手动启动柴发，不自动启停" },
+                new() { Key = "islandLossConfirmSec", Label = "失电确认延时", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "islandVoltageRampSec", Label = "孤岛建压时间", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "islandVoltageMinPu", Label = "孤岛建压电压下限", Type = "number", Unit = "pu", Min = 0.1, Max = 1 },
+                new() { Key = "islandVoltageMaxPu", Label = "孤岛建压电压上限", Type = "number", Unit = "pu", Min = 1, Max = 2 },
+                new() { Key = "islandFrequencyMinHz", Label = "孤岛建压频率下限", Type = "number", Unit = "Hz", Min = 1 },
+                new() { Key = "islandFrequencyMaxHz", Label = "孤岛建压频率上限", Type = "number", Unit = "Hz", Min = 1 },
+                new() { Key = "islandBuildConfirmSec", Label = "孤岛建压确认", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "islandLoadPickupDelaySec", Label = "孤岛负荷首投延时", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "islandLoadPickupIntervalSec", Label = "孤岛负荷投入间隔", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "gridRestoreVoltageMinPu", Label = "市电恢复电压下限", Type = "number", Unit = "pu", Min = 0.1, Max = 1.5 },
+                new() { Key = "gridRestoreVoltageMaxPu", Label = "市电恢复电压上限", Type = "number", Unit = "pu", Min = 0.1, Max = 2 },
+                new() { Key = "gridRestoreFrequencyMinHz", Label = "市电恢复频率下限", Type = "number", Unit = "Hz", Min = 1 },
+                new() { Key = "gridRestoreFrequencyMaxHz", Label = "市电恢复频率上限", Type = "number", Unit = "Hz", Min = 1 },
+                new() { Key = "gridRestoreConfirmSec", Label = "市电恢复确认延时", Type = "number", Unit = "s", Min = 0 },
+                new() { Key = "autoReconnectOnGridRestore", Label = "满足条件自动回并主断", Type = "boolean", Description = "默认关闭；关闭时页面/命令在同期合格后手动请求回并。仍不自动停机" }
             },
             DefaultParameters = new Dictionary<string, object?>
             {
@@ -704,7 +720,23 @@ namespace EssSimulator.Web.Topology
                 ["syncTimeoutSec"] = 15d,
                 ["unloadSec"] = 30d,
                 ["cooldownSec"] = 60d,
-                ["reversePowerAlarmThresholdKw"] = 10d
+                ["reversePowerAlarmThresholdKw"] = 10d,
+                ["enableIslandMode"] = false,
+                ["islandLossConfirmSec"] = 0.5d,
+                ["islandVoltageRampSec"] = 1d,
+                ["islandVoltageMinPu"] = 0.95d,
+                ["islandVoltageMaxPu"] = 1.05d,
+                ["islandFrequencyMinHz"] = 49.5d,
+                ["islandFrequencyMaxHz"] = 50.5d,
+                ["islandBuildConfirmSec"] = 0.2d,
+                ["islandLoadPickupDelaySec"] = 1d,
+                ["islandLoadPickupIntervalSec"] = 0.5d,
+                ["gridRestoreVoltageMinPu"] = 0.9d,
+                ["gridRestoreVoltageMaxPu"] = 1.1d,
+                ["gridRestoreFrequencyMinHz"] = 49.5d,
+                ["gridRestoreFrequencyMaxHz"] = 50.5d,
+                ["gridRestoreConfirmSec"] = 5d,
+                ["autoReconnectOnGridRestore"] = false
             }
         };
 

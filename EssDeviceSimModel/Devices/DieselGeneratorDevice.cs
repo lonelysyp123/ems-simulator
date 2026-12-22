@@ -4,11 +4,11 @@ using EssSimulator.EssDeviceSimModel.Model;
 namespace EssSimulator.EssDeviceSimModel.Devices
 {
     /// <summary>
-    /// 单台 35 kV 并网柴发：准稳态 PQ 注入 + 启停/同期/减载时序。
-    /// 不实现构网、孤岛带载、黑启动；主断分闸或母线失压时只分出口断路器并冷却。
+    /// 单台 35 kV 柴发：并网 PQ 注入 + 启停/同期/减载时序；可选失电转孤岛 V/f 带载。
+    /// 未启用 Island 模式时保持旧保护行为：主断分闸或母线失压只分出口断路器并冷却。
     /// 所有可变状态由 <see cref="_gate"/> 保护，供仿真线程和 Web 控制线程共用。
     /// </summary>
-    public sealed class DieselGeneratorDevice
+    public sealed partial class DieselGeneratorDevice
     {
         private const double Epsilon = 1e-9;
         private const DieselGeneratorAlarm NonTripAlarms =
@@ -82,15 +82,38 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         }
 
         /// <summary>当前周期由站内母线采样得到的电压/频率与主断状态。</summary>
-        public void SetGridState(double busLineVoltageV, double frequencyHz, bool mainBreakerClosed)
+        public void SetGridState(
+            double busLineVoltageV,
+            double frequencyHz,
+            bool mainBreakerClosed,
+            double? utilityVoltagePu = null,
+            double? utilityFrequencyHz = null)
         {
             lock (_gate)
             {
                 _busLineVoltageV = double.IsFinite(busLineVoltageV) ? Math.Max(0, busLineVoltageV) : 0;
                 _frequencyHz = double.IsFinite(frequencyHz) ? Math.Max(0, frequencyHz) : 0;
+                _mainBreakerClosed = mainBreakerClosed;
                 _gridAvailable = mainBreakerClosed
                     && _busLineVoltageV > 1.0
                     && _frequencyHz > 1.0;
+
+                if (utilityVoltagePu.HasValue || utilityFrequencyHz.HasValue)
+                {
+                    _utilityVoltagePu = utilityVoltagePu is double pu && double.IsFinite(pu) ? Math.Max(0, pu) : 0;
+                    _utilityFrequencyHz = utilityFrequencyHz is double f && double.IsFinite(f) ? Math.Max(0, f) : 0;
+                }
+                else if (mainBreakerClosed)
+                {
+                    _utilityVoltagePu = _busLineVoltageV / Math.Max(1, _config.AcNominalLineVoltageV);
+                    _utilityFrequencyHz = _frequencyHz;
+                }
+                else
+                {
+                    _utilityVoltagePu = 0;
+                    _utilityFrequencyHz = 0;
+                }
+                _utilityAvailable = _utilityVoltagePu > 0.02 && _utilityFrequencyHz > 1.0;
             }
         }
 
@@ -126,6 +149,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 _closeRequested = false;
                 _syncQualifiedSec = 0;
                 _closeWaitSec = 0;
+                ResetIslandRuntime(false);
                 _rotorPhaseAngleDeg = NormalizeAngle(
                     _gridPhaseAngleDeg + _config.InitialPhaseAngleDeg);
                 _alarms = DieselGeneratorAlarm.None;
@@ -156,7 +180,26 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                         _reactiveOutputKvar = 0;
                         _closeRequested = false;
                         _syncQualifiedSec = 0;
+                        ResetIslandRuntime(false);
                         message = "启动过程中已停止柴油机";
+                        return true;
+                    case DieselGeneratorRunState.IslandForming:
+                        _runState = DieselGeneratorRunState.Stopped;
+                        _stateElapsedSec = 0;
+                        _engineRunning = false;
+                        _breakerClosed = false;
+                        _activeOutputKw = 0;
+                        _reactiveOutputKvar = 0;
+                        _generatorFrequencyHz = 0;
+                        ResetIslandRuntime(true);
+                        message = "孤岛建压过程中已停止柴油机";
+                        return true;
+                    case DieselGeneratorRunState.Islanded:
+                        _unloadStartActiveKw = Math.Max(0, _activeOutputKw);
+                        _unloadStartReactiveKvar = _reactiveOutputKvar;
+                        OpenBreakerToCooling();
+                        ResetIslandRuntime(true);
+                        message = "已退出孤岛带载，柴发进入冷却停机";
                         return true;
                     case DieselGeneratorRunState.Ready:
                         _closeRequested = false;
@@ -202,7 +245,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 }
                 if (!_gridAvailable)
                 {
-                    message = "主断未合或 35 kV 母线失压，禁止柴发合闸（首版不转孤岛）";
+                    message = "主断未合或 35 kV 母线失压，禁止柴发同期合闸；失电隔离后须由孤岛模式建压";
                     return false;
                 }
 
@@ -228,6 +271,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 }
 
                 OpenBreakerToCooling();
+                ResetIslandRuntime(true);
                 message = "柴发出口断路器已分闸，进入冷却";
                 return true;
             }
@@ -250,6 +294,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     _alarms = DieselGeneratorAlarm.None;
                     _generatorFrequencyHz = 0;
                     UpdateEffectiveTargets();
+                    ResetIslandRuntime(false);
                     message = "柴发故障已复位";
                     return true;
                 }
@@ -349,6 +394,12 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     case DieselGeneratorRunState.Cooling:
                         StepCooling(dt);
                         break;
+                    case DieselGeneratorRunState.IslandForming:
+                        StepIslandForming(dt);
+                        break;
+                    case DieselGeneratorRunState.Islanded:
+                        StepIslanded(dt);
+                        break;
                     default:
                         _activeOutputKw = 0;
                         _reactiveOutputKvar = 0;
@@ -372,7 +423,9 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     && _runState is DieselGeneratorRunState.Ready
                         or DieselGeneratorRunState.Connected
                         or DieselGeneratorRunState.Unloading
-                        or DieselGeneratorRunState.Cooling;
+                        or DieselGeneratorRunState.Cooling
+                        or DieselGeneratorRunState.IslandForming
+                        or DieselGeneratorRunState.Islanded;
                 return new DieselGeneratorSnapshot
                 {
                     DeviceId = DeviceId,
@@ -381,6 +434,9 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     EngineRunning = _engineRunning,
                     StartCompleted = startCompleted,
                     EmergencyStopActive = _alarms.HasFlag(DieselGeneratorAlarm.EmergencyStop),
+                    EnableIslandMode = _config.EnableIslandMode,
+                    IslandGridForming = _islandGridForming,
+                    IslandOverload = _islandOverload,
                     BreakerClosed = _breakerClosed,
                     GridAvailable = _gridAvailable,
                     OutputActivePowerKw = _activeOutputKw,
@@ -394,15 +450,30 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     ActivePowerLimitKw = _maxActivePowerKw,
                     ApparentPowerKva = apparent,
                     PowerFactor = powerFactor,
-                    OutputVoltageV = _gridAvailable
-                        ? _busLineVoltageV
-                        : (_engineRunning ? _config.AcNominalLineVoltageV : 0),
+                    OutputVoltageV = _runState is DieselGeneratorRunState.IslandForming or DieselGeneratorRunState.Islanded
+                        ? _islandVoltageV
+                        : (_gridAvailable
+                            ? _busLineVoltageV
+                            : (_engineRunning ? _config.AcNominalLineVoltageV : 0)),
                     GeneratorFrequencyHz = _generatorFrequencyHz,
                     GridPhaseAngleDeg = _gridPhaseAngleDeg,
                     RotorPhaseAngleDeg = _rotorPhaseAngleDeg,
                     PhaseAngleErrorDeg = PhaseAngleErrorDeg(),
                     ActiveEnergyKwh = _activeEnergyKwh,
                     RunningHours = _runningHours,
+                    IslandVoltageV = _islandVoltageV,
+                    IslandFrequencyHz = _islandFrequencyHz,
+                    IslandLossElapsedSec = _islandLossElapsedSec,
+                    IslandBuildQualifiedSec = _islandBuildQualifiedSec,
+                    IslandLoadPickupDelaySec = _config.IslandLoadPickupDelaySec,
+                    IslandLoadPickupIntervalSec = _config.IslandLoadPickupIntervalSec,
+                    GridRestoreElapsedSec = _gridRestoreElapsedSec,
+                    ReconnectReady = _reconnectReady,
+                    IslandDemandActivePowerKw = _islandDemandActiveKw,
+                    IslandDemandReactivePowerKvar = _islandDemandReactiveKvar,
+                    IslandServedActivePowerKw = _islandServedActiveKw,
+                    IslandUnservedActivePowerKw = _islandUnservedActiveKw,
+                    OtherGridFormingPresent = _otherGridFormingPresent,
                     SyncQualifiedSec = _syncQualifiedSec,
                     Alarms = _alarms,
                     CloseRequested = _closeRequested
@@ -446,8 +517,22 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 _closeRequested = false;
                 _syncQualifiedSec = 0;
                 _closeWaitSec = 0;
+                if (_config.EnableIslandMode && !_mainBreakerClosed && !_otherGridFormingPresent)
+                {
+                    _islandLossElapsedSec += dt;
+                    if (_islandLossElapsedSec + Epsilon >= _config.IslandLossConfirmSec)
+                    {
+                        _alarms |= DieselGeneratorAlarm.GridLost;
+                        EnterIslandForming(confirmedLoss: true);
+                    }
+                }
+                else
+                {
+                    _islandLossElapsedSec = 0;
+                }
                 return;
             }
+            _islandLossElapsedSec = 0;
             if (!_closeRequested)
             {
                 _syncQualifiedSec = 0;
@@ -488,6 +573,15 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             {
                 _closeRequested = false;
                 _syncQualifiedSec = 0;
+                if (_config.EnableIslandMode && !_mainBreakerClosed)
+                {
+                    _alarms |= DieselGeneratorAlarm.GridLost;
+                    if (_otherGridFormingPresent)
+                        EnterIslandedFollowerFromConnected();
+                    else
+                        EnterIslandForming(confirmedLoss: false);
+                    return;
+                }
                 _breakerClosed = false;
                 _activeOutputKw = 0;
                 _reactiveOutputKvar = 0;
@@ -496,6 +590,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 _alarms |= DieselGeneratorAlarm.GridLost;
                 return;
             }
+            _islandLossElapsedSec = 0;
 
             _stateElapsedSec += dt;
             if (_config.RampKwPerSec > 0)
@@ -566,6 +661,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             _reactiveOutputKvar = 0;
             _runState = DieselGeneratorRunState.Cooling;
             _stateElapsedSec = 0;
+            ResetIslandRuntime(false);
         }
 
         private void OpenBreakerToCooling()
@@ -575,6 +671,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             _reactiveOutputKvar = 0;
             _runState = DieselGeneratorRunState.Cooling;
             _stateElapsedSec = 0;
+            ResetIslandRuntime(false);
         }
 
         private void EnterFault(DieselGeneratorAlarm alarm)
@@ -590,6 +687,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             _syncQualifiedSec = 0;
             _closeWaitSec = 0;
             _generatorFrequencyHz = 0;
+            ResetIslandRuntime(false);
         }
 
         private void ApplyTrip(DieselGeneratorAlarm alarm)
@@ -605,16 +703,26 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             _syncQualifiedSec = 0;
             _closeWaitSec = 0;
             _generatorFrequencyHz = 0;
+            ResetIslandRuntime(false);
         }
 
         private void AdvanceAngles(double dt)
         {
-            if (_gridAvailable)
-                _gridPhaseAngleDeg = NormalizeAngle(_gridPhaseAngleDeg + 360.0 * _frequencyHz * dt);
+            double referenceFrequency = _gridAvailable
+                ? _frequencyHz
+                : (_utilityAvailable ? _utilityFrequencyHz : 0);
+            if (referenceFrequency > 1.0)
+                _gridPhaseAngleDeg = NormalizeAngle(_gridPhaseAngleDeg + 360.0 * referenceFrequency * dt);
 
             if (!_engineRunning)
             {
                 _generatorFrequencyHz = 0;
+                return;
+            }
+
+            if (_runState is DieselGeneratorRunState.IslandForming or DieselGeneratorRunState.Islanded)
+            {
+                AdvanceIslandAngles(dt);
                 return;
             }
 
@@ -767,6 +875,24 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             RequireNonNegative(c.UnloadSec, nameof(c.UnloadSec));
             RequireNonNegative(c.CooldownSec, nameof(c.CooldownSec));
             RequireNonNegative(c.ReversePowerAlarmThresholdKw, nameof(c.ReversePowerAlarmThresholdKw));
+            RequireNonNegative(c.IslandLossConfirmSec, nameof(c.IslandLossConfirmSec));
+            RequireNonNegative(c.IslandVoltageRampSec, nameof(c.IslandVoltageRampSec));
+            RequireNonNegative(c.IslandVoltageMinPu, nameof(c.IslandVoltageMinPu));
+            RequireNonNegative(c.IslandVoltageMaxPu, nameof(c.IslandVoltageMaxPu));
+            if (c.IslandVoltageMinPu <= 0 || c.IslandVoltageMaxPu <= c.IslandVoltageMinPu)
+                throw new ArgumentOutOfRangeException(nameof(c.IslandVoltageMaxPu), "孤岛建压电压窗口须满足 0 < 下限 < 上限");
+            if (!(c.IslandFrequencyMinHz > 0 && c.IslandFrequencyMaxHz > c.IslandFrequencyMinHz))
+                throw new ArgumentOutOfRangeException(nameof(c.IslandFrequencyMinHz), "孤岛建压频率窗口无效");
+            RequireNonNegative(c.IslandBuildConfirmSec, nameof(c.IslandBuildConfirmSec));
+            RequireNonNegative(c.IslandLoadPickupDelaySec, nameof(c.IslandLoadPickupDelaySec));
+            RequireNonNegative(c.IslandLoadPickupIntervalSec, nameof(c.IslandLoadPickupIntervalSec));
+            RequireNonNegative(c.GridRestoreVoltageMinPu, nameof(c.GridRestoreVoltageMinPu));
+            RequireNonNegative(c.GridRestoreVoltageMaxPu, nameof(c.GridRestoreVoltageMaxPu));
+            if (c.GridRestoreVoltageMinPu <= 0 || c.GridRestoreVoltageMaxPu <= c.GridRestoreVoltageMinPu)
+                throw new ArgumentOutOfRangeException(nameof(c.GridRestoreVoltageMaxPu), "市电恢复电压窗口无效");
+            if (!(c.GridRestoreFrequencyMinHz > 0 && c.GridRestoreFrequencyMaxHz > c.GridRestoreFrequencyMinHz))
+                throw new ArgumentOutOfRangeException(nameof(c.GridRestoreFrequencyMinHz), "市电恢复频率窗口无效");
+            RequireNonNegative(c.GridRestoreConfirmSec, nameof(c.GridRestoreConfirmSec));
 
             double sn = c.RatedPowerKw / c.RatedPowerFactor;
             double pMax = Math.Min(c.MaxActivePowerKw > 0 ? c.MaxActivePowerKw : c.RatedPowerKw, sn);

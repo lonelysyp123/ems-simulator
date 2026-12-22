@@ -86,7 +86,10 @@
     <div v-if="snap.dieselGenerator" class="card">
       <p class="card-title">
         柴发机组
-        <span class="card-hint">simDg1 · 35 kV 并网 PQ 注入 · 不构网 / 不带孤岛负荷</span>
+        <span class="card-hint">
+          simDg1 · 35 kV 并网 PQ{{ snap.dieselGenerator.enableIslandMode ? ' / 孤岛 V/f' : '' }}
+          {{ snap.dieselGenerator.islandGridForming ? ' · 当前正在构网带载' : '' }}
+        </span>
       </p>
       <div class="metric-grid">
         <div class="metric-item">
@@ -98,6 +101,21 @@
         <div class="metric-item">
           <div class="label">运行状态</div>
           <div class="value">{{ dgStateLabel(snap.dieselGenerator.runState) }}</div>
+        </div>
+        <div v-if="snap.dieselGenerator.enableIslandMode" class="metric-item">
+          <div class="label">孤岛建压 / 恢复确认</div>
+          <div class="value">
+            {{ fmtVolt(snap.dieselGenerator.islandVoltageV) }} ·
+            {{ Number(snap.dieselGenerator.gridRestoreElapsedSec || 0).toFixed(1) }} s
+            <template v-if="snap.dieselGenerator.reconnectReady"> · 可回并</template>
+          </div>
+        </div>
+        <div v-if="snap.dieselGenerator.enableIslandMode" class="metric-item">
+          <div class="label">孤岛负荷需求 / 已供</div>
+          <div class="value">
+            {{ fmtKw(snap.dieselGenerator.islandDemandActivePowerKw) }} / {{ fmtKw(snap.dieselGenerator.islandServedActivePowerKw) }}
+            <template v-if="snap.dieselGenerator.islandOverload"> · 过载</template>
+          </div>
         </div>
         <div class="metric-item">
           <div class="label">出口断路器</div>
@@ -363,7 +381,7 @@ function fmtPf(v) {
   return Number(v).toFixed(3)
 }
 
-const DG_STATES = ['停机', '启动中', '待并网', '并网发电', '减载停机', '冷却中', '故障锁存']
+const DG_STATES = ['停机', '启动中', '待并网', '并网发电', '减载停机', '冷却中', '故障锁存', '孤岛建压', '孤岛带载']
 const DG_ALARMS = [
   [1, '启动超时'], [2, '同期超时'], [4, '过载'], [8, '逆功率'],
   [16, '失网分闸'], [32, '紧急停机'], [64, '低油压'], [128, '冷却液高温'],

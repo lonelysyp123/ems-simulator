@@ -65,6 +65,11 @@ public class DieselGeneratorTopologyTests
         node.Parameters["startDelaySec"] = 4d;
         node.Parameters["warmupSec"] = 6d;
         node.Parameters["rampKwPerSec"] = 150d;
+        node.Parameters["enableIslandMode"] = true;
+        node.Parameters["islandLossConfirmSec"] = 0.3d;
+        node.Parameters["islandVoltageRampSec"] = 0.7d;
+        node.Parameters["gridRestoreConfirmSec"] = 8d;
+        node.Parameters["autoReconnectOnGridRestore"] = true;
 
         var validation = TopologyValidator.ValidateProjectForSave(project);
         Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
@@ -79,6 +84,11 @@ public class DieselGeneratorTopologyTests
         Assert.Equal(4, cfg.StartDelaySec);
         Assert.Equal(6, cfg.WarmupSec);
         Assert.Equal(150, cfg.RampKwPerSec);
+        Assert.True(cfg.EnableIslandMode);
+        Assert.Equal(0.3, cfg.IslandLossConfirmSec);
+        Assert.Equal(0.7, cfg.IslandVoltageRampSec);
+        Assert.Equal(8, cfg.GridRestoreConfirmSec);
+        Assert.True(cfg.AutoReconnectOnGridRestore);
         Assert.Contains(overlay.Notes, n => n.Contains("柴发1") && n.Contains("35 kV"));
     }
 

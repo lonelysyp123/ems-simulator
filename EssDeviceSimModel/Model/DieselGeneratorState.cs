@@ -1,6 +1,6 @@
 namespace EssSimulator.EssDeviceSimModel.Model
 {
-    /// <summary>柴发机组运行状态（首版仅并网，不含孤岛/构网状态）。</summary>
+    /// <summary>柴发机组运行状态（并网 PQ 与可选孤岛 V/f）。</summary>
     public enum DieselGeneratorRunState
     {
         Stopped = 0,
@@ -14,7 +14,11 @@ namespace EssSimulator.EssDeviceSimModel.Model
         /// <summary>出口断路器已分、发动机仍在冷却运行。</summary>
         Cooling = 5,
         /// <summary>保护/异常跳闸锁存，需复位。</summary>
-        Fault = 6
+        Fault = 6,
+        /// <summary>主断已隔离失电母线，柴发按斜坡建立孤岛电压/频率，出口断路器尚未合。</summary>
+        IslandForming = 7,
+        /// <summary>出口断路器已合，维持孤岛母线并带可投入负荷。</summary>
+        Islanded = 8
     }
 
     /// <summary>
@@ -53,6 +57,22 @@ namespace EssSimulator.EssDeviceSimModel.Model
         /// <summary>启动完成反馈：Ready/并网/减载/冷却期间为 1；起动中、停机、故障为 0。</summary>
         public bool StartCompleted { get; init; }
         public bool EmergencyStopActive { get; init; }
+        public bool EnableIslandMode { get; init; }
+        public bool IslandGridForming { get; init; }
+        public bool IslandOverload { get; init; }
+        public double IslandVoltageV { get; init; }
+        public double IslandFrequencyHz { get; init; }
+        public double IslandLossElapsedSec { get; init; }
+        public double IslandBuildQualifiedSec { get; init; }
+        public double IslandLoadPickupDelaySec { get; init; }
+        public double IslandLoadPickupIntervalSec { get; init; }
+        public double GridRestoreElapsedSec { get; init; }
+        public bool ReconnectReady { get; init; }
+        public double IslandDemandActivePowerKw { get; init; }
+        public double IslandDemandReactivePowerKvar { get; init; }
+        public double IslandServedActivePowerKw { get; init; }
+        public double IslandUnservedActivePowerKw { get; init; }
+        public bool OtherGridFormingPresent { get; init; }
         public bool BreakerClosed { get; init; }
         public bool GridAvailable { get; init; }
         public double OutputActivePowerKw { get; init; }

@@ -27,10 +27,16 @@ namespace EssSimulator.Web
 
             g.MapGet("", () =>
             {
-                var dg = SimulatorHost.Instance.TryGetEss()?.DieselGenerator;
+                var ess = SimulatorHost.Instance.TryGetEss();
+                var dg = ess?.DieselGenerator;
                 if (dg == null)
-                    return Results.Ok(new { configured = false, deviceId = "dg1" });
-                return Results.Ok(new { configured = true, snapshot = dg.GetSnapshot() });
+                    return Results.Ok(new { configured = false, deviceId = "dg1", islandLoads = Array.Empty<object>() });
+                return Results.Ok(new
+                {
+                    configured = true,
+                    snapshot = dg.GetSnapshot(),
+                    islandLoads = ess!.GetIslandLoadSnapshots()
+                });
             });
 
             g.MapPost("/start", () => ToResult(DeviceControlFacade.TryStartDieselGenerator(out var message), message));
@@ -38,6 +44,8 @@ namespace EssSimulator.Web
             g.MapPost("/emergency-stop", () =>
                 ToResult(DeviceControlFacade.TryEmergencyStopDieselGenerator(out var message), message));
             g.MapPost("/reset", () => ToResult(DeviceControlFacade.TryResetDieselGenerator(out var message), message));
+            g.MapPost("/reconnect", () =>
+                ToResult(DeviceControlFacade.TryRequestDieselGridReconnect(out var message), message));
             g.MapPost("/fault", (DieselFaultRequest? req) =>
             {
                 if (req == null)

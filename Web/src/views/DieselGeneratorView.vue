@@ -3,8 +3,9 @@
     <div class="card">
       <p class="card-title">柴发机组</p>
       <p class="hint">
-        单台 35 kV 并网柴发。首版只做并网 PQ 发电注入：主断合闸且母线带电、同期条件满足后才允许合闸；
-        主断分闸或母线失压时立即分闸，不转孤岛、不带孤岛负荷。对外提供 simDg1 Modbus TCP 从站（默认端口 2401）。
+        单台 35 kV 并网柴发。默认并网时需主断合闸、母线带电且同期满足才合闸。启用孤岛模式后，
+        主断已分且失电确认时会自动建压转孤岛带载，按优先级投切岛侧负荷；不会自动起动柴发。
+        对外提供 simDg1 Modbus TCP 从站（默认端口 2401）。
       </p>
 
       <el-alert
@@ -25,6 +26,12 @@
           <el-descriptions-item label="启动状态">{{ snap.startCompleted ? '启动完成' : '未启动' }}</el-descriptions-item>
           <el-descriptions-item label="出口断路器">{{ snap.breakerClosed ? '合闸' : '分闸' }}</el-descriptions-item>
           <el-descriptions-item label="主断/母线条件">{{ snap.gridAvailable ? '可同期' : '不具备' }}</el-descriptions-item>
+          <el-descriptions-item label="孤岛模式">{{ snap.enableIslandMode ? (snap.islandGridForming ? '柴发 V/f 构网' : (snap.otherGridFormingPresent ? '其他构网源占用' : '已启用')) : '未启用' }}</el-descriptions-item>
+          <el-descriptions-item label="孤岛建压/带载">{{ fmt(snap.islandVoltageV, 0) }} V / {{ fmt(snap.islandFrequencyHz, 2) }} Hz</el-descriptions-item>
+          <el-descriptions-item label="孤岛失电确认 / 恢复确认">{{ fmt(snap.islandLossElapsedSec, 2) }} s / {{ fmt(snap.gridRestoreElapsedSec, 2) }} s</el-descriptions-item>
+          <el-descriptions-item label="孤岛需求 / 已供">{{ fmt(snap.islandDemandActivePowerKw, 1) }} kW / {{ fmt(snap.islandServedActivePowerKw, 1) }} kW</el-descriptions-item>
+          <el-descriptions-item label="孤岛容量/未供">{{ snap.islandOverload ? '过载告警' : '容量内' }} · 未供 {{ fmt(snap.islandUnservedActivePowerKw, 1) }} kW</el-descriptions-item>
+          <el-descriptions-item label="可受控恢复并网">{{ snap.reconnectReady ? '条件满足，可请求' : '未满足' }}</el-descriptions-item>
           <el-descriptions-item label="同期确认累计">{{ fmt(snap.syncQualifiedSec, 2) }} s</el-descriptions-item>
           <el-descriptions-item label="同期相角差">{{ fmt(snap.phaseAngleErrorDeg, 2) }}°</el-descriptions-item>
           <el-descriptions-item label="机端电压 / 频率">{{ fmt(snap.outputVoltageV, 0) }} V / {{ fmt(snap.generatorFrequencyHz, 2) }} Hz</el-descriptions-item>
@@ -46,6 +53,7 @@
             <el-button :loading="busy" @click="runAction(() => postDieselBreaker(false))">分出口断路器</el-button>
             <el-button :loading="busy" @click="runAction(postDieselReset)">告警/故障复位</el-button>
             <el-button type="danger" :loading="busy" @click="runAction(postDieselEmergencyStop)">紧急停机</el-button>
+            <el-button type="success" plain :loading="busy" :disabled="!snap.reconnectReady" @click="runAction(postDieselReconnect)">同期恢复并网</el-button>
           </el-space>
         </div>
 
@@ -65,6 +73,27 @@
           <span class="meta">kvar</span>
           <el-button type="primary" size="small" :loading="busy" @click="setPower">下发 P/Q</el-button>
         </div>
+
+        <div v-if="islandLoads.length" class="diesel-actions island-loads">
+          <span class="diesel-label">孤岛负荷（按 Priority 优先级；数字小优先）</span>
+          <el-table :data="islandLoads" size="small" border style="width: 100%">
+            <el-table-column prop="id" label="ID" min-width="100" />
+            <el-table-column prop="name" label="名称" min-width="120" />
+            <el-table-column prop="priority" label="优先级" width="80" />
+            <el-table-column prop="activePowerKw" label="有功 kW" width="100" />
+            <el-table-column prop="reactivePowerKvar" label="无功 kvar" width="100" />
+            <el-table-column label="断路器" width="100">
+              <template #default="{ row }">
+                <el-tag :type="row.isConnected ? 'success' : 'info'" effect="plain" size="small">{{ row.isConnected ? '已接入' : '已切除' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="供电" width="100">
+              <template #default="{ row }">
+                <el-tag :type="row.isSupplied ? 'success' : 'info'" effect="plain" size="small">{{ row.isSupplied ? '孤岛供电' : '未由柴发供电' }}</el-tag>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
       </template>
     </div>
   </div>
@@ -79,6 +108,7 @@ import {
   postDieselEmergencyStop,
   postDieselFault,
   postDieselPower,
+  postDieselReconnect,
   postDieselReset,
   postDieselStart,
   postDieselStop
@@ -86,14 +116,15 @@ import {
 
 const configured = ref(false)
 const snap = ref(null)
+const islandLoads = ref([])
 const busy = ref(false)
 const activeKw = ref(0)
 const reactiveKvar = ref(0)
 const faultName = ref('LowOilPressure')
 let timer = null
 
-const STATE_LABELS = ['停机', '启动中', '待并网', '并网发电', '减载停机', '冷却中', '故障锁存']
-const STATE_TAGS = ['info', 'warning', 'warning', 'success', 'warning', 'info', 'danger']
+const STATE_LABELS = ['停机', '启动中', '待并网', '并网发电', '减载停机', '冷却中', '故障锁存', '孤岛建压', '孤岛带载']
+const STATE_TAGS = ['info', 'warning', 'warning', 'success', 'warning', 'info', 'danger', 'warning', 'success']
 const ALARM_BITS = [
   [1, '启动超时'], [2, '同期超时'], [4, '过载'], [8, '逆功率'],
   [16, '失网分闸'], [32, '紧急停机'], [64, '低油压'], [128, '冷却液高温'],
@@ -133,6 +164,7 @@ async function refresh() {
     const data = await getDieselGenerator()
     configured.value = !!data.configured
     snap.value = data.snapshot || null
+    islandLoads.value = data.islandLoads || []
   } catch { /* 轮询失败保留上一帧 */ }
 }
 
