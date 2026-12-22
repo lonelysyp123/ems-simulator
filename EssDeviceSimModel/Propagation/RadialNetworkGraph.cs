@@ -125,7 +125,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         }
 
         /// <summary>
-        /// 挂接一个只带独立受保护负载的 STS 支路。当前由运行时配置接入，尚无组态图元；
+        /// 挂接一个只带独立受保护负载的 STS 支路；由运行时配置或组态 overlay 接入；
         /// 调用方必须是站级集成层，并给出真正的目标电源接载许可。
         /// </summary>
         public StsProtectedLoadBranch AttachStsBranch(

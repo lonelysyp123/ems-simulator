@@ -1,3 +1,6 @@
+using EssSimulator.EssDeviceSimModel.Model;
+using EssSimulator.EssDeviceSimModel.Sts;
+
 namespace EssSimulator.Web.Topology
 {
     /// <summary>
@@ -524,6 +527,113 @@ namespace EssSimulator.Web.Topology
             return null;
         }
 
+        internal static List<TopologyNode> OrderedStsNodes(TopologyProject project) =>
+            project.Nodes
+                .Where(n => string.Equals(n.TemplateId, TopologyTemplates.StsId, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(n => n.Y)
+                .ThenBy(n => n.X)
+                .ThenBy(n => n.Id, StringComparer.Ordinal)
+                .ToList();
+
+        /// <summary>
+        /// STS 不通过普通连线端口接入（没有输出母线模型），而是以显式运行时母线 Id 绑定 A/B 分区。
+        /// 校验只允许当前径向求解实际存在的同档母线，防止把 220 kV 或未映射的图元名当成 35/690 V 电源。
+        /// </summary>
+        internal static TopologyValidationResult? ValidateStsNodes(TopologyProject project)
+        {
+            var nodes = OrderedStsNodes(project);
+            if (nodes.Count == 0)
+                return null;
+
+            var mapping = TopologyElectricalMapper.Map(project);
+            var runtimeBusIds = mapping.BusRuntimeIds.Values.ToHashSet(StringComparer.Ordinal);
+
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                var node = nodes[i];
+                var cfg = TopologyRuntimeConverter.BuildStsBranchConfig(node, i + 1);
+                var problem = new List<string> { node.Id };
+
+                if (!StsVoltageProfileCatalog.TryGet(cfg.Device.VoltageProfileId, out var profile))
+                {
+                    return Fail("STS_VOLTAGE_PROFILE",
+                        $"STS「{node.Label}」电压档案无效：{cfg.Device.VoltageProfileId}", problemNodeIds: problem);
+                }
+
+                try
+                {
+                    _ = new StsDevice(cfg.Id, cfg.Device, profile);
+                }
+                catch (ArgumentException ex)
+                {
+                    return Fail("STS_CONFIG_INVALID",
+                        $"STS「{node.Label}」参数无效：{ex.Message}", problemNodeIds: problem);
+                }
+
+                if (!double.IsFinite(cfg.ProtectedLoadActivePowerKw) || cfg.ProtectedLoadActivePowerKw < 0
+                    || !double.IsFinite(cfg.ProtectedLoadReactivePowerKvar))
+                {
+                    return Fail("STS_LOAD_INVALID",
+                        $"STS「{node.Label}」受保护负载有功必须为非负有限值，无功必须为有限值", problemNodeIds: problem);
+                }
+
+                string sourceA = RuntimeBusIds.Canonicalize(cfg.SourceABusId);
+                string sourceB = RuntimeBusIds.Canonicalize(cfg.SourceBBusId);
+                if (string.IsNullOrWhiteSpace(sourceA) || string.IsNullOrWhiteSpace(sourceB))
+                {
+                    return Fail("STS_SOURCE_MISSING",
+                        $"STS「{node.Label}」必须同时选择 A/B 两路电源母线", problemNodeIds: problem);
+                }
+                if (string.Equals(sourceA, sourceB, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Fail("STS_SOURCE_SAME",
+                        $"STS「{node.Label}」A/B 输入不能是同一路母线", problemNodeIds: problem);
+                }
+
+                var aVoltage = ResolveStsSourceVoltage(sourceA, allowMainsEquivalent: true, runtimeBusIds);
+                if (aVoltage == null)
+                {
+                    return Fail("STS_SOURCE_A_UNSUPPORTED",
+                        $"STS「{node.Label}」A 路「{sourceA}」不是当前径向网络可用的 35 kV/690 V 母线或市电等值点", problemNodeIds: problem);
+                }
+                var bVoltage = ResolveStsSourceVoltage(sourceB, allowMainsEquivalent: false, runtimeBusIds);
+                if (bVoltage == null)
+                {
+                    return Fail("STS_SOURCE_B_UNSUPPORTED",
+                        $"STS「{node.Label}」B 路「{sourceB}」必须引用当前径向网络已有的 35 kV/690 V 实际母线，不能使用市电等值点", problemNodeIds: problem);
+                }
+                if (Math.Abs(aVoltage.Value - profile.NominalLineVoltageV) > 1.0
+                    || Math.Abs(bVoltage.Value - profile.NominalLineVoltageV) > 1.0)
+                {
+                    return Fail("STS_SOURCE_VOLTAGE_MISMATCH",
+                        $"STS「{node.Label}」的 {profile.DisplayName} 档案须用于 {profile.NominalLineVoltageV:0} V 母线；A={sourceA}/{aVoltage.Value:0} V，B={sourceB}/{bVoltage.Value:0} V", problemNodeIds: problem);
+                }
+            }
+
+            return null;
+        }
+
+        private static double? ResolveStsSourceVoltage(
+            string runtimeBusId,
+            bool allowMainsEquivalent,
+            IReadOnlySet<string> actualRuntimeBusIds)
+        {
+            if (string.Equals(runtimeBusId, RuntimeBusIds.Station35Mains, StringComparison.Ordinal))
+            {
+                if (!allowMainsEquivalent || !actualRuntimeBusIds.Contains(RuntimeBusIds.Station35))
+                    return null;
+                return 35000;
+            }
+
+            if (!actualRuntimeBusIds.Contains(runtimeBusId))
+                return null;
+            if (string.Equals(runtimeBusId, RuntimeBusIds.Station35, StringComparison.Ordinal))
+                return 35000;
+            if (RuntimeBusIds.TryParseUnit690(runtimeBusId, out _))
+                return 690;
+            return null;
+        }
+
         private static TopologyValidationResult ValidateSvgBusVoltage(
             TopologyNode a, TopologyPortDef aPort,
             TopologyNode b, TopologyPortDef bPort,
@@ -994,6 +1104,10 @@ namespace EssSimulator.Web.Topology
             var dieselCheck = ValidateDieselGeneratorNodes(project);
             if (dieselCheck != null)
                 return dieselCheck;
+
+            var stsCheck = ValidateStsNodes(project);
+            if (stsCheck != null)
+                return stsCheck;
 
             // PCS 归属：每台 PCS 的 emuId 须指向工程内存在的 EMU 虚拟节点
             var emuIds = project.Nodes.Where(n => n.TemplateId == "emu").Select(n => n.Id).ToHashSet(StringComparer.Ordinal);

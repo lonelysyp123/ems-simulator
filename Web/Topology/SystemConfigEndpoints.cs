@@ -115,6 +115,7 @@ namespace EssSimulator.Web.Topology
                     RuntimeUnitCount = simCfg.Value.EffectiveEssUnitCount,
                     RuntimePvUnitCount = simCfg.Value.PvUnitCount,
                     RuntimeDieselGeneratorPresent = simCfg.Value.DieselGenerator != null,
+                    RuntimeStsBranchCount = simCfg.Value.StsBranches?.Count ?? 0,
                     Projects = Mw300EssStation.WithBuiltin(projects).ToList(),
                     Pointmaps = BuildPointmapSummary(),
                     OverlaySummary = overlay == null ? null : new TopologyRuntimeOverlay
@@ -125,6 +126,7 @@ namespace EssSimulator.Web.Topology
                         EssUnits = overlay.EssUnits,
                         PvUnits = overlay.PvUnits,
                         DieselGenerator = overlay.DieselGenerator,
+                        StsBranches = overlay.StsBranches,
                         EnableSvg = overlay.EnableSvg,
                         SvgRatedCapacityKvar = overlay.SvgRatedCapacityKvar,
                         Notes = overlay.Notes

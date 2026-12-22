@@ -46,6 +46,7 @@ export const TOPOLOGY_TEMPLATE_3D = {
   ac_meter: 'primitive',
   load: 'primitive',
   svg: 'primitive',
+  sts: 'primitive',
   bms: 'primitive',
   dc_bus: 'primitive',
   pcs: 'primitive',

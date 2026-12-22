@@ -1,6 +1,6 @@
 # STS 静态转换开关模型说明（核心模型阶段）
 
-> **当前状态：设备核心模型、供电分区协调、径向潮流支路、运行时配置、本地 HTTP 接口、Web STS 页面、柴油机单源 B 区适配、`esscmd sts` 与独立 Modbus 从站已实现；组态图元尚未接入。**
+> **当前状态：设备核心模型、供电分区协调、径向潮流支路、运行时配置、本地 HTTP 接口、Web STS 页面、柴油机单源 B 区适配、`esscmd sts`、独立 Modbus 从站及组态图元/overlay 已实现。**
 > 柴发工程可把 A 源接 `BUS_35_MAINS`（市电侧 35 kV 等值检测点）、B 源接 `BUS_35`（柴发孤岛母线），由 B 区在柴发孤岛带载且容量允许时给出接载许可；仍不支持柴油机＋储能的联合构网调度。
 
 ## 1. 首版范围
@@ -138,16 +138,25 @@ esscmd sts <id> retransfer on|off
 - FC4 只读遥测：运行状态、实际/首选/待投电源、自动切换与回切使能、人工断开保持、告警字、切换次数、A/B 合格与接载许可、输出电压/频率/电流/有功/无功、取用有功、损耗、未供电负载及两路输入电压频率。
 - FC6 脉冲遥控地址 0～8：`TripCommand`、`OpenCommand`、`ResetCommand`、`TransferACommand`、`TransferBCommand`、`AutoTransferEnableCommand`、`AutoTransferDisableCommand`、`AutoRetransferEnableCommand`、`AutoRetransferDisableCommand`。写 1 触发，若存在任一非零命令则整批复位为 0；多个命令同时为 1 按上面顺序只执行最前一个，只有 1 触发动作。命令仍经过 `DeviceControlFacade`，不直接写状态位。遥测与命令分别占 FC4/FC6 地址空间，允许各自从 0 开始。
 
-## 7. 当前未实现
+## 7. 组态接入
+
+组态编辑「开关」分类提供 `sts`「静态转换开关（STS）」图元。它有意不提供连线端口：当前一次图拓扑没有“独立受保护输出母线”模型，A/B 又在运行时要求引用两个不同的实际求解母线；若把 STS 画成普通三端设备或串入母线连线，容易与母联/并联通路混淆。图元内属性直接选择：
+
+- `voltageProfileId`：四档档案；当前径向网络只映射到 35 kV 站用母线和 690 V 单元母线，选 380 V/10 kV 会在保存时被拒绝；
+- `sourceABusId` / `sourceBBusId`：由 `POST /api/topology/bus-options` 给出当前工程实际映射的运行时母线。A 可选 `BUS_35_MAINS` 市电等值点（仅 35 kV），B 必须是实际母线；两路必须不同且电压匹配档案；
+- 受保护负载有功/无功、额定电流、额定导通损耗、A/B 首选、自动切换/回切和延时。
+
+保存和生成运行时 overlay 时都会调用 `ValidateStsNodes`，错误码包括 `STS_VOLTAGE_PROFILE`、`STS_CONFIG_INVALID`、`STS_LOAD_INVALID`、`STS_SOURCE_MISSING/SAME`、`STS_SOURCE_A_UNSUPPORTED`、`STS_SOURCE_B_UNSUPPORTED`、`STS_SOURCE_VOLTAGE_MISMATCH`。合法节点按画布 Y/X/Id 排序生成 `sts1/sts2/...`，写入 `TopologyRuntimeOverlay.StsBranches`，工程模式启动时替换 `SimulatorConfig.StsBranches`；应用后同一套 `StsProtectedLoadBranch` 与柴油孤岛 B 许可生效。未放置 STS 的工程 overlay 中该数组为空，不影响原行为。
+
+## 8. 当前未实现
 
 - 柴油机＋储能联合构网的实际功率分配/SOC 与 BMS 限流约束（已支持柴油机单源 B 区和 PCS 已构网时的互斥/跟网，不等同于联合调度）；
-- 组态 `sts` 图元、拓扑校验和四档母线电压档案约束；
 - 现场厂商 STS 专属 Modbus 点表（当前 `standard/sts.csv` 为项目通用独立点表，不代表任何厂商寄存器）；
 - 自动回切所需的真实同期条件（当前不计算两路相角差，回切依靠 B 区 `CanAcceptLoad` 许可）；
 - 过载反时限、晶闸管开路/短路故障注入、超温、机械检修旁路与隔离联锁、现场共用母联闭锁；
 - 暂态电流、电压跌落、电动机残压和毫秒切换波形。模型是准稳态选择/联调模型。
 
-## 8. 验证
+## 9. 验证
 
 - `EssSimulator.Tests/Sts/StsVoltageProfileTests.cs`：四档电压、独立参数和窗口顺序；
 - `EssSimulator.Tests/Sts/StsDeviceTests.cs`：投入/退出确认、滞回、A 失电等待 B 接载、先断后合、人工转电、自动回切、断开保持、锁存复位、功耗归属和配置校验。
@@ -156,6 +165,7 @@ esscmd sts <id> retransfer on|off
 - `EssSimulator.Tests/Sts/StsRuntimeIntegrationTests.cs`：运行时配置挂接、非法配置拒绝、B 接载许可默认不可用及运行中注册。
 - `EssSimulator.Tests/Sts/StsControlFacadeTests.cs`：控制门面、外部控制权拦截、无配置拒绝和命令状态反馈。
 - `EssSimulator.Tests/Protocol/StsModbusTests.cs`：点表地址与读写功能码、每支路端口计划、模拟量写出、脉冲自动复位、多命令优先级及通过门面改变物理通路。
+- `EssSimulator.Tests/Topology/StsTopologyIntegrationTests.cs`：组态模板、同档母线选项、合法 35 kV overlay 转换、多台排序、非法配置拒绝及无 STS 工程不变。
 - `EssSimulator.Tests/Sts/StsDieselIslandIntegrationTests.cs`：柴发 B 区自动注册接载许可、主断隔离后 A→B 转移、容量不足拒绝 B、V/f 母线及有功账本；B 路带载后柴发过载先切可调岛负荷、仍不足自动退出 B 并在 A 恢复后回切。
 - `Web/src/views/StsView.vue`：状态/档案页面；`cd Web && npm run build` 已通过。
 

@@ -721,6 +721,18 @@ export function createSvgCabinet() {
   return g
 }
 
+/** 组态 STS 静态转换开关柜（显式母线分区的控制柜，无一次电缆出线口） */
+export function createStsCabinet() {
+  const g = new THREE.Group()
+  const body = new THREE.MeshStandardMaterial({ color: 0x6c4bb6, metalness: 0.18, roughness: 0.48 })
+  g.add(box(1.7, 1.9, 1.0, body, 1.1))
+  g.add(box(1.9, 0.12, 1.2, MAT.concrete(), 0.06))
+  g.add(box(0.08, 0.7, 0.06, MAT.steel(), 1.15).translateX(-0.35))
+  g.add(box(0.08, 0.7, 0.06, MAT.steel(), 1.15).translateX(0.35))
+  g.userData.kind = 'sts'
+  return g
+}
+
 /** 母线横管（单挂省略时由布局不生成此项） */
 export function createBusBar(item) {
   const g = new THREE.Group()
@@ -882,6 +894,7 @@ const TEMPLATE_MODELS = {
   ac_meter: () => createAcMeter(),
   load: () => createLoadBank(),
   svg: () => createSvgCabinet(),
+  sts: () => createStsCabinet(),
   bms: (item) => createBmsContainer(item.panelKey),
   emu: () => null,
   pv_unit: () => null,

@@ -278,6 +278,7 @@ namespace EssSimulator
                     if (topologyOverlay.PvUnits != null)
                         opt.PvUnits = topologyOverlay.PvUnits;
                     opt.DieselGenerator = topologyOverlay.DieselGenerator;
+                    opt.StsBranches = topologyOverlay.StsBranches ?? new List<StsBranchRuntimeConfig>();
 
                     opt.EnableSvg = topologyOverlay.EnableSvg;
                     if (topologyOverlay.EnableSvg && topologyOverlay.SvgRatedCapacityKvar > 0)
