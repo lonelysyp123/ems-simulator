@@ -93,7 +93,7 @@ namespace EssSimulator.EssDeviceSimModel.Sts
         public StsTransitionReason LastTransitionReason { get; init; }
         public StsAlarm Alarms { get; init; }
 
-        /// <summary>仅供快照构造使用；不从配置反推选择结果。</summary>
+        /// <summary>仅供程序化计算使用，不作为 Web/协议字段输出。</summary>
         internal AcInternalQuantities OutputAc { get; init; } = new();
     }
 

@@ -1,7 +1,7 @@
 # STS 静态转换开关模型说明（核心模型阶段）
 
-> **当前状态：设备核心模型已实现，尚未接入站级电源分区、组态、协议点表和界面。**  
-> 目前可由供电分区适配层提交两路实际电压/频率/接载许可来驱动，并输出快照与功率归属；真实 B 区（柴发＋储能）仍在并行开发，不能把当前模型当作已经完成了 A/B 两座真实电源的潮流联调。
+> **当前状态：设备核心模型、供电分区协调、径向潮流支路、运行时配置和本地 HTTP 接口已实现；真实 B 区适配、组态、Modbus 点表和界面尚未接入。**
+> 目前已可由供电分区适配层提交两路实际电压/频率/接载许可来驱动，并输出快照与功率归属；真实 B 区（柴发＋储能）仍在并行开发，不能把当前模型当作已经完成了 A/B 两座真实电源的潮流联调。
 
 ## 1. 首版范围
 
@@ -84,22 +84,59 @@
 
 `StsProtectedLoadBranch` 是接入径向求解的程序化支路：A/B 输入引用两个现有求解母线，必须与设备电压档案同档且不是同一条母线；接载许可由调用方给出。`RadialNetworkGraph.AttachStsBranch(...)` 给两条母线各注册一个只读贡献者，`RadialPowerSweepEngine` 在汇总前推进一步 STS，因此本周期受保护负载只会加到实际选中的母线，未选中母线和断开状态为零。网络贡献沿用 `LoadDevice` 符号：负有功表示负荷消耗，其幅值等于负载与 STS 损耗之和；无功沿用调用方给定的负荷方向。
 
-这条支路目前没有从 `SimulatorConfig` 自动创建，也没有接入组态、HTTP 或协议，只有集成层显式调用 `AttachStsBranch` 才会生效。因此没有 STS 的工程不会改变原有求解。
+该支路可从 `SimulatorConfig.StsBranches` 自动创建，也可由集成层直接调用 `AttachStsBranch`。没有 STS 配置的工程不会改变原有求解。
 
-## 6. 当前未实现
+## 6. 运行时配置与控制入口
 
-- 市电/柴发＋储能的实际电源分区模型、`SimulatorConfig` 配置与自动接入（目前只有 `AttachStsBranch` 程序化入口）；
+`SimulatorConfig.StsBranches` 默认是空列表。每条配置包含 `Id`、`SourceABusId`、`SourceBBusId`、`ProtectedLoadActivePowerKw`、`ProtectedLoadReactivePowerKvar` 和内嵌的 `Device`（`StsDeviceConfig`）。两个输入母线必须是当前工程径向网络中已有的同档母线。示例：
+
+```json
+"StsBranches": [{
+  "Id": "sts1",
+  "SourceABusId": "BUS_690_U0",
+  "SourceBBusId": "BUS_690_U1",
+  "ProtectedLoadActivePowerKw": 300,
+  "ProtectedLoadReactivePowerKvar": 100,
+  "Device": {
+    "Name": "1# STS",
+    "VoltageProfileId": "lv-690",
+    "RatedCurrentA": 500,
+    "RatedConductionLossKw": 5,
+    "PreferredSource": "A"
+  }
+}]
+```
+
+这里用两条 690 V 单元母线仅说明配置结构；它们还不是规划中的“市电独立分区 / 柴发＋储能构网分区”，不能据此宣称已完成真实 A/B 潮流联调。
+
+`EnergyStorageSystem` 初始化时创建支路和设备。A 路 `CanAcceptLoad` 由集成层按市电可接载处理为真；B 路默认恒为假，必须由 B 区控制器的进程内回调 `RegisterStsSourceBAcceptance(branchId, Func<bool>)` 提供实时许可，未注册或传 `null` 撤销时 STS 不会切到 B。该许可没有 HTTP/Modbus 可写点，避免把真实容量判断替换成人工布尔值。
+
+本地接口：
+
+- `GET /api/sts`：每条支路的 ID、输入母线、受保护负载和 `StsSubsystemSnapshot`，含设备快照与功率归属；
+- `GET /api/sts/profiles`：四档电压档案的判据和极数；
+- `POST /api/sts/{id}/transfer`，请求体 `{"source":"A|B"}`；
+- `POST /api/sts/{id}/open|reset|trip`；
+- `POST /api/sts/{id}/auto-transfer`、`POST /api/sts/{id}/auto-retransfer`，请求体 `{"enabled":true|false}`。
+
+控制命令统一走 `DeviceControlFacade.Try*Sts` 并受 `ExternalControlGate` 限制。命令回执只说明受理，实际接通以 `GET /api/sts` 的设备快照为准。当前没有 Web 页面、`esscmd` 子命令和 STS Modbus 点表。
+
+## 7. 当前未实现
+
+- 市电/柴发＋储能的实际电源分区适配（配置已可引用现有母线，但 B 区的真实 U/f 与容量许可仍待上游实现）；
 - 组态 `sts` 图元、拓扑校验和四档母线电压档案约束；
-- HTTP 控制/快照接口、Web 展示、协议 DTO、Modbus 厂商点表；
+- Web 展示、命令/协议 DTO、Modbus 厂商点表；
 - 自动回切所需的真实同期条件（当前不计算两路相角差，回切依靠 B 区 `CanAcceptLoad` 许可）；
 - 过载反时限、晶闸管开路/短路故障注入、超温、机械检修旁路与隔离联锁、现场共用母联闭锁；
 - 暂态电流、电压跌落、电动机残压和毫秒切换波形。模型是准稳态选择/联调模型。
 
-## 7. 验证
+## 8. 验证
 
 - `EssSimulator.Tests/Sts/StsVoltageProfileTests.cs`：四档电压、独立参数和窗口顺序；
 - `EssSimulator.Tests/Sts/StsDeviceTests.cs`：投入/退出确认、滞回、A 失电等待 B 接载、先断后合、人工转电、自动回切、断开保持、锁存复位、功耗归属和配置校验。
 - `EssSimulator.Tests/Sts/StsSubsystemTests.cs`：供电分区协调顺序、两路取电回写、未供电负载、命令与物理反馈。
 - `EssSimulator.Tests/Sts/StsProtectedLoadBranchTests.cs`：同档母线校验、负载只进入选中母线、失电等待 B 接载后归属切换，以及 `SolveCycle` 调用顺序。
+- `EssSimulator.Tests/Sts/StsRuntimeIntegrationTests.cs`：运行时配置挂接、非法配置拒绝、B 接载许可默认不可用及运行中注册。
+- `EssSimulator.Tests/Sts/StsControlFacadeTests.cs`：控制门面、外部控制权拦截、无配置拒绝和命令状态反馈。
 
 本环境 `dotnet test` 的 VSTest testhost 在启动时因父进程句柄访问被拒（Win32 错误 5）无法运行；同一编译产物已用 xUnit 控制台 runner 跑通上述 STS 测试。全量测试与平台验证需在可运行 VSTest 的环境补跑。

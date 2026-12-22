@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +20,7 @@ namespace EssSimulator.EssDeviceSimModel
     using EssSimulator.EssDeviceSimModel.Thermal;
     using EssSimulator.EssDeviceSimModel.Pv;
     using EssSimulator.EssDeviceSimModel.Svg;
+    using EssSimulator.EssDeviceSimModel.Sts;
     using System;
     using System.Collections.Generic;
 
@@ -38,6 +40,13 @@ namespace EssSimulator.EssDeviceSimModel
 
         /// <summary>可选的单台 35 kV 并网柴发；null 表示当前工程未配置。</summary>
         public DieselGeneratorDevice? DieselGenerator { get; }
+
+        private readonly List<StsProtectedLoadBranch> _stsBranches = new();
+        private readonly ConcurrentDictionary<string, Func<bool>> _stsSourceBAcceptance =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>按配置挂接的 STS 受保护负载支路；没有配置时为空。</summary>
+        public IReadOnlyList<StsProtectedLoadBranch> StsBranches => _stsBranches;
 
         /// <summary>站用 SVG。未启用时为空。</summary>
         public SvgDevice? Svg { get; private set; }
@@ -276,6 +285,7 @@ namespace EssSimulator.EssDeviceSimModel
 
             RadialGraph = new RadialNetworkGraph(
                 _electricalNetwork, pccCfg, pcsCfg, PvUnits, Svg, DieselGenerator);
+            InitializeStsBranches(simCfg);
             PowerSweepEngine = new RadialPowerSweepEngine(
                 RadialGraph,
                 this,
@@ -288,6 +298,55 @@ namespace EssSimulator.EssDeviceSimModel
             PlantEngine = new PlantEngine(this);
             Thermal = new PlantThermalSystem(simCfg.Runtime.Thermal, channelCount, DateTime.UtcNow);
             CouplingGraph = PlantCouplingGraph.BuildDefault(_pcsList, _bmsRackDevices);
+        }
+
+        /// <summary>
+        /// B 区控制器注册某条 STS 的实时接载许可。没有注册时 B 永远不能闭合；
+        /// 传 null 可撤销。该入口只进程内可达，不暴露为 Modbus/HTTP 可写布尔点。
+        /// </summary>
+        public void RegisterStsSourceBAcceptance(string branchId, Func<bool>? acceptance)
+        {
+            if (string.IsNullOrWhiteSpace(branchId)
+                || !_stsBranches.Any(b => string.Equals(b.BranchId, branchId, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"未配置 STS 支路：{branchId}", nameof(branchId));
+            if (acceptance == null)
+                _stsSourceBAcceptance.TryRemove(branchId, out _);
+            else
+                _stsSourceBAcceptance[branchId] = acceptance;
+        }
+
+        public bool TryGetStsBranch(string branchId, out StsProtectedLoadBranch branch)
+        {
+            branch = _stsBranches.FirstOrDefault(
+                b => string.Equals(b.BranchId, branchId, StringComparison.OrdinalIgnoreCase))!;
+            return branch != null;
+        }
+
+        private void InitializeStsBranches(SimulatorConfig simCfg)
+        {
+            if (simCfg.StsBranches == null || simCfg.StsBranches.Count == 0)
+                return;
+
+            foreach (var cfg in simCfg.StsBranches)
+            {
+                if (cfg == null || string.IsNullOrWhiteSpace(cfg.Id))
+                    throw new InvalidOperationException("STS 支路配置缺少 Id");
+                if (cfg.Device == null)
+                    throw new InvalidOperationException($"STS 支路 {cfg.Id} 缺少 Device 配置");
+                string branchId = cfg.Id;
+                var device = new StsDevice(branchId, cfg.Device);
+                var branch = RadialGraph.AttachStsBranch(
+                    branchId,
+                    device,
+                    cfg.SourceABusId,
+                    cfg.SourceBBusId,
+                    cfg.ProtectedLoadActivePowerKw,
+                    cfg.ProtectedLoadReactivePowerKvar,
+                    sourceAAcceptsLoad: () => true,
+                    sourceBAcceptsLoad: () =>
+                        _stsSourceBAcceptance.TryGetValue(branchId, out var gate) && gate());
+                _stsBranches.Add(branch);
+            }
         }
 
         private static IReadOnlyList<PvUnitDevice> CreatePvUnits(SimulatorConfig simCfg)
