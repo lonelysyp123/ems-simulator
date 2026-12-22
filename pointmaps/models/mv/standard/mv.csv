@@ -16,3 +16,7 @@ FunctionCode,Address,Type,Size,ParamName,Scale,Description,ModelSim
 4,25368,float,32,mvyc25368,1,MV-电表-正向无功电能二次值,0
 4,25370,float,32,mvyc25370,1,MV-电表-反向无功电能二次值,0
 6,33200,u16,16,mv_param1,1,MV-测控-高压开关远方遥控(AA:动作;EE: 复归),0
+4,25400,u16,16,GridSign,1,"EMS IO-并离网反馈(1=主断合/并网,0=主断分/离网)",0
+4,25401,u16,16,RunSign,1,"EMS IO-启动完成(固定1)",0
+4,25402,u16,16,LCBSign,1,"EMS IO-负载断路器反馈(1=合,0=分)",0
+4,25403,u16,16,DGSign,1,"EMS IO-柴发运行反馈(固定0)",0

@@ -70,6 +70,10 @@
             <el-icon><Promotion /></el-icon>
             <span>命令输入</span>
           </el-menu-item>
+          <el-menu-item index="/scenarios">
+            <el-icon><DataLine /></el-icon>
+            <span>场景复现</span>
+          </el-menu-item>
           <el-menu-item index="/ems">
             <el-icon><Odometer /></el-icon>
             <span>EMS</span>

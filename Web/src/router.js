@@ -14,6 +14,7 @@ const routes = [
   { path: '/cell-models', name: 'cell-models', component: () => import('./views/CellModelsView.vue'), meta: { title: '电芯模型' } },
   { path: '/alarms', name: 'alarms', component: () => import('./views/AlarmsView.vue'), meta: { title: '设备告警' } },
   { path: '/command', name: 'command', component: () => import('./views/CommandView.vue'), meta: { title: '命令输入' } },
+  { path: '/scenarios', name: 'scenarios', component: () => import('./views/ScenariosView.vue'), meta: { title: '场景复现' } },
   {
     path: '/ems',
     component: () => import('./views/EmsHubView.vue'),

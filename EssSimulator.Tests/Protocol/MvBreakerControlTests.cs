@@ -76,6 +76,31 @@ public class MvBreakerControlTests : SimulatorHostTestBase
     }
 
     [Fact]
+    public void IoFeedback_TracksMainBreaker_State()
+    {
+        var (ess, breakers, servers) = Build();
+        using (ess)
+        {
+            var runtime = new MvBreakerRuntime();
+            runtime.RunCycle(breakers, name => servers[name]);
+
+            Assert.Equal(1.0, Convert.ToDouble(servers["simMv1"].Read("GridSign")));
+            Assert.Equal(1.0, Convert.ToDouble(servers["simMv1"].Read("RunSign")));
+            Assert.Equal(1.0, Convert.ToDouble(servers["simMv1"].Read("LCBSign")));
+            Assert.Equal(0.0, Convert.ToDouble(servers["simMv1"].Read("DGSign")));
+
+            ess.SetMainBreakerClosed(false);
+            runtime.RunCycle(breakers, name => servers[name]);
+            Assert.Equal(0.0, Convert.ToDouble(servers["simMv1"].Read("GridSign")));
+            Assert.Equal(0.0, Convert.ToDouble(servers["simMv2"].Read("GridSign")));
+
+            ess.SetMainBreakerClosed(true);
+            runtime.RunCycle(breakers, name => servers[name]);
+            Assert.Equal(1.0, Convert.ToDouble(servers["simMv1"].Read("GridSign")));
+        }
+    }
+
+    [Fact]
     public void OtherBreaker_Toggle_OnlyChangesItsOwnFlag()
     {
         var (ess, breakers, servers) = Build();
