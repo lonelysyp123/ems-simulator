@@ -94,6 +94,7 @@ export async function postTopologyValidate(project) { return (await api.post('/t
 export async function postTopologyConnect(body) { return (await api.post('/topology/connect', body)).data }
 export async function postTopologyDisconnect(body) { return (await api.post('/topology/disconnect', body)).data }
 export async function postTopologyScaffold(body) { return (await api.post('/topology/scaffold', body)).data }
+export async function postTopologyBusOptions(project) { return (await api.post('/topology/bus-options', project)).data }
 export async function getTopologyLibrary() { return (await api.get('/topology/library')).data }
 export async function putTopologyLibrary(item) { return (await api.put('/topology/library', item)).data }
 export async function deleteTopologyLibrary(id) { return (await api.delete(`/topology/library/${id}`)).data }

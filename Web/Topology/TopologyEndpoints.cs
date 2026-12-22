@@ -51,6 +51,9 @@ namespace EssSimulator.Web.Topology
                 return Results.Ok(TopologyValidator.ValidateProjectForSave(project));
             });
 
+            g.MapPost("/bus-options", (TopologyProject project) =>
+                Results.Ok(new { options = TopologyBusOptions.Build(project) }));
+
             g.MapPost("/connect", (ConnectRequest req, TopologyStore store) =>
             {
                 if (req?.Project == null || req.Edge == null)

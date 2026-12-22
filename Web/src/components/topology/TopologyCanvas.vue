@@ -125,6 +125,14 @@
             <line :x1="sizeOf(node).w * 0.5" y1="68" :x2="sizeOf(node).w * 0.5" :y2="sizeOf(node).h - 18" />
             <line :x1="sizeOf(node).w * 0.8" y1="68" :x2="sizeOf(node).w * 0.8" :y2="sizeOf(node).h - 18" />
           </g>
+          <g v-if="node.templateId === 'sts'" fill="none" stroke="#fff" stroke-width="1.8">
+            <path :d="`M ${sizeOf(node).w * 0.22} 20 L ${sizeOf(node).w * 0.22} 36 L ${sizeOf(node).w * 0.42} 46`" />
+            <path :d="`M ${sizeOf(node).w * 0.78} 20 L ${sizeOf(node).w * 0.78} 36 L ${sizeOf(node).w * 0.58} 46`" />
+            <rect :x="sizeOf(node).w * 0.3" y="46" :width="sizeOf(node).w * 0.4" height="24" rx="3" />
+            <line :x1="sizeOf(node).w * 0.5" y1="70" :x2="sizeOf(node).w * 0.5" :y2="sizeOf(node).h - 8" />
+            <line :x1="sizeOf(node).w * 0.4" y1="54" :x2="sizeOf(node).w * 0.6" y2="62" stroke-width="1.4" />
+            <line :x1="sizeOf(node).w * 0.6" y1="54" :x2="sizeOf(node).w * 0.4" y2="62" stroke-width="1.4" />
+          </g>
 
           <text
             :x="sizeOf(node).w / 2"
@@ -346,6 +354,11 @@ function voltageHint(node) {
     const q = Number(p.ratedCapacityKvar || 0)
     const qLabel = Math.abs(q) >= 1000 ? `${(q / 1000).toFixed(1)} Mvar` : `${q.toFixed(0)} kvar`
     return `${formatVoltage(p.acVoltage)} · ${qLabel}`
+  }
+  if (node.templateId === 'sts') {
+    const profiles = { 'lv-380': '380 V', 'lv-690': '690 V', 'mv-10k': '10 kV', 'mv-35k': '35 kV' }
+    const kw = Number(p.protectedLoadActivePowerKw || 0)
+    return `${profiles[p.voltageProfileId] || p.voltageProfileId || '电压未选'} · 受保护 ${kw.toFixed(0)} kW`
   }
   return ''
 }

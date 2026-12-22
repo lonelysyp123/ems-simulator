@@ -1,5 +1,6 @@
 using EssSimulator.Configuration;
 using EssSimulator.EssDeviceSimModel.Model;
+using EssSimulator.EssDeviceSimModel.Sts;
 
 namespace EssSimulator.Web.Topology
 {
@@ -59,6 +60,10 @@ namespace EssSimulator.Web.Topology
             if (svgCheck != null)
                 return (null, svgCheck);
 
+            var stsCheck = TopologyValidator.ValidateStsNodes(project);
+            if (stsCheck != null)
+                return (null, stsCheck);
+
             foreach (var pv in pvUnits)
             {
                 var model = TopologyParamHelper.GetString(pv.Parameters, "moduleModel");
@@ -91,6 +96,15 @@ namespace EssSimulator.Web.Topology
                 }
                 overlay.Notes.Add(
                     $"{overlay.DieselGenerator.Name} → 35 kV 母线（{overlay.DieselGenerator.RatedPowerKw:0.#} kW，并网 PQ{(overlay.DieselGenerator.EnableIslandMode ? "，可失电转孤岛" : "，孤岛未启用")}）");
+            }
+
+            var stsNodes = TopologyValidator.OrderedStsNodes(project);
+            for (int i = 0; i < stsNodes.Count; i++)
+            {
+                var cfg = BuildStsBranchConfig(stsNodes[i], i + 1);
+                overlay.StsBranches.Add(cfg);
+                overlay.Notes.Add(
+                    $"{cfg.Device.Name}（{cfg.Id}）→ {cfg.Device.VoltageProfileId} · A={cfg.SourceABusId} / B={cfg.SourceBBusId} · 受保护负载 {cfg.ProtectedLoadActivePowerKw:0.##} kW");
             }
 
             var grid = project.Nodes.FirstOrDefault(n => n.TemplateId == "grid");
@@ -487,6 +501,38 @@ namespace EssSimulator.Web.Topology
                 Message = message,
                 Details = overlay.Notes.ToList()
             });
+        }
+
+        /// <summary>组态「柴发机组」参数 → 运行时配置；缺失参数使用模型默认值。</summary>
+        internal static StsBranchRuntimeConfig BuildStsBranchConfig(TopologyNode node, int oneBasedIndex)
+        {
+            var p = node.Parameters;
+            int poles = (int)Math.Round(TopologyParamHelper.GetDouble(p, "poleCount", 0));
+            string preferred = TopologyParamHelper.GetString(p, "preferredSource", "A");
+            return new StsBranchRuntimeConfig
+            {
+                Id = $"sts{oneBasedIndex}",
+                SourceABusId = TopologyParamHelper.GetString(p, "sourceABusId").Trim(),
+                SourceBBusId = TopologyParamHelper.GetString(p, "sourceBBusId").Trim(),
+                ProtectedLoadActivePowerKw = TopologyParamHelper.GetDouble(p, "protectedLoadActivePowerKw", 0),
+                ProtectedLoadReactivePowerKvar = TopologyParamHelper.GetDouble(p, "protectedLoadReactivePowerKvar", 0),
+                Device = new StsDeviceConfig
+                {
+                    Name = string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(p, "name"))
+                        ? (string.IsNullOrWhiteSpace(node.Label) ? $"STS{oneBasedIndex}" : node.Label)
+                        : TopologyParamHelper.GetString(p, "name"),
+                    VoltageProfileId = TopologyParamHelper.GetString(p, "voltageProfileId", StsVoltageProfileCatalog.Mv35kId),
+                    RatedCurrentA = TopologyParamHelper.GetDouble(p, "ratedCurrentA", 1000),
+                    RatedConductionLossKw = TopologyParamHelper.GetDouble(p, "ratedConductionLossKw", 0),
+                    PoleCount = poles,
+                    PreferredSource = string.Equals(preferred, "B", StringComparison.OrdinalIgnoreCase)
+                        ? StsSourceId.B
+                        : StsSourceId.A,
+                    AutoTransferEnabled = TopologyParamHelper.GetBool(p, "autoTransferEnabled", true),
+                    AutoRetransferEnabled = TopologyParamHelper.GetBool(p, "autoRetransferEnabled", false),
+                    AutoRetransferDelaySec = TopologyParamHelper.GetDouble(p, "autoRetransferDelaySec", 30)
+                }
+            };
         }
 
         /// <summary>组态「柴发机组」参数 → 运行时配置；缺失参数使用模型默认值。</summary>
