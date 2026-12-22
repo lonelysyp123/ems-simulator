@@ -85,4 +85,15 @@ describe('ScenariosView wiring', () => {
     assert.match(importFlow, /ElMessageBox\.confirm\(/)
     assert.doesNotMatch(importFlow, /putScenario/)
   })
+
+  it('draws the trend without point markers', () => {
+    const start = source.indexOf('function chartOption')
+    const end = source.indexOf('function renderCharts')
+    assert.ok(start > 0 && end > start)
+
+    const chart = source.slice(start, end)
+    // 两个点以上不画点标记；单点没有趋势可画，保留一个标记
+    assert.match(chart, /symbol: data\.length >= 2 \? 'none' : 'circle'/)
+    assert.doesNotMatch(chart, /showSymbol: true/)
+  })
 })

@@ -647,15 +647,20 @@ function chartOption(specs) {
       scale: true,
       splitLine: { show: i === 0, lineStyle: { color: '#f0f2f5' } }
     })),
-    series: specs.map((spec, i) => ({
-      name: `${spec.label} (${spec.unit})`,
-      type: 'line',
-      yAxisIndex: i,
-      symbolSize: 6,
-      data: toSeriesData(form[spec.key].points),
-      lineStyle: { width: 2, color: spec.color },
-      itemStyle: { color: spec.color }
-    }))
+    series: specs.map((spec, i) => {
+      const data = toSeriesData(form[spec.key].points)
+      return {
+        name: `${spec.label} (${spec.unit})`,
+        type: 'line',
+        yAxisIndex: i,
+        // 只画趋势，不画每个点；只有一个点时没有趋势可画，留个标记免得图上一片空白
+        symbol: data.length >= 2 ? 'none' : 'circle',
+        symbolSize: 6,
+        data,
+        lineStyle: { width: 2, color: spec.color },
+        itemStyle: { color: spec.color }
+      }
+    })
   }
 }
 
