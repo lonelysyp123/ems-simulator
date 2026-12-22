@@ -57,6 +57,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             NetworkControlBridge.SyncLoadPlan(_network, _ess._loadDevice, simTime);
             // 生产路径唯一一次：PlantEngine 不再重复同步；Solver 夹具走 NetworkStepOrchestrator.SyncBeforeSolverStep。
             NetworkControlBridge.SyncBmsLinksFromRacks(_network, _ess._bmsRackDevices);
+            // 用上一周期母线读数推进 STS 选择，再让本周期汇总只命中当前选中的电源母线。
+            _graph.StepStsBranches(simTime, step);
 
             Phase1CollectLeafPower(context);
             Phase2AggregatePowerBottomUp(context);

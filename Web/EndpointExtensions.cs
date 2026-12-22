@@ -377,6 +377,7 @@ namespace EssSimulator.Web
             app.MapThirdPartyEmsEndpoints();
             app.MapEmsStrategyEndpoints();
             app.MapDieselGeneratorEndpoints();
+            app.MapStsEndpoints();
             // 场景复现：负载/光照/温度曲线
             app.MapScenarioEndpoints();
 

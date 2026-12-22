@@ -529,6 +529,11 @@ namespace EssSimulator.Configuration
         public DieselGeneratorConfig? DieselGenerator { get; set; }
 
         /// <summary>
+        /// 可选的 STS 受保护负载支路。默认空，不改变既有工程；B 路接载许可仍需运行时由 B 区控制器注册。
+        /// </summary>
+        public List<StsBranchRuntimeConfig> StsBranches { get; set; } = new();
+
+        /// <summary>
         /// 写死测试工程 Id。空表示普通工程，端口计划仍按 appsettings 与 protocol-ports.json。
         /// </summary>
         public string StationProfileId { get; set; } = "";

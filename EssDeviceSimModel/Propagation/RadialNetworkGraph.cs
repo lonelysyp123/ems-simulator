@@ -2,6 +2,7 @@ using EssSimulator.Configuration;
 using EssSimulator.EssDeviceSimModel.Devices;
 using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.EssDeviceSimModel.Solver;
+using EssSimulator.EssDeviceSimModel.Sts;
 using log4net;
 
 namespace EssSimulator.EssDeviceSimModel.Propagation
@@ -14,6 +15,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         private readonly ILog _log = LogManager.GetLogger(typeof(RadialNetworkGraph));
         private readonly PccConfig _pccCfg;
         private readonly List<IBusCoupler> _couplers = new();
+        private readonly List<StsProtectedLoadBranch> _stsBranches = new();
 
         public RadialNetworkGraph(
             ElectricalNetwork network,
@@ -67,7 +69,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             RegisterVoltageSources(network);
             WireCouplers(network);
             _log.Info(
-                $"[RadialGraph] 贡献者 35kV={Bus35.Contributors.Count} / 690V={AllUnit690Buses.Sum(b => b.Contributors.Count)}，Coupler={_couplers.Count}");
+                $"[RadialGraph] 贡献者 35kV={Bus35.Contributors.Count} / 690V={AllUnit690Buses.Sum(b => b.Contributors.Count)}，Coupler={_couplers.Count}，STS={_stsBranches.Count}");
         }
 
         public ElectricalNetwork Network { get; }
@@ -89,6 +91,48 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 return Bus35;
             return UnitBuses690.Concat(ExtraUnitBuses690)
                 .FirstOrDefault(b => string.Equals(b.BusId, busId, StringComparison.Ordinal));
+        }
+
+        public IReadOnlyList<StsProtectedLoadBranch> StsBranches => _stsBranches;
+
+        /// <summary>
+        /// 挂接一个只带独立受保护负载的 STS 支路。首版不自动接入组态和 HTTP；
+        /// 调用方必须是站级集成层，并给出真正的目标电源接载许可。
+        /// </summary>
+        public StsProtectedLoadBranch AttachStsBranch(
+            string branchId,
+            StsDevice device,
+            string sourceABusId,
+            string sourceBBusId,
+            double loadActivePowerKw,
+            double loadReactivePowerKvar,
+            Func<bool> sourceAAcceptsLoad,
+            Func<bool> sourceBAcceptsLoad)
+        {
+            if (_stsBranches.Any(b => string.Equals(b.BranchId, branchId, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"STS 支路 Id 重复：{branchId}", nameof(branchId));
+            var sourceA = FindBus(sourceABusId)
+                ?? throw new ArgumentException($"找不到 STS A 输入母线：{sourceABusId}", nameof(sourceABusId));
+            var sourceB = FindBus(sourceBBusId)
+                ?? throw new ArgumentException($"找不到 STS B 输入母线：{sourceBBusId}", nameof(sourceBBusId));
+            var branch = new StsProtectedLoadBranch(
+                branchId,
+                device,
+                sourceA,
+                sourceB,
+                sourceAAcceptsLoad,
+                sourceBAcceptsLoad,
+                loadActivePowerKw,
+                loadReactivePowerKvar);
+            _stsBranches.Add(branch);
+            return branch;
+        }
+
+        /// <summary>在功率汇总前推进一步所有 STS 支路，使本周期负荷只出现在实际选中母线。</summary>
+        public void StepStsBranches(DateTime simulationTime, TimeSpan elapsed)
+        {
+            foreach (var branch in _stsBranches)
+                branch.Step(simulationTime, elapsed);
         }
 
         public ElectricalBusNode Bus690ForPcsChannel(int channelIndex)
