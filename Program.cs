@@ -425,6 +425,8 @@ namespace EssSimulator
             builder.Services.AddSingleton<EssSimulator.Web.ThirdPartyEms.ThirdPartyEmsSession>();
             builder.Services.AddSingleton<EssSimulator.Web.DroopSlices.DroopSliceStore>();
             builder.Services.AddSingleton<EssSimulator.Web.Topology.TopologyStore>();
+            builder.Services.AddSingleton<EssSimulator.Web.Scenarios.ScenarioStore>();
+            builder.Services.AddSingleton<EssSimulator.Web.Scenarios.ScenarioRunner>();
             builder.Services.AddHostedService<SnapshotService>();
             builder.Services.AddHostedService<LogHubDispatcher>();
 
@@ -435,7 +437,9 @@ namespace EssSimulator
             // 协议镜像投影挂到 PlantEngine.Step 末尾（不再各自 100ms 循环）
             var proto = app.Services.GetRequiredService<ProtocolProjectionService>();
             var emsAdapter = app.Services.GetRequiredService<EssSimulator.EmsStrategy.Adapter.EmsStrategyPlantAdapter>();
-            AfterPlantStep.Current = new CompositeAfterPlantStep(emsAdapter, proto);
+            // 场景复现排在最前：EMS 策略与协议投影在同一物理步里看到的是本步新下发的负载/光照/温度
+            var scenarioRunner = app.Services.GetRequiredService<EssSimulator.Web.Scenarios.ScenarioRunner>();
+            AfterPlantStep.Current = new CompositeAfterPlantStep(scenarioRunner, emsAdapter, proto);
 
             var simCfg = app.Services.GetRequiredService<IOptions<SimulatorConfig>>().Value;
             BlackStartSafety.Register(app.Services.GetRequiredService<IHostApplicationLifetime>());

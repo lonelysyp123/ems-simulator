@@ -144,6 +144,17 @@ export async function postEmsStrategy(body) {
   return (await api.post('/ems-strategy', body)).data
 }
 
+// 场景复现：负载 / 光照 / 温度曲线
+export async function getScenarios() { return (await api.get('/scenarios')).data }
+export async function getScenario(id) { return (await api.get(`/scenarios/${id}`)).data }
+export async function putScenario(scenario) { return (await api.put('/scenarios', scenario)).data }
+export async function deleteScenario(id) { return (await api.delete(`/scenarios/${id}`)).data }
+export async function runScenario(id, speed) {
+  return (await api.post(`/scenarios/${id}/run`, { speed })).data
+}
+export async function stopScenario() { return (await api.post('/scenarios/stop')).data }
+export async function getScenarioStatus() { return (await api.get('/scenarios/status')).data }
+
 const hubRegistry = createHubRegistry()
 let connection = null
 let startPromise = null

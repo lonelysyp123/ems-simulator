@@ -176,6 +176,17 @@ namespace EssSimulator.EssDeviceSimModel.Pv
         public PvArrayClimate ArrayClimate(string side) =>
             string.Equals(side, "B", StringComparison.OrdinalIgnoreCase) ? ArrayB : ArrayA;
 
+        /// <summary>
+        /// 按平面辐照（W/㎡）反算入射角并下发 A/B 两侧方阵，下一步 <see cref="Update(DateTime, TimeSpan, double)"/> 生效。
+        /// 超过 1000 W/㎡ 的部分会被削到峰值（入射角 90° 即正对）。
+        /// </summary>
+        public void SetPlaneIrradianceWm2(double gPoaWm2)
+        {
+            double angle = InverseIncidenceForIrradiance(gPoaWm2);
+            ArrayA.SetIncidenceAngleDeg(angle);
+            ArrayB.SetIncidenceAngleDeg(angle);
+        }
+
         /// <summary>按方阵 A/B 的环境温度、入射角与反照率计算 MPPT 出力（场况，非 IEC STC）。</summary>
         public void Update(DateTime timeStamp, TimeSpan timeStep, double gRearWm2 = 0)
         {

@@ -7,6 +7,7 @@ using EssSimulator.LocalControl;
 using EssSimulator.Web.CellModels;
 using EssSimulator.Web.DroopSlices;
 using EssSimulator.Web.EmsStrategy;
+using EssSimulator.Web.Scenarios;
 using EssSimulator.Web.ThirdPartyEms;
 using EssSimulator.Web.Topology;
 using Microsoft.AspNetCore.Builder;
@@ -376,6 +377,8 @@ namespace EssSimulator.Web
             app.MapThirdPartyEmsEndpoints();
             app.MapEmsStrategyEndpoints();
             app.MapDieselGeneratorEndpoints();
+            // 场景复现：负载/光照/温度曲线
+            app.MapScenarioEndpoints();
 
             return app;
         }

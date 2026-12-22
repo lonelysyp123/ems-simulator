@@ -42,12 +42,18 @@ namespace EssSimulator.EssDeviceSimModel.Thermal
         public double OutdoorCelsius { get; private set; } = 25;
 
         /// <summary>
+        /// 外部注入的室外气温（°C），场景复现用；为 null 时按气候模型（正弦日变化或固定值）。
+        /// 置 null 即恢复气候模型，但 <see cref="OutdoorCelsius"/> 要到下一个 <see cref="Step"/> 才刷新。
+        /// </summary>
+        public double? OutdoorOverrideCelsius { get; set; }
+
+        /// <summary>
         /// 供 BMS 电芯散热环境温：启用热网时为柜内空气；否则为 Fixed 或 25°C。
         /// </summary>
         public double GetBmsAmbientCelsius(int bmsIndex)
         {
             if (!_cfg.Enabled)
-                return _cfg.Climate.FixedCelsius ?? 25.0;
+                return OutdoorOverrideCelsius ?? _cfg.Climate.FixedCelsius ?? 25.0;
 
             if (bmsIndex < 0 || bmsIndex >= _cabinets.Count)
                 return OutdoorCelsius;
@@ -58,7 +64,7 @@ namespace EssSimulator.EssDeviceSimModel.Thermal
         /// <summary>推进气候边界与各柜体热网络一步。</summary>
         public void Step(DateTime simTime, TimeSpan dt)
         {
-            OutdoorCelsius = _climate.EvaluateOutdoorCelsius(simTime);
+            OutdoorCelsius = OutdoorOverrideCelsius ?? _climate.EvaluateOutdoorCelsius(simTime);
             ThermalAgingContext.ApplyFrom(_cfg.Feedback);
 
             if (!_cfg.Enabled)
