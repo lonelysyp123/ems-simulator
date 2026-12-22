@@ -38,6 +38,10 @@
             <el-icon><Lightning /></el-icon>
             <span>柴发机组</span>
           </el-menu-item>
+          <el-menu-item index="/sts">
+            <el-icon><Switch /></el-icon>
+            <span>STS 静态转换开关</span>
+          </el-menu-item>
           <el-menu-item index="/topology">
             <el-icon><EditPen /></el-icon>
             <span>组态编辑</span>
