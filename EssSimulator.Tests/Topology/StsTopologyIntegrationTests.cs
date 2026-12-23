@@ -295,4 +295,81 @@ public class StsTopologyIntegrationTests
         Assert.False(voltage.Ok);
         Assert.Equal("STS_LOAD_VOLTAGE_MISMATCH", voltage.Code);
     }
+
+    private static TopologyNode AddDirectDieselToStsB(
+        TopologyProject project, TopologyNode sts, double ratedKw = 800, double voltage = 35000)
+    {
+        project.Edges.RemoveAll(e => e.FromNodeId == sts.Id && e.FromPortId.StartsWith("b_in_", StringComparison.Ordinal));
+        var diesel = new TopologyNode
+        {
+            Id = "dg-direct-b",
+            TemplateId = TopologyTemplates.DieselGeneratorId,
+            Label = "直连B路柴发",
+            X = 980,
+            Y = 560
+        };
+        foreach (var kv in TopologyTemplates.Get(TopologyTemplates.DieselGeneratorId)!.DefaultParameters)
+            diesel.Parameters[kv.Key] = kv.Value;
+        diesel.Parameters["name"] = "直连B路柴发";
+        diesel.Parameters["ratedPowerKw"] = ratedKw;
+        diesel.Parameters["acNominalLineVoltageV"] = voltage;
+        project.Nodes.Add(diesel);
+        foreach (var phase in new[] { "a", "b", "c" })
+        {
+            project.Edges.Add(new TopologyEdge
+            {
+                Id = $"dg-direct-{phase}",
+                FromNodeId = diesel.Id,
+                FromPortId = $"ac_{phase}",
+                ToNodeId = sts.Id,
+                ToPortId = $"b_in_{phase}"
+            });
+        }
+        return diesel;
+    }
+
+    [Fact]
+    public void DieselDirectlyWiredTo35kStsBInput_ResolvesAsStation35WithoutPhysicalBus()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, _, _) = AddPortWiredSts(project);
+        var diesel = AddDirectDieselToStsB(project, sts, ratedKw: 800);
+
+        // 柴发不再接任何 ac_bus，仅通过 ac_a/b/c ↔ b_in_a/b_in_b/b_in_c 直连 STS B 路。
+        Assert.DoesNotContain(project.Edges, e =>
+            (e.FromNodeId == diesel.Id || e.ToNodeId == diesel.Id)
+            && project.Nodes.FirstOrDefault(n => n.Id == (e.FromNodeId == diesel.Id ? e.ToNodeId : e.FromNodeId))?.TemplateId == "ac_bus");
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var branch = Assert.Single(overlay!.StsBranches);
+        Assert.Equal(RuntimeBusIds.Station35Mains, branch.SourceABusId);
+        Assert.Equal(RuntimeBusIds.Station35, branch.SourceBBusId);
+        Assert.Equal("直连B路柴发", overlay.DieselGenerator!.Name);
+        Assert.Equal(800, overlay.DieselGenerator.RatedPowerKw);
+        Assert.Equal(35000, overlay.DieselGenerator.AcNominalLineVoltageV);
+        Assert.Equal(600, branch.ProtectedLoadActivePowerKw);
+    }
+
+    [Fact]
+    public void DieselDirectToStsB_InvalidPhasesOrVoltageStillRejected()
+    {
+        var incomplete = TopologyScaffold.BuildRadial(1);
+        var (stsIncomplete, _, _) = AddPortWiredSts(incomplete);
+        AddDirectDieselToStsB(incomplete, stsIncomplete);
+        incomplete.Edges.RemoveAll(e => e.FromPortId == "ac_c");
+        var missing = TopologyValidator.ValidateProjectForSave(incomplete);
+        Assert.False(missing.Ok);
+        Assert.Equal("DIESEL_BUS35_ONLY", missing.Code);
+
+        var wrongVoltage = TopologyScaffold.BuildRadial(1);
+        var (stsWrong, _, _) = AddPortWiredSts(wrongVoltage);
+        AddDirectDieselToStsB(wrongVoltage, stsWrong, voltage: 10000);
+        var mismatch = TopologyValidator.ValidateProjectForSave(wrongVoltage);
+        Assert.False(mismatch.Ok);
+        Assert.Equal("DIESEL_BUS35_ONLY", mismatch.Code);
+    }
 }
