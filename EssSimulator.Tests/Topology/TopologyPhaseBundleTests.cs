@@ -164,6 +164,88 @@ public class TopologyPhaseBundleTests
         Assert.Equal(3, afterRight.Edges.Count(e => e.FromPortId.StartsWith("ear_r_")));
     }
 
+    [Theory]
+    [InlineData("ac_a", "b_in_a", "b_in", false)]
+    [InlineData("ac_a", "b_in_a", "b_in", true)]
+    [InlineData("ac_a", "a_in_a", "a_in", false)]
+    public void ExpandBundle_sts_input_groups_pair_only_with_same_group(
+        string pcsPort, string stsPort, string expectedPrefix, bool stsFirst)
+    {
+        var p = new TopologyProject
+        {
+            Nodes =
+            {
+                Node("pcs1", "pcs", "PCS"),
+                Node("sts1", "sts", "STS")
+            }
+        };
+
+        var seed = stsFirst
+            ? Edge("sts1", stsPort, "pcs1", pcsPort)
+            : Edge("pcs1", pcsPort, "sts1", stsPort);
+        var edges = TopologyValidator.ExpandBundle(p, seed);
+
+        Assert.Equal(3, edges.Count);
+        var stsPorts = edges.Select(e => e.FromNodeId == "sts1" ? e.FromPortId : e.ToPortId).ToList();
+        Assert.All(stsPorts, id => Assert.StartsWith(expectedPrefix, id));
+        var pcsPorts = edges.Select(e => e.FromNodeId == "pcs1" ? e.FromPortId : e.ToPortId).ToList();
+        Assert.Equal(new[] { "ac_a", "ac_b", "ac_c" }, pcsPorts);
+        if (expectedPrefix == "b_in")
+        {
+            Assert.Equal(new[] { "b_in_a", "b_in_b", "b_in_c" }, stsPorts);
+            Assert.DoesNotContain(stsPorts, id => id.StartsWith("a_in_"));
+        }
+    }
+
+    [Fact]
+    public void ExpandBundle_sts_protected_load_output_pairs_with_load_top_phases()
+    {
+        var p = new TopologyProject
+        {
+            Nodes =
+            {
+                Node("sts1", "sts", "STS"),
+                Node("load1", "load", "受保护负载")
+            }
+        };
+
+        var edges = TopologyValidator.ExpandBundle(p, Edge("sts1", "out_a", "load1", "a"));
+        Assert.Equal(3, edges.Count);
+        Assert.Equal(new[] { "out_a", "out_b", "out_c" },
+            edges.OrderBy(e => e.FromPortId, StringComparer.Ordinal).Select(e => e.FromPortId).ToArray());
+        Assert.Equal(new[] { "a", "b", "c" },
+            edges.OrderBy(e => e.ToPortId, StringComparer.Ordinal).Select(e => e.ToPortId).ToArray());
+    }
+
+    [Fact]
+    public void TryConnectBundle_to_sts_b_input_writes_three_b_phase_edges_not_a_input()
+    {
+        var p = new TopologyProject
+        {
+            Nodes =
+            {
+                Node("pcs1", "pcs", "PCS"),
+                Node("sts1", "sts", "STS")
+            }
+        };
+
+        var result = TopologyValidator.TryConnectBundle(
+            p, Edge("pcs1", "ac_a", "sts1", "b_in_a"), out var updated);
+
+        Assert.True(result.Ok, result.Message);
+        Assert.NotNull(updated);
+        Assert.Equal(3, updated!.Edges.Count);
+        Assert.All(updated.Edges, e =>
+        {
+            Assert.Equal("sts1", e.ToNodeId);
+            Assert.StartsWith("b_in_", e.ToPortId);
+        });
+        Assert.Equal(new[] { "ac_a", "ac_b", "ac_c" },
+            updated.Edges.OrderBy(e => e.FromPortId, StringComparer.Ordinal).Select(e => e.FromPortId).ToArray());
+        Assert.Equal(new[] { "b_in_a", "b_in_b", "b_in_c" },
+            updated.Edges.OrderBy(e => e.ToPortId, StringComparer.Ordinal).Select(e => e.ToPortId).ToArray());
+    }
+
     [Fact]
     public void TryConnectBundle_connects_three_phases_in_one_call()
     {

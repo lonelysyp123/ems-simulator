@@ -35,6 +35,14 @@ namespace EssSimulator.Web.Topology
         {
             if (IsSplitLeftEarPort(portId)) return "ear_l";
             if (IsSplitRightEarPort(portId)) return "ear_r";
+            // STS 同侧有两组以上三相口：A 输入、B 输入、受保护负载输出必须各自成组，
+            // 不能仅按 top/bottom 与相位配对，否则接到 B 路时会误配到先声明的 A 路。
+            if (portId != null)
+            {
+                if (portId.StartsWith("a_in_", StringComparison.OrdinalIgnoreCase)) return "sts_a_in";
+                if (portId.StartsWith("b_in_", StringComparison.OrdinalIgnoreCase)) return "sts_b_in";
+                if (portId.StartsWith("out_", StringComparison.OrdinalIgnoreCase)) return "sts_out";
+            }
             return "";
         }
 
