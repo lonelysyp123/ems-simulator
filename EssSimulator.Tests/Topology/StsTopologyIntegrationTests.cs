@@ -385,4 +385,135 @@ public class StsTopologyIntegrationTests
         Assert.False(mismatch.Ok);
         Assert.Equal("DIESEL_BUS35_ONLY", mismatch.Code);
     }
+
+    private static (TopologyNode Bus, TopologyNode Load1, TopologyNode Load2) AddProtectedBus(
+        TopologyProject project, TopologyNode sts, TopologyNode directLoad)
+    {
+        project.Edges.RemoveAll(e => e.FromNodeId == directLoad.Id || e.ToNodeId == directLoad.Id);
+        project.Nodes.Remove(directLoad);
+
+        var bus = new TopologyNode
+        {
+            Id = "protected-bus",
+            TemplateId = "ac_bus",
+            Label = "关键负荷保护母线",
+            X = 980,
+            Y = 680
+        };
+        foreach (var kv in TopologyTemplates.Get("ac_bus")!.DefaultParameters)
+            bus.Parameters[kv.Key] = kv.Value;
+        bus.Parameters["nominalVoltage"] = 35000d;
+        bus.Parameters["name"] = "关键负荷保护母线";
+        project.Nodes.Add(bus);
+
+        TopologyNode MakeLoad(string id, string label, double activeKw, double reactiveKvar)
+        {
+            var load = new TopologyNode
+            {
+                Id = id,
+                TemplateId = "load",
+                Label = label,
+                X = 1040,
+                Y = 780
+            };
+            foreach (var kv in TopologyTemplates.Get("load")!.DefaultParameters)
+                load.Parameters[kv.Key] = kv.Value;
+            load.Parameters["name"] = label;
+            load.Parameters["ratedVoltage"] = 35000d;
+            load.Parameters["activePowerKw"] = activeKw;
+            load.Parameters["reactivePowerKvar"] = reactiveKvar;
+            project.Nodes.Add(load);
+            return load;
+        }
+        var load1 = MakeLoad("protected-load-1", "关键照明负载", -320d, 40d);
+        var load2 = MakeLoad("protected-load-2", "控制电源负载", -280d, 30d);
+
+        void Wire(string id, string fromNode, string fromPort, string toNode, string toPort) =>
+            project.Edges.Add(new TopologyEdge
+            {
+                Id = id,
+                FromNodeId = fromNode,
+                FromPortId = fromPort,
+                ToNodeId = toNode,
+                ToPortId = toPort
+            });
+        foreach (var phase in new[] { "a", "b", "c" })
+        {
+            // STS 输出送到专用受保护母线上侧三相入口。
+            Wire($"sts-protected-{phase}", sts.Id, $"out_{phase}", bus.Id, phase);
+            // 下游负载挂保护母线下侧。
+            Wire($"load1-protected-{phase}", load1.Id, phase, bus.Id, $"{phase}2");
+            Wire($"load2-protected-{phase}", load2.Id, phase, bus.Id, $"{phase}2");
+        }
+        return (bus, load1, load2);
+    }
+
+    [Fact]
+    public void StsOutputToDedicatedProtectedBus_AggregatesDownstreamLoadsAndExcludesThemFromStationLoad()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, directLoad, _) = AddPortWiredSts(project);
+        var (bus, _, _) = AddProtectedBus(project, sts, directLoad);
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var branch = Assert.Single(overlay!.StsBranches);
+        Assert.Equal(600, branch.ProtectedLoadActivePowerKw);
+        Assert.Equal(70, branch.ProtectedLoadReactivePowerKvar);
+        Assert.Equal(0, overlay.Load!.ActivePowerPlan);
+        Assert.Equal(0, overlay.Load.ReactivePowerPlan);
+        Assert.Contains(overlay.Notes, n => n.Contains("受保护负载 600 kW"));
+        // 保护母线不能作为新的站用运行时母线混入径向映射。
+        Assert.DoesNotContain(bus.Id, TopologyElectricalMapper.Map(project).BusRuntimeIds.Keys);
+    }
+
+    [Fact]
+    public void StsOutputToEmptyProtectedBus_IsAllowedAsZeroProtectedLoad()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, directLoad, _) = AddPortWiredSts(project);
+        var (bus, load1, load2) = AddProtectedBus(project, sts, directLoad);
+        project.Edges.RemoveAll(e => e.FromNodeId == load1.Id || e.FromNodeId == load2.Id);
+        project.Nodes.Remove(load1);
+        project.Nodes.Remove(load2);
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var branch = Assert.Single(overlay!.StsBranches);
+        Assert.Equal(0, branch.ProtectedLoadActivePowerKw);
+        Assert.Equal(0, branch.ProtectedLoadReactivePowerKvar);
+        Assert.DoesNotContain(bus.Id, TopologyElectricalMapper.Map(project).BusRuntimeIds.Keys);
+    }
+
+    [Fact]
+    public void ProtectedOutputBus_RejectsExtraConnectionsAndIncompleteDownstreamLoad()
+    {
+        var sharedProject = TopologyScaffold.BuildRadial(1);
+        var (stsShared, directLoadShared, stationBus) = AddPortWiredSts(sharedProject);
+        var (protectedBus, _, _) = AddProtectedBus(sharedProject, stsShared, directLoadShared);
+        sharedProject.Edges.Add(new TopologyEdge
+        {
+            Id = "protected-bus-extra-tie",
+            FromNodeId = protectedBus.Id,
+            FromPortId = "a2",
+            ToNodeId = stationBus.Id,
+            ToPortId = "a2"
+        });
+        var shared = TopologyValidator.ValidateProjectForSave(sharedProject);
+        Assert.False(shared.Ok);
+        Assert.Equal("STS_OUTPUT_BUS_SHARED", shared.Code);
+
+        var incompleteProject = TopologyScaffold.BuildRadial(1);
+        var (stsIncomplete, directLoadIncomplete, _) = AddPortWiredSts(incompleteProject);
+        var (_, load1, _) = AddProtectedBus(incompleteProject, stsIncomplete, directLoadIncomplete);
+        incompleteProject.Edges.RemoveAll(e => e.FromNodeId == load1.Id && e.FromPortId == "c");
+        var incomplete = TopologyValidator.ValidateProjectForSave(incompleteProject);
+        Assert.False(incomplete.Ok);
+        Assert.Equal("STS_LOAD_EXTRA_CONNECTION", incomplete.Code);
+    }
 }
