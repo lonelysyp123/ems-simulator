@@ -37,6 +37,54 @@ public class RadialNetworkGraphTests
     }
 
     [Fact]
+    public void BusRegistry_ContainsEveryRuntimeBus_WithRolesAndConfiguredVoltages()
+    {
+        var graph = CreateGraph();
+
+        Assert.Equal(5, graph.BusRegistry.AllDescriptors.Count);
+        Assert.Same(graph.BusGrid, graph.BusRegistry.Find(RuntimeBusIds.Grid));
+        Assert.Same(graph.BusAfterMainBreaker, graph.BusRegistry.Find(RuntimeBusIds.AfterMainBreaker));
+        Assert.Same(graph.BusAfterMainBreaker, graph.BusRegistry.Find(RuntimeBusIds.LegacyAfterMainBreaker));
+        Assert.Same(graph.Bus35, graph.BusRegistry.Find(RuntimeBusIds.Station35));
+        Assert.Same(graph.Bus35Mains, graph.BusRegistry.Find(RuntimeBusIds.Station35Mains));
+        Assert.Same(graph.UnitBuses690[0], graph.BusRegistry.Find(RuntimeBusIds.Unit690(0)));
+        Assert.Contains(graph.BusRegistry.AllNodes, n => n.BusId == RuntimeBusIds.Unit690(0));
+
+        Assert.True(graph.BusRegistry.TryGetDescriptor(RuntimeBusIds.Station35, out var station));
+        Assert.Equal(RuntimeBusRole.Station, station!.Role);
+        Assert.Equal(35000, station.NominalLineVoltageV);
+        Assert.True(graph.BusRegistry.TryGetDescriptor(RuntimeBusIds.Station35Mains, out var mains));
+        Assert.Equal(RuntimeBusRole.EquivalentMains, mains!.Role);
+        Assert.True(graph.BusRegistry.TryGetDescriptor(RuntimeBusIds.Unit690(0), out var unit));
+        Assert.Equal(RuntimeBusRole.Unit, unit!.Role);
+        Assert.Equal(graph.PcsCfg.AcVoltageNominal, unit.NominalLineVoltageV);
+    }
+
+    [Fact]
+    public void BusRegistry_TakesNominalVoltageFromConfiguredValues_NotBusIdNames()
+    {
+        var simCfg = new SimulatorConfig { Devices = { new EssUnitConfig() } };
+        var pcsCfg = new PcsPhysicalConfig { AcVoltageNominal = 380 };
+        var pccCfg = new PccConfig
+        {
+            NominalLineVoltage = 10000,
+            StationBusNominalLineVoltage = 400
+        };
+        var network = NetworkTopologyBuilder.Build(
+            simCfg, pcsCfg, new TransformerConfig(), new UnitTransformerConfig(),
+            new LoadConfig(), pccCfg);
+        var graph = new RadialNetworkGraph(network, pccCfg, pcsCfg);
+
+        Assert.True(graph.BusRegistry.TryGetDescriptor(RuntimeBusIds.Station35, out var station));
+        Assert.Equal(400, station!.NominalLineVoltageV);
+        Assert.True(graph.BusRegistry.TryGetDescriptor(RuntimeBusIds.Station35Mains, out var mains));
+        Assert.Equal(400, mains!.NominalLineVoltageV);
+        Assert.True(graph.BusRegistry.TryGetDescriptor(RuntimeBusIds.Unit690(0), out var unit));
+        Assert.Equal(380, unit!.NominalLineVoltageV);
+        Assert.Equal(10000, graph.BusRegistry.Find(RuntimeBusIds.Grid)!.NominalLineVoltageV);
+    }
+
+    [Fact]
     public void FindBus_AfterMainBreaker_returns_same_node()
     {
         var graph = CreateGraph();
