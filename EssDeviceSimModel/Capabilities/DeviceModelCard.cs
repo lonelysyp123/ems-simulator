@@ -72,11 +72,11 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
             DisplayName = "储能变流器（PCS）",
             Purpose = "交直流双向功率变换；按铭牌与模式约束执行有功/无功指令，并支持并离网与黑启动本地控制。",
             ElectricalPorts = new[] { "ac: 三相交流端口", "dc: 直流端口（连接电池侧）" },
-            ControlModes = new[] { "PQ 并网功率控制", "离网电压/频率控制（V/f）", "黑启动建压/组网", "停机/待机" },
+            ControlModes = new[] { "PQ 并网功率控制", "站级授权本地孤岛跟网", "离网电压/频率控制（V/f）", "黑启动建压/组网", "停机/待机" },
             Capabilities = new[]
             {
                 Cap("active-power-bidirectional", DeviceCapabilitySupport.Implemented, "SetPowerCommand / PcsDevice.Ramp", "按自身额定/最大功率、爬坡、直流窗口及 BMS 包络运行。"),
-                Cap("grid-following", DeviceCapabilitySupport.Implemented, "GridMode + 并网 PQ 路径", "并网电流受控。"),
+                Cap("grid-following", DeviceCapabilitySupport.Implemented, "GridMode + 并网 PQ 路径 / PcsDevice.SetStationGridFollowerAuthorization", "并网电流受控；在约定本地母线电压/频率有效且经站级授权时，以同一 PQ/爬坡路径跟随非黑启动孤岛源。"),
                 Cap("grid-forming-blackstart", DeviceCapabilitySupport.Partial, "PcsDevice.BlackStart / 黑启动互锁", "支持离网建压与参与构网；不等同于完整下垂/惯量或任意多源并列控制。"),
                 Cap("local-protection-limits", DeviceCapabilitySupport.Partial, "CheckFaultConditions / 电流电压限制 / 保护标志", "包括直流窗口、过流、方向性 BMS 故障跳闸、过欠压告警等；未完整建模全部现场保护定值和 AC 穿越。"),
                 Cap("pq-apparent-current-joint-clamp", DeviceCapabilitySupport.Implemented, "PcsDevice.ClampPqToCapability", "正常 PQ 的设定值与爬坡输出按 1.1×额定视在功率与额定电压下最大电流联合缩放 P/Q。"),
@@ -105,14 +105,15 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
                 "完整开关级/EMT 变流器模型、谐波/谐波谐振与逐开关保护。",
                 "完整低电压穿越曲线、负序/不平衡控制和未配置的绝缘/硬件保护。",
                 "自动确定多台 PCS 在黑启动/孤岛中的主从或无功均分——必须由站级控制器和联锁显式决定。",
-                "与 BMS 的可用功率/方向限值闭环（PCS 自身尚不读取 BMS 限值）；与柴油机的统一构网主源仲裁。"
+                "未获站级授权时自动向失电/孤立母线反送；完整多源并列稳定与柴油机统一主源仲裁尚未完成。"
             },
             ValidationTests = new[]
             {
                 "EssSimulator.Tests.Devices.PcsQvDroopRampTests",
                 "EssSimulator.Tests.Devices.PcsOvercurrentTests",
                 "EssSimulator.Tests.Devices.PcsBlackStartTests",
-                "EssSimulator.Tests.Devices.PcsPowerCapabilityLimitsTests"
+                "EssSimulator.Tests.Devices.PcsPowerCapabilityLimitsTests",
+                "EssSimulator.Tests.Combination.PvStorageDieselAcceptanceTests"
             }
         };
 

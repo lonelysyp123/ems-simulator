@@ -13,4 +13,13 @@ namespace EssSimulator.EssDeviceSimModel.Station
         void RegisterStsSourceBAcceptance(string branchId, Func<bool>? acceptance);
         void Step(DateTime simulationTime, TimeSpan elapsed);
     }
+
+    /// <summary>
+    /// 设备被站级协调器授予“在已由他源建压的本地孤岛上跟网运行”的权限。
+    /// 授权不是并网许可：设备仍须有本地母线电压/频率、在运行模式且有合法指令；撤销授权即停止功率跟随。
+    /// </summary>
+    public interface IStationAuthorizedGridFollower
+    {
+        void SetStationGridFollowerAuthorization(bool authorized);
+    }
 }

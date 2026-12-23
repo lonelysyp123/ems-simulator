@@ -7,6 +7,7 @@ using EssSimulator.EssDeviceSimModel.Control;
 using EssSimulator.EssDeviceSimModel.Diagnostics;
 using EssSimulator.EssDeviceSimModel.Interface;
 using EssSimulator.EssDeviceSimModel.Model;
+using EssSimulator.EssDeviceSimModel.Station;
 
 namespace EssSimulator.EssDeviceSimModel.Devices
 {
@@ -14,7 +15,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
     /// PCS 设备模型（阶段 5）：跟网/离网、功率爬坡、黑启动、保护、AC/DC 端口。
     /// PCS 设备模型：爬坡、黑启动、保护、跟网/离网；ESS 与电气网络共用同一实例。
     /// </summary>
-    public sealed partial class PcsDevice : IPcsDevice, IElectricalLossSource, ITemperatureAware, IDeviceCapabilityProvider
+    public sealed partial class PcsDevice : IPcsDevice, IElectricalLossSource, ITemperatureAware, IDeviceCapabilityProvider, IStationAuthorizedGridFollower
     {
         private readonly PcsDeviceConfig _deviceConfig;
         public PcsConfiguration _config { get; }
@@ -94,6 +95,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         private double _loadReactivePowerKvar;
         private double? _bmsChargePowerLimitKw;
         private double? _bmsDischargePowerLimitKw;
+        private bool _stationFollowerAuthorized;
         private ushort _latchedFaultType;
         private string? _latchedFaultMessage;
         private bool _faultTripLatched;
@@ -478,18 +480,36 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         {
             _gridState.Voltage = voltage / (1 - _gridLossCoefficient);
             _gridState.Frequency = frequency;
-            _gridState.IsAvailable = isUtilityGridAvailable;
+            bool localIslandFollower = !isUtilityGridAvailable
+                && _stationFollowerAuthorized
+                && !_blackStartEnabled
+                && double.IsFinite(voltage) && voltage > 1.0
+                && double.IsFinite(frequency) && frequency > 1.0;
+            _gridState.IsAvailable = isUtilityGridAvailable || localIslandFollower;
 
             if (!isUtilityGridAvailable && _currentState.GMode == GridMode.GridConnected)
                 TransitionToGMode(GridMode.Islanded, "主网/母线失电");
             else if (isUtilityGridAvailable && _currentState.GMode == GridMode.Islanded && !_blackStartEnabled)
                 TransitionToGMode(GridMode.GridConnected, "主网/母线恢复");
 
-            if (!isUtilityGridAvailable && !_blackStartEnabled)
+            if (!isUtilityGridAvailable && !localIslandFollower && !_blackStartEnabled)
                 StopRampsAndZeroPower();
-            else if (IsBlackStartActive && _currentState.Mode == OperationMode.Normal)
+            else if ((IsBlackStartActive || localIslandFollower) && _currentState.Mode == OperationMode.Normal)
                 _rampStopRequested = false;
         }
+
+        /// <summary>
+        /// 站级协调器授权/撤销本地孤立电网跟网。授权只在本地母线确实带电时生效；不改变并网可用位含义。
+        /// </summary>
+        public void SetStationGridFollowerAuthorization(bool authorized)
+        {
+            _stationFollowerAuthorized = authorized;
+        }
+
+        /// <summary>当前是否正以站级授权、非黑启动的本地跟网身份输出。</summary>
+        public bool IsStationAuthorizedIslandFollower =>
+            _stationFollowerAuthorized && !_blackStartEnabled && _gridState.IsAvailable
+            && _gridState.Voltage > 1.0 && _gridState.Frequency > 1.0;
 
         // 模式切换
         public void TransitionToMode(OperationMode newMode, string? reason = null)
@@ -730,7 +750,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     UpdateStandbyState();
                     break;
                 case OperationMode.Normal:
-                    if (_currentState.GMode == GridMode.GridConnected)
+                    if (_currentState.GMode == GridMode.GridConnected || IsStationAuthorizedIslandFollower)
                         UpdateGridConnectedState();
                     else if (_currentState.GMode == GridMode.Islanded)
                         UpdateIslandedState();
