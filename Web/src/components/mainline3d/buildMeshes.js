@@ -733,6 +733,21 @@ export function createStsCabinet() {
   return g
 }
 
+/** 柴发机组：机组底座 + 发动机/发电机壳体 + 排烟管，作为 35 kV 站用母线的发电挂件。 */
+export function createDieselGenerator() {
+  const g = new THREE.Group()
+  g.add(box(3.2, 0.16, 1.6, MAT.concrete(), 0.08))
+  g.add(box(2.5, 1.05, 1.25, MAT.darkSteel(), 0.72))
+  g.add(box(1.05, 0.88, 1.1, MAT.steel(), 0.64).translateX(0.95))
+  const exhaust = cyl(0.09, 0.09, 1.25, MAT.darkSteel(), 1.9, 10)
+  exhaust.position.x = -0.8
+  exhaust.position.z = 0.32
+  g.add(exhaust)
+  g.add(box(0.42, 0.12, 0.42, MAT.galvanized(), 2.55).translateX(-0.8).translateZ(0.32))
+  g.userData.kind = 'diesel_generator'
+  return g
+}
+
 /** 母线横管（单挂省略时由布局不生成此项） */
 export function createBusBar(item) {
   const g = new THREE.Group()
@@ -895,6 +910,7 @@ const TEMPLATE_MODELS = {
   load: () => createLoadBank(),
   svg: () => createSvgCabinet(),
   sts: () => createStsCabinet(),
+  diesel_generator: () => createDieselGenerator(),
   bms: (item) => createBmsContainer(item.panelKey),
   emu: () => null,
   pv_unit: () => null,

@@ -85,6 +85,7 @@ export const SLD_ROLES = {
   load: 'tap',
   svg: 'tap',
   sts: 'tap',
+  diesel_generator: 'tap',
   pcs: 'feeder',
   pv_unit: 'feeder',
   pv_pcs: 'feeder',

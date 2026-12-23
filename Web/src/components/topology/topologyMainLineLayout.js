@@ -16,6 +16,10 @@ import { comparePvu } from './pvuTree.js'
 
 const CARD_W = 132
 const CARD_GAP = 20
+const DIESEL_CARD_W = 168
+const DIESEL_CARD_H = 96
+const STS_CARD_W = 232
+const STS_CARD_H = 108
 
 function truthy(v) {
   return v === true || v === 'true' || v === 1
@@ -1090,6 +1094,8 @@ export function buildTopologyMainLineLayout(topology) {
     meters: [],
     loads: [],
     svgs: [],
+    diesels: [],
+    stses: [],
     unknowns: [],
     tieBreakers: [],
     branchBreakers: [],
@@ -1130,12 +1136,14 @@ export function buildTopologyMainLineLayout(topology) {
     const hasMeter = taps.some(t => t.node.templateId === 'ac_meter')
     const hasLoad = taps.some(t => t.node.templateId === 'load')
     const hasSvg = taps.some(t => t.node.templateId === 'svg')
+    const hasDiesel = taps.some(t => t.node.templateId === 'diesel_generator')
     const hasUnknown = taps.some(t => sldRole(t.node.templateId) === 'unknown')
     const equipH = Math.max(
       hasXfmr ? XFMR_SPAN : 0,
       hasTieBrk ? BRK_SPAN : 0,
       hasMeter ? METER_H : 0,
       hasUnknown ? METER_H : 0,
+      hasDiesel ? DIESEL_CARD_H : 0,
       hasLoad ? LOAD_SYMBOL_H + LINK_STUB : 0,
       hasSvg ? LOAD_SYMBOL_H + LINK_STUB : 0
     )
@@ -1325,6 +1333,24 @@ export function buildTopologyMainLineLayout(topology) {
           cardH: SVG_CARD_H,
           label: n.label || n.parameters?.name || 'SVG'
         })
+      } else if (n.templateId === 'diesel_generator') {
+        // 柴发是挂接 35 kV 母线的电源支路：按母线挂件定位，避免落入 unknown/丢失。
+        scene.wires.push({ x1: tapX, y1: yBus, x2: tapX, y2: yEquip })
+        scene.diesels.push({
+          id: n.id,
+          node: n,
+          busId: frame.node?.id || null,
+          x: tapX,
+          busY: yBus,
+          y: yEquip,
+          stub: LINK_STUB,
+          w: DIESEL_CARD_W,
+          h: DIESEL_CARD_H,
+          label: n.label || n.parameters?.name || '柴发机组',
+          ratedPowerKw: paramNum(n, 'ratedPowerKw', 0),
+          ratedPowerFactor: paramNum(n, 'ratedPowerFactor', 0),
+          voltageV: paramNum(n, 'acNominalLineVoltageV', 0)
+        })
       } else {
         scene.wires.push({ x1: tapX, y1: yBus, x2: tapX, y2: yEquip })
         scene.unknowns.push({
@@ -1513,6 +1539,46 @@ export function buildTopologyMainLineLayout(topology) {
     maxX = Math.max(maxX, u.x + METER_HALF_W + 16)
     maxY = Math.max(maxY, u.y + u.h + 16)
   }
+  for (const d of scene.diesels) {
+    maxX = Math.max(maxX, d.x + (d.w || DIESEL_CARD_W) / 2 + 16)
+    maxY = Math.max(maxY, d.y + (d.h || DIESEL_CARD_H) + 16)
+  }
+
+  // STS 不通过电气连线接入，而是在参数中引用 A/B 两路运行时母线。
+  // 主接线图将其排在所有主设备下方，独立成行，避免与母线挂件/储能单元重叠；
+  // 卡片直接列出电压档案、A/B 绑定和受保护负荷，保证未连线也能完整呈现。
+  const stsNodes = nodes
+    .filter(n => n.templateId === 'sts')
+    .sort((a, b) => (a.y - b.y) || (a.x - b.x) || String(a.id).localeCompare(String(b.id)))
+  const stsY = maxY + 28
+  stsNodes.forEach((n, i) => {
+    const x = MARGIN_X + STS_CARD_W / 2 + i * (STS_CARD_W + 24)
+    const profile = paramStr(n, 'voltageProfileId', '')
+    const sourceA = paramStr(n, 'sourceABusId', '')
+    const sourceB = paramStr(n, 'sourceBBusId', '')
+    const profileLabel = profile === 'mv-35k' ? '35 kV'
+      : profile === 'lv-690' ? '690 V'
+        : profile === 'lv-380' ? '380 V'
+          : profile === 'mv-10k' ? '10 kV'
+            : (profile || '—')
+    scene.stses.push({
+      id: n.id,
+      node: n,
+      x,
+      y: stsY,
+      w: STS_CARD_W,
+      h: STS_CARD_H,
+      label: n.label || n.parameters?.name || 'STS',
+      profileId: profile,
+      profileLabel,
+      sourceAId: sourceA,
+      sourceBId: sourceB,
+      protectedLoadActivePowerKw: paramNum(n, 'protectedLoadActivePowerKw', 0),
+      protectedLoadReactivePowerKvar: paramNum(n, 'protectedLoadReactivePowerKvar', 0)
+    })
+    maxX = Math.max(maxX, x + STS_CARD_W / 2 + 16)
+    maxY = Math.max(maxY, stsY + STS_CARD_H + 16)
+  })
 
   const hvV = paramNum(rootBus, 'nominalVoltage', paramNum(grid, 'outputVoltage', 220000))
   const lvV = paramNum(firstLvBus, 'nominalVoltage', paramNum(firstXfmr?.node, 'secondaryVoltage', 35000))
@@ -1527,6 +1593,8 @@ export function buildTopologyMainLineLayout(topology) {
     meters: scene.meters,
     loads: scene.loads,
     svgs: scene.svgs,
+    diesels: scene.diesels,
+    stses: scene.stses,
     unknowns: scene.unknowns,
     tieBreakers: scene.tieBreakers,
     branchBreakers: scene.branchBreakers,
@@ -1557,6 +1625,8 @@ export function buildTopologyMainLineLayout(topology) {
     hasMainBreaker: !!mainBreakerNode,
     hasPccMeter: !!pccMeter,
     hasLoad: scene.loads.length > 0,
+    hasDiesel: scene.diesels.length > 0,
+    hasSts: scene.stses.length > 0,
     load: firstLoad?.node || null,
     loadBus: firstLoad ? graph.byId.get(firstLoad.busId) || null : null,
     loadAttachSide: firstLoad
