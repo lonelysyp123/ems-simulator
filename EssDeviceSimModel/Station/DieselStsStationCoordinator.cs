@@ -16,6 +16,7 @@ namespace EssSimulator.EssDeviceSimModel.Station
     {
         private readonly EnergyStorageSystem _host;
         private readonly bool _allowStorageIslandFollow;
+        private readonly GridFormingArbiter _gridFormingArbiter = new();
         private readonly ConcurrentDictionary<string, Func<bool>> _stsSourceBAcceptance =
             new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _dieselManagedStsBranches =
@@ -64,20 +65,27 @@ namespace EssSimulator.EssDeviceSimModel.Station
             if (dg == null)
                 return;
 
-            bool pcsForming = false;
-            foreach (var pcs in _host._pcsList)
-            {
-                if (pcs.TryGetIslandBusVoltageInjection(out var pcsV, out _) && pcsV > 1.0)
-                {
-                    pcsForming = true;
-                    break;
-                }
-            }
-            dg.SetExternalGridFormingPresence(pcsForming);
-
             // 柴油机是已确认的独立构网源时，授权非黑启动 PCS 作为本地跟网储能运行；
             // 保留其原 P/Q 目标，PCS 在本地母线无压时仍由自身网侧判据停止。
             var beforeStep = dg.GetSnapshot();
+            var formClaims = new List<GridFormingSourceClaim>(_host._pcsList.Count + 1);
+            foreach (var pcs in _host._pcsList)
+            {
+                bool active = pcs.TryGetIslandBusVoltageInjection(out var pcsV, out _) && pcsV > 1.0;
+                formClaims.Add(new GridFormingSourceClaim(
+                    pcs.DeviceId, GridFormingSourceFamily.Pcs, "pcsstation", Priority: 1, active));
+            }
+            bool dieselAlreadyForming = beforeStep.IslandGridForming
+                && beforeStep.RunState is DieselGeneratorRunState.IslandForming
+                    or DieselGeneratorRunState.Islanded;
+            formClaims.Add(new GridFormingSourceClaim(
+                dg.DeviceId, GridFormingSourceFamily.Diesel, "diesel", Priority: 10, dieselAlreadyForming));
+            var grants = _gridFormingArbiter.Arbitrate(formClaims);
+            bool pcsForming = grants.Any(g =>
+                g.Family == GridFormingSourceFamily.Pcs && g.Role == GridFormingRole.Master);
+            // 仅把仲裁后的主源存在性交给柴油机；同组多 PCS 允许并存，异组活跃冲突不会授予新主源。
+            dg.SetExternalGridFormingPresence(pcsForming);
+
             bool dieselIslandSource = !_host.IsMainBreakerClosed
                 && beforeStep.EnableIslandMode
                 && beforeStep.IslandGridForming
