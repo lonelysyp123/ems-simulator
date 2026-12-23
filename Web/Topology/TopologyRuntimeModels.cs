@@ -35,6 +35,8 @@ namespace EssSimulator.Web.Topology
         public List<PvUnitRuntimeConfig> PvUnits { get; set; } = new();
         /// <summary>单台 35 kV 并网柴发；null 表示工程未放置柴发。</summary>
         public DieselGeneratorConfig? DieselGenerator { get; set; }
+        /// <summary>组态 STS 静态转换开关支路；未放置 STS 节点时为空。</summary>
+        public List<StsBranchRuntimeConfig> StsBranches { get; set; } = new();
         public PccConfig? Pcc { get; set; }
         public TransformerConfig? Transformer { get; set; }
         public UnitTransformerConfig? UnitTransformer { get; set; }
@@ -61,6 +63,7 @@ namespace EssSimulator.Web.Topology
         public int RuntimeUnitCount { get; set; }
         public int RuntimePvUnitCount { get; set; }
         public bool RuntimeDieselGeneratorPresent { get; set; }
+        public int RuntimeStsBranchCount { get; set; }
         public List<TopologyProjectSummary> Projects { get; set; } = new();
         public TopologyRuntimeOverlay? OverlaySummary { get; set; }
         /// <summary>各设备类型当前生效的点表型号摘要。</summary>

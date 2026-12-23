@@ -46,6 +46,8 @@ export const TOPOLOGY_TEMPLATE_3D = {
   ac_meter: 'primitive',
   load: 'primitive',
   svg: 'primitive',
+  sts: 'primitive',
+  diesel_generator: 'primitive',
   bms: 'primitive',
   dc_bus: 'primitive',
   pcs: 'primitive',
@@ -167,7 +169,8 @@ export const DEVICE_PORTS = {
   pcs: { front: 1.05, back: 1.0 },
   bms: { only: -1.45 },
   load: { front: 0.75, back: 0.75 },
-  svg: { front: 0.75, back: 0.75 }
+  svg: { front: 0.75, back: 0.75 },
+  diesel_generator: { front: 1.5, back: 1.1 }
 }
 
 /** 端口 z 偏移（含方向）：单口设备恒定；双口设备按对端方位选择面向对端的口 */

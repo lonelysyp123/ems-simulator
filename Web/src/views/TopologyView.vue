@@ -181,6 +181,17 @@
               >
                 <el-option v-for="opt in def.options || []" :key="opt.value" :label="opt.label" :value="opt.value" />
               </el-select>
+              <el-select
+                v-else-if="def.type === 'bus_select'"
+                :model-value="selectedNode.parameters[def.key] || ''"
+                placeholder="选择已映射的运行母线"
+                clearable
+                filterable
+                style="width:100%"
+                @change="v => onSelectParamChange(def.key, v)"
+              >
+                <el-option v-for="b in stsBusOptions" :key="b.id" :label="b.label" :value="b.id" />
+              </el-select>
               <el-input
                 v-else
                 v-model="selectedNode.parameters[def.key]"
@@ -390,7 +401,8 @@ import {
   deleteTopologyLibrary,
   checkTopologyProjectName,
   postTopologyValidate,
-  postTopologyScaffold
+  postTopologyScaffold,
+  postTopologyBusOptions
 } from '@/services/api.js'
 
 const route = useRoute()
@@ -502,6 +514,23 @@ const selectedNodes = computed(() =>
 )
 const selectedNode = computed(() => selectedNodes.value.length === 1 ? selectedNodes.value[0] : null)
 const selectedTemplate = computed(() => templates.value.find(t => t.id === selectedNode.value?.templateId) || null)
+const stsBusOptions = ref([])
+async function refreshStsBusOptions() {
+  if (selectedTemplate.value?.id !== 'sts') {
+    stsBusOptions.value = []
+    return
+  }
+  try {
+    const r = await postTopologyBusOptions(project)
+    stsBusOptions.value = r.options || []
+  } catch {
+    stsBusOptions.value = []
+  }
+}
+watch(
+  () => [selectedNode.value?.id, selectedTemplate.value?.id],
+  () => { refreshStsBusOptions() }
+)
 const isMultiSelect = computed(() => selectedNodes.value.length > 1)
 const canDelete = computed(() => !!(selectedNodeIds.value.length || selectedEdgeId.value))
 const canUndo = computed(() => historyPast.value.length > 0)

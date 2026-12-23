@@ -1,6 +1,6 @@
 namespace EssSimulator.Web.Topology
 {
-    /// <summary>内置组态基础模板（电网 / 母线 / 断路器 / 变压器 / 电表 / 负载 / SVG / EMU 虚拟单元 / PCS / 光伏单元 / 并网柴发 / 光伏组串 / BMS / 直流母线）。</summary>
+    /// <summary>内置组态基础模板（电网 / 母线 / 断路器 / 变压器 / 电表 / 负载 / SVG / 静态转换开关 / EMU 虚拟单元 / PCS / 光伏单元 / 并网柴发 / 光伏组串 / BMS / 直流母线）。</summary>
     public static class TopologyTemplates
     {
         public static IReadOnlyList<TopologyTemplate> All { get; } = BuildAll();
@@ -11,6 +11,7 @@ namespace EssSimulator.Web.Topology
         public const string TransformerId = "transformer";
         public const string SplitTransformerId = "split_transformer";
         public const string DieselGeneratorId = "diesel_generator";
+        public const string StsId = "sts";
         /// <summary>每个 EMU 可绑定的双耳变压器上限（对应 4 台 PCS / 2 台箱变）。</summary>
         public const int MaxSplitTransformersPerEmu = 2;
 
@@ -47,6 +48,7 @@ namespace EssSimulator.Web.Topology
             BuildAcMeter(),
             BuildLoad(),
             BuildSvg(),
+            BuildSts(),
             BuildEmu(),
             BuildEmuGroup(),
             BuildPcs(),
@@ -367,6 +369,72 @@ namespace EssSimulator.Web.Topology
                 ["acVoltage"] = 35000d,
                 ["ratedCapacityKvar"] = 10000d,
                 ["name"] = "SVG"
+            }
+        };
+
+        /// <summary>
+        /// 静态转换开关（含独立受保护负载）：两路输入在本模型中通过显式运行时母线选择接入，
+        /// 不占画布连线端口，避免把 A/B 两个“独立电源分区”误画成普通母联或并联通路。
+        /// </summary>
+        private static TopologyTemplate BuildSts() => new()
+        {
+            Id = StsId,
+            Name = "静态转换开关（STS）",
+            Category = "开关",
+            Description = "两路交流输入择一对独立受保护负载供电，先断后合。A/B 引用当前工程内已有同档运行时母线；A 可选市电检测等值点 BUS_35_MAINS（仅 35 kV，配柴发孤岛时使用），B 可选同档实际母线。受保护负载内置在本支路，不并入站用 Load。",
+            IsVoltageSource = false,
+            Parameters =
+            {
+                new() { Key = "name", Label = "名称", Type = "string" },
+                new()
+                {
+                    Key = "voltageProfileId",
+                    Label = "电压档案",
+                    Type = "select",
+                    Options = new()
+                    {
+                        new() { Value = "lv-690", Label = "690 V 低压" },
+                        new() { Value = "mv-35k", Label = "35 kV 中压" },
+                        new() { Value = "lv-380", Label = "380 V 低压（当前径向网络无对应母线）" },
+                        new() { Value = "mv-10k", Label = "10 kV 中压（当前径向网络无对应母线）" }
+                    },
+                    Description = "必须与实际母线电压一致；当前树形运行时只支持 690 V 单元母线与 35 kV 站用母线"
+                },
+                new() { Key = "sourceABusId", Label = "A 路电源母线", Type = "bus_select", Description = "通常为市电；35 kV 柴发孤岛联动可选市电检测等值点 BUS_35_MAINS" },
+                new() { Key = "sourceBBusId", Label = "B 路电源母线", Type = "bus_select", Description = "独立备用分区；典型为柴发孤岛时的 BUS_35（柴发类 B 依据实际孤岛状态和容量余量自动许可）" },
+                new() { Key = "protectedLoadActivePowerKw", Label = "受保护负载有功", Type = "number", Unit = "kW", Min = 0, Description = "仅本 STS 下游消耗，不并站用负载" },
+                new() { Key = "protectedLoadReactivePowerKvar", Label = "受保护负载无功", Type = "number", Unit = "kvar", Description = "正值与仿真无功约定一致" },
+                new() { Key = "ratedCurrentA", Label = "额定电流", Type = "number", Unit = "A", Min = 1, Description = "单台 STS 的额定电流，用于计算导通损耗和输出电流参考" },
+                new() { Key = "ratedConductionLossKw", Label = "额定电流导通损耗", Type = "number", Unit = "kW", Min = 0, Description = "0 表示不计算损耗；按实际电流平方比例折算" },
+                new()
+                {
+                    Key = "preferredSource",
+                    Label = "首选电源",
+                    Type = "select",
+                    Options = new()
+                    {
+                        new() { Value = "A", Label = "A 路" },
+                        new() { Value = "B", Label = "B 路" }
+                    }
+                },
+                new() { Key = "autoTransferEnabled", Label = "失格自动切换", Type = "boolean" },
+                new() { Key = "autoRetransferEnabled", Label = "首选恢复自动回切", Type = "boolean", Description = "默认关闭；开启后仍需 B/A 区接载许可及延时满足" },
+                new() { Key = "autoRetransferDelaySec", Label = "自动回切延时", Type = "number", Unit = "s", Min = 0 }
+            },
+            DefaultParameters = new Dictionary<string, object?>
+            {
+                ["name"] = "STS",
+                ["voltageProfileId"] = "mv-35k",
+                ["sourceABusId"] = "",
+                ["sourceBBusId"] = "",
+                ["protectedLoadActivePowerKw"] = 0d,
+                ["protectedLoadReactivePowerKvar"] = 0d,
+                ["ratedCurrentA"] = 1000d,
+                ["ratedConductionLossKw"] = 0d,
+                ["preferredSource"] = "A",
+                ["autoTransferEnabled"] = true,
+                ["autoRetransferEnabled"] = false,
+                ["autoRetransferDelaySec"] = 30d
             }
         };
 

@@ -1138,3 +1138,78 @@ describe('buildTopologyMainLineLayout transformer to PCS connection', () => {
     assert.equal(connected, true, '光伏单元顶部必须与上级变压器相连')
   })
 })
+
+describe('buildTopologyMainLineLayout diesel and STS', () => {
+  it('draws a connected 35 kV diesel generator as a bus tap instead of an unknown node', () => {
+    const topology = {
+      nodes: [
+        node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+        { ...node('bus35', 'ac_bus', '35kV 母线', 120, { nominalVoltage: 35000 }), y: 120 },
+        {
+          ...node('dg1', 'diesel_generator', '柴发1', 240, {
+            name: '柴发1', ratedPowerKw: 800, ratedPowerFactor: 0.8, acNominalLineVoltageV: 35000
+          }),
+          y: 260
+        }
+      ],
+      edges: [
+        { fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus35', toPortId: 'a' },
+        { fromNodeId: 'dg1', fromPortId: 'ac_a', toNodeId: 'bus35', toPortId: 'a2' }
+      ]
+    }
+
+    const layout = buildTopologyMainLineLayout(topology, [])
+
+    assert.equal(layout.diesels.length, 1)
+    const d = layout.diesels[0]
+    assert.equal(d.id, 'dg1')
+    assert.equal(d.label, '柴发1')
+    assert.equal(d.ratedPowerKw, 800)
+    assert.equal(d.busId, 'bus35')
+    assert.equal(layout.unknowns.length, 0, 'registered diesel must not fall into unknown-attachment rendering')
+    assert.ok(layout.wires.some(w => w.x1 === d.x && w.y1 === d.busY && w.y2 === d.y),
+      'diesel must have a vertical tap wire from its bus')
+    assert.ok(d.h >= 96 && layout.height >= d.y + d.h + 16)
+  })
+
+  it('places parameter-bound STS branches in a separate bottom row without overlap and shows bindings', () => {
+    const stsParams = (name, a, b) => ({
+      name,
+      voltageProfileId: 'mv-35k',
+      sourceABusId: a,
+      sourceBBusId: b,
+      protectedLoadActivePowerKw: 600,
+      protectedLoadReactivePowerKvar: 100
+    })
+    const topology = {
+      nodes: [
+        node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+        { ...node('bus35', 'ac_bus', '35kV 母线', 120, { nominalVoltage: 35000 }), y: 120 },
+        {
+          ...node('sts1', 'sts', '关键负荷 STS', 700, stsParams('关键负荷 STS', 'BUS_35_MAINS', 'BUS_35')),
+          y: 320
+        },
+        {
+          ...node('sts2', 'sts', '备用 STS', 720, stsParams('备用 STS', 'BUS_35', 'BUS_35')),
+          y: 420
+        }
+      ],
+      edges: [{ fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus35', toPortId: 'a' }]
+    }
+
+    const layout = buildTopologyMainLineLayout(topology, [])
+
+    assert.equal(layout.stses.length, 2)
+    const [first, second] = layout.stses
+    assert.equal(first.id, 'sts1')
+    assert.equal(first.sourceAId, 'BUS_35_MAINS')
+    assert.equal(first.sourceBId, 'BUS_35')
+    assert.equal(first.profileLabel, '35 kV')
+    assert.equal(first.protectedLoadActivePowerKw, 600)
+    assert.ok(first.y > layout.yBusHv + 20, 'STS row must be below the main bus diagram')
+    assert.ok(second.x - first.x >= first.w + 20, 'multiple STS cards must not overlap')
+    assert.ok(layout.height >= first.y + first.h + 16)
+    assert.ok(layout.width >= second.x + second.w / 2 + 16)
+    assert.equal(layout.unknowns.length, 0)
+  })
+})
