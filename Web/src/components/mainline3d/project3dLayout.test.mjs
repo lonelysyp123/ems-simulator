@@ -9,7 +9,7 @@ import {
   devicePort
 } from './project3dLayout.js'
 import { pvArrayFieldSize } from './pvArrayLayout.js'
-import { createPvStringLeads, createStaticCable } from './buildMeshes.js'
+import { createPvStringLeads, createStaticCable, createDieselGenerator, createStsCabinet } from './buildMeshes.js'
 import { SLD_ROLES } from '../topology/nodeLayout.js'
 
 function node(id, templateId, label, x, parameters = {}) {
@@ -897,5 +897,38 @@ describe('photovoltaic pcs and array placement', () => {
     })
     assert.equal(layout.items.filter(i => i.kind === 'pcs').length, 1)
     assert.equal(layout.items.filter(i => i.templateId === 'bms').length, 1)
+  })
+})
+
+describe('station diesel generator and STS 3D', () => {
+  it('keeps topology diesel and STS nodes as primitive 3D models with registered meshes', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+      { ...node('bus', 'ac_bus', '35kV', 120, { nominalVoltage: 35000 }), y: 120 },
+      {
+        ...node('dg', 'diesel_generator', '柴发1', 250, {
+          name: '柴发1', ratedPowerKw: 800, acNominalLineVoltageV: 35000
+        }),
+        y: 260
+      },
+      {
+        ...node('sts', 'sts', '关键负荷 STS', 85, {
+          name: '关键负荷 STS', voltageProfileId: 'mv-35k',
+          sourceABusId: 'BUS_35_MAINS', sourceBBusId: 'BUS_35'
+        }),
+        y: 420
+      }
+    ]
+    const layout = buildStation3dLayout({
+      topology: { nodes, edges: [edge('grid', 'bus'), edge('dg', 'bus')] },
+      units: [],
+      pvUnits: []
+    })
+
+    assert.equal(TOPOLOGY_TEMPLATE_3D.diesel_generator, 'primitive')
+    assert.ok(layout.items.some(i => i.templateId === 'diesel_generator' && i.kind === 'diesel_generator'))
+    assert.ok(layout.items.some(i => i.templateId === 'sts' && i.kind === 'sts'))
+    assert.equal(createDieselGenerator().userData.kind, 'diesel_generator')
+    assert.equal(createStsCabinet().userData.kind, 'sts')
   })
 })
