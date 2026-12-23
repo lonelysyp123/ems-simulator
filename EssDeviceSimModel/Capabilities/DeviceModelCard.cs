@@ -75,11 +75,11 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
             ControlModes = new[] { "PQ 并网功率控制", "离网电压/频率控制（V/f）", "黑启动建压/组网", "停机/待机" },
             Capabilities = new[]
             {
-                Cap("active-power-bidirectional", DeviceCapabilitySupport.Implemented, "SetPowerCommand / PcsDevice.Ramp", "按自身额定/最大功率、爬坡和直流窗口运行；当前正常 PQ 路径没有 P/Q/S/I 联合钳制。"),
+                Cap("active-power-bidirectional", DeviceCapabilitySupport.Implemented, "SetPowerCommand / PcsDevice.Ramp", "按自身额定/最大功率、爬坡、直流窗口及 BMS 包络运行。"),
                 Cap("grid-following", DeviceCapabilitySupport.Implemented, "GridMode + 并网 PQ 路径", "并网电流受控。"),
                 Cap("grid-forming-blackstart", DeviceCapabilitySupport.Partial, "PcsDevice.BlackStart / 黑启动互锁", "支持离网建压与参与构网；不等同于完整下垂/惯量或任意多源并列控制。"),
                 Cap("local-protection-limits", DeviceCapabilitySupport.Partial, "CheckFaultConditions / 电流电压限制 / 保护标志", "包括直流窗口、过流、方向性 BMS 故障跳闸、过欠压告警等；未完整建模全部现场保护定值和 AC 穿越。"),
-                Cap("pq-apparent-current-joint-clamp", DeviceCapabilitySupport.NotModeled, "PcsDevice.SetPowerCommand / PcsDevice.Ramp", "正常 PQ 下 P、Q 各自限幅，未用额定视在功率/最大电流联合钳制；可能依赖后续过流保护动作。"),
+                Cap("pq-apparent-current-joint-clamp", DeviceCapabilitySupport.Implemented, "PcsDevice.ClampPqToCapability", "正常 PQ 的设定值与爬坡输出按 1.1×额定视在功率与额定电压下最大电流联合缩放 P/Q。"),
                 Cap("fault-injection", DeviceCapabilitySupport.Partial, "DeviceControlFacade / PCS 控制入口", "现有故障控制与告警路径，不是通用故障波形注入器。")
             },
             Parameters = new[]
@@ -97,7 +97,7 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
             {
                 "交流侧按三相平衡正序准稳态处理，直流侧为等效电池端口。",
                 "离网 V/f 与黑启动按模型已有斜坡/限流/互锁实现，不自动承担未声明的站级调度权。",
-                "有功、无功指令当前分别按最大功率限幅，尚未在正常 PQ 路径联合限制视在功率/最大电流；不得把已有黑启动路径的 S/I 钳制外推到所有模式。",
+                "正常 PQ 的 P/Q 指令按 BMS 有功包络、PCS 最大功率、1.1×额定视在功率与额定电压下最大电流联合缩放；电压偏离额定值时电流可能超过铭牌值并由保护判断，未声明全电压范围瞬时精确限流。",
                 "黑启动/建压子系统带有站级激励、损耗分摊等输入，虽然底层控制在内，但不能把整个黑启动组合行为当作 PCS 独立决定。"
             },
             ExcludedBehaviors = new[]
@@ -111,7 +111,8 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
             {
                 "EssSimulator.Tests.Devices.PcsQvDroopRampTests",
                 "EssSimulator.Tests.Devices.PcsOvercurrentTests",
-                "EssSimulator.Tests.Devices.PcsBlackStartTests"
+                "EssSimulator.Tests.Devices.PcsBlackStartTests",
+                "EssSimulator.Tests.Devices.PcsPowerCapabilityLimitsTests"
             }
         };
 
@@ -173,14 +174,14 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
             {
                 Cap("irradiance-temperature-iv", DeviceCapabilitySupport.Implemented, "PvModuleSimulator / PvStringSimulator / PvIrradianceModel", "含辐照、温度、入射角/反照率等已有模型；限发与效率。"),
                 Cap("mppt-curtailment", DeviceCapabilitySupport.Implemented, "PvInverterDevice", "可用功率/限发/启停；不向直流侧倒送。"),
-                Cap("active-reactive-power", DeviceCapabilitySupport.Partial, "PvInverterDevice / 配置", "以有功注入和已有无功设定为准；Q 额定只在部分门面校验，设备层未强制，完整无功能力曲线/低电压穿越未覆盖。"),
+                Cap("active-reactive-power", DeviceCapabilitySupport.Partial, "PvInverterDevice / PvLogger / PvInverterProtocolData", "P 受可用功率/额定/MaxPower 约束，Q 在设备设定、协议设定和 Logger 汇总层均按 RatedReactivePowerKvar 强制；完整无功能力曲线/低电压穿越未覆盖。"),
                 Cap("array-climate-and-degradation", DeviceCapabilitySupport.Implemented, "PvArrayClimate / PvModuleSpec", "环境温度、辐照等；不模拟全部现场遮挡/污渍分布。")
             },
             Parameters = new[]
             {
                 Param("inverterCount", "-", "单元逆变器数量", "配置"),
                 Param("ratedPowerKw / maxPowerKw", "kW", "单台逆变器有功能力", "配置"),
-                Param("ratedReactivePowerKvar", "kvar", "无功能力", "配置；缺省沿用额定有功，当前设备层未作为硬限值"),
+                Param("ratedReactivePowerKvar", "kvar", "无功能力", "配置；缺省沿用额定有功，设备层作为无功限值"),
                 Param("moduleModel", "-", "光伏组件型号", "组件目录选型"),
                 Param("modulesPerString / stringCount", "-", "组串构成", "配置"),
                 Param("unit transformer ratios / impedance", "V / %", "箱变参数", "配置"),
@@ -198,13 +199,14 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
                 "详细二极管/开关级逆变器、谐波、孤岛检测暂态与完整并网导则穿越。",
                 "可逆储能功能、燃料/旋转惯量或站级调频资源调度。",
                 "作为独立端口设备按任意母线/断路器挂接；当前按单元同构 16 台、A/B 两部分及固定母线假设实现。",
-                "设备层强制 RatedReactivePowerKvar（已知缺口；协议/门面可能在到达设备前拦截或漏拦）。"
+                "完整 Q(U)/无功能力曲线、低电压穿越和无功功率优先级在不同厂家间的专用策略。"
             },
             ValidationTests = new[]
             {
                 "EssSimulator.Tests.Pv.PvInverterDeviceTests",
                 "EssSimulator.Tests.Pv.PvModuleSimulatorTests",
-                "EssSimulator.Tests.Pv.PvUnitDeviceTests"
+                "EssSimulator.Tests.Pv.PvUnitDeviceTests",
+                "EssSimulator.Tests.Pv.PvReactiveCapabilityTests"
             }
         };
 

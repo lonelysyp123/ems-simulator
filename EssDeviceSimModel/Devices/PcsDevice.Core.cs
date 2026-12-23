@@ -585,16 +585,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
 
             // 功率限制检查：PCS 自身能力与 BMS 当前允许充放电包络共同生效。
             var (chargeLimitKw, dischargeLimitKw) = GetEffectiveActivePowerLimits();
-            activePower = Math.Max(-chargeLimitKw, Math.Min(dischargeLimitKw, activePower));
-            reactivePower = Math.Max(-_config.MaxPower, Math.Min(_config.MaxPower, reactivePower));
-
-            // 检查总视在功率
-            double apparentPower = Math.Sqrt(Math.Pow(activePower, 2) + Math.Pow(reactivePower, 2));
-            if (apparentPower > _config.RatedPower * 1.1) // 允许10%过载
-            {
-                //throw new InvalidOperationException(
-                //    $"Power command exceeds PCS capacity: {apparentPower}kVA > {_config.RatedPower * 1.1}kVA");
-            }
+            (activePower, reactivePower) = ClampPqToCapability(
+                activePower, reactivePower, chargeLimitKw, dischargeLimitKw);
 
             if (_faultTripLatched)
                 return;
@@ -619,6 +611,41 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             }
 
             SimStateChangeLogger.PcsPowerSetpointChanged(DisplayLabel, prevP, activePower, prevQ, reactivePower);
+        }
+
+        /// <summary>
+        /// 正常 PQ 指令/实际输出的共同能力边界：先应用 BMS 有功包络，再按 PCS 额定视在功率
+        /// （保留既有 10% 过载窗口）和额定交流电压下最大电流联合缩放 P/Q，避免 P、Q 各自合格但 S/I 越限。
+        /// </summary>
+        private (double ActivePowerKw, double ReactivePowerKvar) ClampPqToCapability(
+            double activePowerKw,
+            double reactivePowerKvar,
+            double chargeLimitKw,
+            double dischargeLimitKw)
+        {
+            if (!double.IsFinite(activePowerKw))
+                activePowerKw = 0;
+            if (!double.IsFinite(reactivePowerKvar))
+                reactivePowerKvar = 0;
+            double p = Math.Clamp(activePowerKw, -Math.Max(0, chargeLimitKw), Math.Max(0, dischargeLimitKw));
+            double q = Math.Clamp(reactivePowerKvar, -_config.MaxPower, _config.MaxPower);
+
+            double apparentLimit = Math.Max(0, _config.RatedPower * 1.1);
+            if (_config.MaxCurrent > 0 && _config.AcVoltageNominal > 0)
+            {
+                double currentLimitedKva =
+                    _config.MaxCurrent * Math.Sqrt(3) * _config.AcVoltageNominal / 1000.0;
+                apparentLimit = Math.Min(apparentLimit, currentLimitedKva);
+            }
+
+            double s = Math.Sqrt(p * p + q * q);
+            if (apparentLimit > 0 && s > apparentLimit)
+            {
+                double scale = apparentLimit / s;
+                p *= scale;
+                q *= scale;
+            }
+            return (p, q);
         }
 
         public void SetControlStrategy(PcsControlStrategy strategy, double setpoint)
