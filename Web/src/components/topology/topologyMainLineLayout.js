@@ -1550,9 +1550,50 @@ export function buildTopologyMainLineLayout(topology) {
   const stsNodes = nodes
     .filter(n => n.templateId === 'sts')
     .sort((a, b) => (a.y - b.y) || (a.x - b.x) || String(a.id).localeCompare(String(b.id)))
+  // 柴发没有挂到站用母线、而是按相直连 STS 的 B 路输入时，跟随该 STS 卡片放在左侧。
+  const directDieselBySts = new Map()
+  for (const d of nodes.filter(n => n.templateId === 'diesel_generator')) {
+    if (scene.diesels.some(x => x.id === d.id)) continue
+    const directEdge = (stsId, phase) => (graph.edges || []).some(e =>
+      (e.fromNodeId === d.id && e.fromPortId === `ac_${phase}` &&
+        e.toNodeId === stsId && e.toPortId === `b_in_${phase}`) ||
+      (e.toNodeId === d.id && e.toPortId === `ac_${phase}` &&
+        e.fromNodeId === stsId && e.fromPortId === `b_in_${phase}`))
+    const target = stsNodes.find(s => ['a', 'b', 'c'].every(phase => directEdge(s.id, phase)))
+    if (!target) continue
+    if (!directDieselBySts.has(target.id)) directDieselBySts.set(target.id, [])
+    directDieselBySts.get(target.id).push(d)
+  }
   const stsY = maxY + 28
-  stsNodes.forEach((n, i) => {
-    const x = MARGIN_X + STS_CARD_W / 2 + i * (STS_CARD_W + 24)
+  let stsRowX = MARGIN_X
+  stsNodes.forEach(n => {
+    const directDiesels = directDieselBySts.get(n.id) || []
+    const x = stsRowX + directDiesels.length * (DIESEL_CARD_W + 16) + STS_CARD_W / 2
+    for (const d of directDiesels) {
+      const dieselX = stsRowX + DIESEL_CARD_W / 2
+      scene.diesels.push({
+        id: d.id,
+        node: d,
+        busId: null,
+        busY: null,
+        x: dieselX,
+        y: stsY,
+        stub: 0,
+        w: DIESEL_CARD_W,
+        h: DIESEL_CARD_H,
+        label: d.label || d.parameters?.name || '柴发机组',
+        ratedPowerKw: paramNum(d, 'ratedPowerKw', 0),
+        ratedPowerFactor: paramNum(d, 'ratedPowerFactor', 0),
+        voltageV: paramNum(d, 'acNominalLineVoltageV', 0),
+        directToSts: true,
+        connectedStsId: n.id,
+        targetX: x - STS_CARD_W / 2,
+        targetY: stsY + 54
+      })
+      maxX = Math.max(maxX, dieselX + DIESEL_CARD_W / 2 + 16)
+      maxY = Math.max(maxY, stsY + DIESEL_CARD_H + 16)
+      stsRowX += DIESEL_CARD_W + 16
+    }
     const portNeighbor = prefix => {
       const edge = (graph.edges || []).find(e =>
         (e.fromNodeId === n.id && String(e.fromPortId || '').startsWith(prefix)) ||
@@ -1601,6 +1642,7 @@ export function buildTopologyMainLineLayout(topology) {
     })
     maxX = Math.max(maxX, x + STS_CARD_W / 2 + 16)
     maxY = Math.max(maxY, stsY + STS_CARD_H + 16)
+    stsRowX = x + STS_CARD_W / 2 + 24
   })
 
   const hvV = paramNum(rootBus, 'nominalVoltage', paramNum(grid, 'outputVoltage', 220000))
