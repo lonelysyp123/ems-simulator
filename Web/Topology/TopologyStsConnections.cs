@@ -35,10 +35,38 @@ namespace EssSimulator.Web.Topology
         public static HashSet<string> FindLoadNodeIds(TopologyProject project)
         {
             var ids = new HashSet<string>(StringComparer.Ordinal);
+            var protectedBusIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var edge in project.Edges)
             {
-                if (IsPortEdgeOn(edge, OutputPortIds, out var otherId))
+                string? outputOwnerId = null;
+                string? otherId = null;
+                if (OutputPortIds.Contains(edge.FromPortId, StringComparer.Ordinal))
                 {
+                    outputOwnerId = edge.FromNodeId;
+                    otherId = edge.ToNodeId;
+                }
+                else if (OutputPortIds.Contains(edge.ToPortId, StringComparer.Ordinal))
+                {
+                    outputOwnerId = edge.ToNodeId;
+                    otherId = edge.FromNodeId;
+                }
+                if (outputOwnerId == null) continue;
+                var owner = project.Nodes.FirstOrDefault(n => n.Id == outputOwnerId);
+                if (owner?.TemplateId != TopologyTemplates.StsId) continue;
+                var other = project.Nodes.FirstOrDefault(n => n.Id == otherId);
+                if (other?.TemplateId == "load")
+                    ids.Add(other.Id);
+                else if (other?.TemplateId == "ac_bus")
+                    protectedBusIds.Add(other.Id);
+            }
+            // STS 输出接到专用受保护母线时，直接挂在该母线上的 load 同样属于受保护负载。
+            foreach (var busId in protectedBusIds)
+            {
+                foreach (var edge in project.Edges)
+                {
+                    string? otherId = edge.FromNodeId == busId ? edge.ToNodeId
+                        : edge.ToNodeId == busId ? edge.FromNodeId : null;
+                    if (otherId == null) continue;
                     var other = project.Nodes.FirstOrDefault(n => n.Id == otherId);
                     if (other?.TemplateId == "load")
                         ids.Add(other.Id);
@@ -208,62 +236,180 @@ namespace EssSimulator.Web.Topology
             protectedP = 0;
             protectedQ = 0;
             error = null;
-            TopologyNode? load = null;
+            TopologyNode? target = null;
             foreach (var portId in OutputPortIds)
             {
                 var connected = ConnectedNodes(project, sts.Id, portId);
                 if (connected.Count != 1)
                 {
                     error = new StsPortConnectionError("STS_PORT_INCOMPLETE",
-                        $"受保护负载输出端口 {portId} 必须连接到一台三相负载（load）");
+                        $"受保护输出端口 {portId} 必须连接到一台专用受保护母线（ac_bus）或三相负载（load）");
                     return null;
                 }
                 var other = connected[0];
-                if (other.TemplateId != "load")
+                if (other.TemplateId is not ("load" or "ac_bus"))
                 {
                     error = new StsPortConnectionError("STS_PORT_LOAD",
-                        $"STS 输出端口 {portId} 只能连接受保护负载（load），当前为「{other.Label}」");
+                        $"STS 输出端口 {portId} 只能连接专用受保护母线（ac_bus）或受保护负载（load），当前为「{other.Label}」");
                     return null;
                 }
-                if (load == null)
-                    load = other;
-                else if (load.Id != other.Id)
+                if (target == null)
+                    target = other;
+                else if (target.Id != other.Id)
                 {
                     error = new StsPortConnectionError("STS_PORT_LOAD",
-                        "STS 三相输出端口必须连接到同一台受保护负载");
+                        "STS 三相输出端口必须连接到同一台受保护母线或同一台受保护负载");
                     return null;
                 }
             }
 
+            if (target!.TemplateId == "ac_bus")
+            {
+                var protectedBus = ResolveProtectedBus(project, sts, target, profile, out protectedP, out protectedQ, out error);
+                return error == null ? protectedBus : null;
+            }
+            var load = target;
             var extra = project.Edges.Any(e =>
-                (e.FromNodeId == load!.Id || e.ToNodeId == load.Id)
+                (e.FromNodeId == load.Id || e.ToNodeId == load.Id)
                 && !IsStsOutputEdge(e, sts.Id, load.Id));
             if (extra)
             {
                 error = new StsPortConnectionError("STS_LOAD_EXTRA_CONNECTION",
-                    $"受保护负载「{LoadLabel(load!)}」只能由 STS 的输出端口供电，不能再连接到其它母线或设备");
+                    $"受保护负载「{LoadLabel(load)}」只能由 STS 的输出端口供电，不能再连接到其它母线或设备");
                 return null;
             }
 
-            double ratedV = TopologyParamHelper.GetDouble(load!.Parameters, "ratedVoltage", 0);
+            error = AccumulateProtectedLoad(load, profile, ref protectedP, ref protectedQ);
+            if (error != null) return null;
+            return load;
+        }
+
+        /// <summary>
+        /// 专用受保护负载母线：只能由这一台 STS 的三相输出供电，下游只能直接挂 load；
+        /// 下游多台 load 的有功/无功相加后作为本 STS 的受保护负载，空载时为 0/0。
+        /// </summary>
+        private static TopologyNode? ResolveProtectedBus(
+            TopologyProject project,
+            TopologyNode sts,
+            TopologyNode bus,
+            StsVoltageProfile profile,
+            out double protectedP,
+            out double protectedQ,
+            out StsPortConnectionError? error)
+        {
+            protectedP = 0;
+            protectedQ = 0;
+            error = null;
+            var loads = new List<TopologyNode>();
+            foreach (var edge in project.Edges)
+            {
+                string? otherId = edge.FromNodeId == bus.Id ? edge.ToNodeId
+                    : edge.ToNodeId == bus.Id ? edge.FromNodeId : null;
+                if (otherId == null) continue;
+                if (otherId == sts.Id)
+                {
+                    if (!IsStsOutputEdge(edge, sts.Id, bus.Id))
+                    {
+                        error = new StsPortConnectionError("STS_OUTPUT_BUS_SHARED",
+                            $"受保护母线「{BusLabel(bus)}」只能由 STS「{sts.Label}」的三相输出端口供电，不能接入该 STS 的输入侧或其它路径");
+                        return null;
+                    }
+                    continue;
+                }
+                var other = project.Nodes.FirstOrDefault(n => n.Id == otherId);
+                if (other?.TemplateId != "load")
+                {
+                    error = new StsPortConnectionError("STS_OUTPUT_BUS_SHARED",
+                        $"受保护母线「{BusLabel(bus)}」是 STS 的专用输出母线，只能连接 load 负载，不能连接「{other?.Label ?? otherId}」或其它电源、母联和设备");
+                    return null;
+                }
+                if (loads.All(n => n.Id != other.Id))
+                    loads.Add(other);
+            }
+
+            foreach (var load in loads)
+            {
+                error = ValidateBusLoadConnections(project, bus, load);
+                if (error != null) return null;
+                error = AccumulateProtectedLoad(load, profile, ref protectedP, ref protectedQ);
+                if (error != null) return null;
+            }
+            if (!double.IsFinite(protectedP) || !double.IsFinite(protectedQ))
+            {
+                error = new StsPortConnectionError("STS_LOAD_INVALID",
+                    $"受保护母线「{BusLabel(bus)}」下游负载有功/无功合计必须为有限值");
+                return null;
+            }
+            return bus;
+        }
+
+        private static StsPortConnectionError? ValidateBusLoadConnections(
+            TopologyProject project, TopologyNode bus, TopologyNode load)
+        {
+            var busTpl = TopologyTemplates.Get(bus.TemplateId);
+            foreach (var (portId, phase) in new[] { ("a", "A"), ("b", "B"), ("c", "C") })
+            {
+                var edges = project.Edges.Where(e =>
+                    (e.FromNodeId == load.Id && e.FromPortId == portId)
+                    || (e.ToNodeId == load.Id && e.ToPortId == portId)).ToList();
+                if (edges.Count != 1)
+                {
+                    return new StsPortConnectionError("STS_LOAD_EXTRA_CONNECTION",
+                        $"受保护母线「{BusLabel(bus)}」下游负载「{LoadLabel(load)}」的 A/B/C 三相必须各一根线全部接到该保护母线");
+                }
+                var edge = edges[0];
+                string otherId;
+                string otherPortId;
+                if (edge.FromNodeId == load.Id)
+                {
+                    otherId = edge.ToNodeId;
+                    otherPortId = edge.ToPortId;
+                }
+                else
+                {
+                    otherId = edge.FromNodeId;
+                    otherPortId = edge.FromPortId;
+                }
+                var busPort = busTpl?.Ports.FirstOrDefault(p => p.Id == otherPortId);
+                if (otherId != bus.Id || busPort?.Kind != "ac_phase"
+                    || !string.Equals(busPort.Phase, phase, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new StsPortConnectionError("STS_LOAD_EXTRA_CONNECTION",
+                        $"受保护母线「{BusLabel(bus)}」下游负载「{LoadLabel(load)}」的 {phase} 相必须对应接到该保护母线的 {phase} 相，不能接到其它母线或错相");
+                }
+            }
+            if (project.Edges.Any(e => (e.FromNodeId == load.Id || e.ToNodeId == load.Id)
+                    && !(e.FromNodeId == bus.Id || e.ToNodeId == bus.Id)))
+            {
+                return new StsPortConnectionError("STS_LOAD_EXTRA_CONNECTION",
+                    $"受保护母线「{BusLabel(bus)}」下游负载「{LoadLabel(load)}」只能由该保护母线供电，不能再连接其它设备");
+            }
+            return null;
+        }
+
+        private static StsPortConnectionError? AccumulateProtectedLoad(
+            TopologyNode load,
+            StsVoltageProfile profile,
+            ref double protectedP,
+            ref double protectedQ)
+        {
+            double ratedV = TopologyParamHelper.GetDouble(load.Parameters, "ratedVoltage", 0);
             if (ratedV > 1 && Math.Abs(ratedV - profile.NominalLineVoltageV) > 1.0)
             {
-                error = new StsPortConnectionError("STS_LOAD_VOLTAGE_MISMATCH",
+                return new StsPortConnectionError("STS_LOAD_VOLTAGE_MISMATCH",
                     $"受保护负载「{LoadLabel(load)}」额定电压 {ratedV:0.##} V 与 STS {profile.NominalLineVoltageV:0} V 档案不匹配");
-                return null;
             }
 
             double rawP = TopologyParamHelper.GetDouble(load.Parameters, "activePowerKw", 0);
             double rawQ = TopologyParamHelper.GetDouble(load.Parameters, "reactivePowerKvar", 0);
             if (!double.IsFinite(rawP) || rawP > 0 || !double.IsFinite(rawQ))
             {
-                error = new StsPortConnectionError("STS_LOAD_INVALID",
+                return new StsPortConnectionError("STS_LOAD_INVALID",
                     $"受保护负载「{LoadLabel(load)}」有功必须 ≤0（负值表示消耗）且无功必须为有限值");
-                return null;
             }
-            protectedP = -rawP;
-            protectedQ = rawQ;
-            return load;
+            protectedP += -rawP;
+            protectedQ += rawQ;
+            return null;
         }
 
         private static List<TopologyNode> ConnectedNodes(TopologyProject project, string stsId, string portId)

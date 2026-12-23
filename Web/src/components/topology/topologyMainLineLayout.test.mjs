@@ -1298,4 +1298,48 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
     assert.ok(s.x - s.w / 2 >= dg.x + dg.w / 2 + 16, 'diesel card must not overlap STS card')
     assert.equal(layout.unknowns.length, 0)
   })
+
+  it('aggregates loads on a dedicated STS protected output bus into the STS card', () => {
+    const loadNode = (id, label, p, q) => ({
+      ...node(id, 'load', label, 1040, {
+        name: label, ratedVoltage: 35000, activePowerKw: p, reactivePowerKvar: q
+      }),
+      y: 760
+    })
+    const nodes = [
+      node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+      { ...node('bus35', 'ac_bus', '35kV 站用母线', 120, { nominalVoltage: 35000 }), y: 120 },
+      {
+        ...node('sts1', 'sts', '关键负荷STS', 700, {
+          name: '关键负荷STS', voltageProfileId: 'mv-35k',
+          sourceABusId: '', sourceBBusId: '',
+          protectedLoadActivePowerKw: 0, protectedLoadReactivePowerKvar: 0
+        }),
+        y: 420
+      },
+      {
+        ...node('protectedBus', 'ac_bus', '关键负荷保护母线', 980, { nominalVoltage: 35000 }),
+        y: 620
+      },
+      loadNode('load1', '照明负载', -320, 40),
+      loadNode('load2', '控制电源负载', -280, 30)
+    ]
+    const edges = [{ fromNodeId: 'grid', toNodeId: 'bus35', fromPortId: 'a', toPortId: 'a' }]
+    for (const phase of ['a', 'b', 'c']) {
+      edges.push({ fromNodeId: 'sts1', toNodeId: 'bus35', fromPortId: `a_in_${phase}`, toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'sts1', toNodeId: 'protectedBus', fromPortId: `out_${phase}`, toPortId: phase })
+      edges.push({ fromNodeId: 'load1', toNodeId: 'protectedBus', fromPortId: phase, toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'load2', toNodeId: 'protectedBus', fromPortId: phase, toPortId: `${phase}2` })
+    }
+
+    const layout = buildTopologyMainLineLayout({ nodes, edges }, [])
+    const s = layout.stses[0]
+    assert.equal(s.protectedLoadLabel, '关键负荷保护母线 · 2 台负载')
+    assert.equal(s.protectedLoadActivePowerKw, 600)
+    assert.equal(s.protectedLoadReactivePowerKvar, 70)
+    // 保护母线和下游负载已汇总在 STS 卡片里，不能再作为站用母线或普通负载重复绘制。
+    assert.equal(layout.loads.length, 0)
+    assert.equal(layout.buses.some(b => b.id === 'protectedBus'), false)
+    assert.equal(layout.unknowns.length, 0)
+  })
 })
