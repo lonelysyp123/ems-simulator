@@ -527,6 +527,7 @@ namespace EssSimulator
             // 端点
             app.MapHub<RealtimeHub>("/hub/realtime");
             app.MapSimulatorEndpoints();
+            app.MapDeviceCapabilityEndpoints();
 
             // SPA 回退：非 /api 与 /hub 开头的请求回退到 index.html
             app.MapFallback(context =>

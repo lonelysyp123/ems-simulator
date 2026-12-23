@@ -1,4 +1,5 @@
 using EssSimulator.Configuration;
+using EssSimulator.EssDeviceSimModel.Capabilities;
 using EssSimulator.EssDeviceSimModel.Model;
 
 namespace EssSimulator.EssDeviceSimModel.Devices
@@ -8,7 +9,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
     /// 未启用 Island 模式时保持旧保护行为：主断分闸或母线失压只分出口断路器并冷却。
     /// 所有可变状态由 <see cref="_gate"/> 保护，供仿真线程和 Web 控制线程共用。
     /// </summary>
-    public sealed partial class DieselGeneratorDevice
+    public sealed partial class DieselGeneratorDevice : IDeviceCapabilityProvider
     {
         private const double Epsilon = 1e-9;
         private const DieselGeneratorAlarm NonTripAlarms =
