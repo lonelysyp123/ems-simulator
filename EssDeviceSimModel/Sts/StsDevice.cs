@@ -1,3 +1,4 @@
+using EssSimulator.EssDeviceSimModel.Capabilities;
 using EssSimulator.EssDeviceSimModel.Model;
 
 namespace EssSimulator.EssDeviceSimModel.Sts
@@ -7,7 +8,7 @@ namespace EssSimulator.EssDeviceSimModel.Sts
     /// 不负责启动柴发、建立 PCS 孤岛或计算 B 区容量。所有选择、断开和故障锁存都经同一把锁，
     /// 并始终满足“同一时刻最多一路接通”。
     /// </summary>
-    public sealed class StsDevice
+    public sealed partial class StsDevice : IDeviceCapabilityProvider
     {
         private readonly object _gate = new();
         private readonly StsDeviceConfig _config;

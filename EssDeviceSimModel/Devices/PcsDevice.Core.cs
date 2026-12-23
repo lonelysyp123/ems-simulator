@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using EssSimulator.EssDeviceSimModel;
+using EssSimulator.EssDeviceSimModel.Capabilities;
 using EssSimulator.EssDeviceSimModel.Control;
 using EssSimulator.EssDeviceSimModel.Diagnostics;
 using EssSimulator.EssDeviceSimModel.Interface;
@@ -13,7 +14,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
     /// PCS 设备模型（阶段 5）：跟网/离网、功率爬坡、黑启动、保护、AC/DC 端口。
     /// PCS 设备模型：爬坡、黑启动、保护、跟网/离网；ESS 与电气网络共用同一实例。
     /// </summary>
-    public sealed partial class PcsDevice : IPcsDevice, IElectricalLossSource, ITemperatureAware
+    public sealed partial class PcsDevice : IPcsDevice, IElectricalLossSource, ITemperatureAware, IDeviceCapabilityProvider
     {
         private readonly PcsDeviceConfig _deviceConfig;
         public PcsConfiguration _config { get; }
