@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using EssSimulator.EssDeviceSimModel;
+using EssSimulator.EssDeviceSimModel.Capabilities;
 using EssSimulator.EssDeviceSimModel.Control;
 using EssSimulator.EssDeviceSimModel.Diagnostics;
 using EssSimulator.EssDeviceSimModel.Interface;
 using EssSimulator.EssDeviceSimModel.Model;
+using EssSimulator.EssDeviceSimModel.Station;
 
 namespace EssSimulator.EssDeviceSimModel.Devices
 {
@@ -13,7 +15,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
     /// PCS 设备模型（阶段 5）：跟网/离网、功率爬坡、黑启动、保护、AC/DC 端口。
     /// PCS 设备模型：爬坡、黑启动、保护、跟网/离网；ESS 与电气网络共用同一实例。
     /// </summary>
-    public sealed partial class PcsDevice : IPcsDevice, IElectricalLossSource, ITemperatureAware
+    public sealed partial class PcsDevice : IPcsDevice, IElectricalLossSource, ITemperatureAware, IDeviceCapabilityProvider, IStationAuthorizedGridFollower
     {
         private readonly PcsDeviceConfig _deviceConfig;
         public PcsConfiguration _config { get; }
@@ -91,6 +93,9 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         /// <summary>EMS 负荷有功/无功（爬坡线程），与站用电叠加后受额定功率限制。</summary>
         private double _loadActivePowerKw;
         private double _loadReactivePowerKvar;
+        private double? _bmsChargePowerLimitKw;
+        private double? _bmsDischargePowerLimitKw;
+        private bool _stationFollowerAuthorized;
         private ushort _latchedFaultType;
         private string? _latchedFaultMessage;
         private bool _faultTripLatched;
@@ -475,18 +480,36 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         {
             _gridState.Voltage = voltage / (1 - _gridLossCoefficient);
             _gridState.Frequency = frequency;
-            _gridState.IsAvailable = isUtilityGridAvailable;
+            bool localIslandFollower = !isUtilityGridAvailable
+                && _stationFollowerAuthorized
+                && !_blackStartEnabled
+                && double.IsFinite(voltage) && voltage > 1.0
+                && double.IsFinite(frequency) && frequency > 1.0;
+            _gridState.IsAvailable = isUtilityGridAvailable || localIslandFollower;
 
             if (!isUtilityGridAvailable && _currentState.GMode == GridMode.GridConnected)
                 TransitionToGMode(GridMode.Islanded, "主网/母线失电");
             else if (isUtilityGridAvailable && _currentState.GMode == GridMode.Islanded && !_blackStartEnabled)
                 TransitionToGMode(GridMode.GridConnected, "主网/母线恢复");
 
-            if (!isUtilityGridAvailable && !_blackStartEnabled)
+            if (!isUtilityGridAvailable && !localIslandFollower && !_blackStartEnabled)
                 StopRampsAndZeroPower();
-            else if (IsBlackStartActive && _currentState.Mode == OperationMode.Normal)
+            else if ((IsBlackStartActive || localIslandFollower) && _currentState.Mode == OperationMode.Normal)
                 _rampStopRequested = false;
         }
+
+        /// <summary>
+        /// 站级协调器授权/撤销本地孤立电网跟网。授权只在本地母线确实带电时生效；不改变并网可用位含义。
+        /// </summary>
+        public void SetStationGridFollowerAuthorization(bool authorized)
+        {
+            _stationFollowerAuthorized = authorized;
+        }
+
+        /// <summary>当前是否正以站级授权、非黑启动的本地跟网身份输出。</summary>
+        public bool IsStationAuthorizedIslandFollower =>
+            _stationFollowerAuthorized && !_blackStartEnabled && _gridState.IsAvailable
+            && _gridState.Voltage > 1.0 && _gridState.Frequency > 1.0;
 
         // 模式切换
         public void TransitionToMode(OperationMode newMode, string? reason = null)
@@ -518,6 +541,55 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             SimStateChangeLogger.PcsGridModeChanged(DisplayLabel, from, newMode, reason ?? "未指定");
         }
 
+        /// <summary>
+        /// 由 BMS 直流耦合边施加可用充放电功率包络。传 null 可恢复 PCS 自身限幅（测试/独立运行）。
+        /// PCS 自己的 MaxPower/额定边界仍取交集，BMS 不能放宽 PCS 能力。
+        /// </summary>
+        public void ApplyBmsPowerLimits(double? maxChargePowerKw, double? maxDischargePowerKw)
+        {
+            if (maxChargePowerKw.HasValue
+                && (!double.IsFinite(maxChargePowerKw.Value) || maxChargePowerKw.Value < 0))
+                throw new ArgumentOutOfRangeException(nameof(maxChargePowerKw), "BMS 允许充电功率必须是非负有限值");
+            if (maxDischargePowerKw.HasValue
+                && (!double.IsFinite(maxDischargePowerKw.Value) || maxDischargePowerKw.Value < 0))
+                throw new ArgumentOutOfRangeException(nameof(maxDischargePowerKw), "BMS 允许放电功率必须是非负有限值");
+
+            lock (_setpointLock)
+            {
+                _bmsChargePowerLimitKw = maxChargePowerKw.HasValue
+                    ? Math.Min(_config.MaxPower, maxChargePowerKw.Value) : null;
+                _bmsDischargePowerLimitKw = maxDischargePowerKw.HasValue
+                    ? Math.Min(_config.MaxPower, maxDischargePowerKw.Value) : null;
+                var (chargeLimit, dischargeLimit) = GetEffectiveActivePowerLimitsLocked();
+                _pendingActiveSetpoint = Math.Clamp(_pendingActiveSetpoint, -chargeLimit, dischargeLimit);
+                _loadActivePowerKw = Math.Clamp(_loadActivePowerKw, -chargeLimit, dischargeLimit);
+            }
+
+            RefreshPublishedPowerLimits();
+        }
+
+        /// <summary>当前生效的充/放电有功上限；null 的 BMS 包络不收紧 PCS 自身边界。</summary>
+        public (double MaxChargePowerKw, double MaxDischargePowerKw) GetEffectiveActivePowerLimits()
+        {
+            lock (_setpointLock)
+                return GetEffectiveActivePowerLimitsLocked();
+        }
+
+        private (double Charge, double Discharge) GetEffectiveActivePowerLimitsLocked()
+        {
+            double max = Math.Max(0, _config.MaxPower);
+            double charge = Math.Min(max, Math.Max(0, _bmsChargePowerLimitKw ?? max));
+            double discharge = Math.Min(max, Math.Max(0, _bmsDischargePowerLimitKw ?? max));
+            return (charge, discharge);
+        }
+
+        private void RefreshPublishedPowerLimits()
+        {
+            var (charge, discharge) = GetEffectiveActivePowerLimits();
+            _currentState.ChargePowerLimitKw = charge;
+            _currentState.DischargePowerLimitKw = discharge;
+        }
+
         // 设置功率指令
         public void SetPowerCommand(double activePower, double reactivePower = 0)
         {
@@ -531,17 +603,10 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             if (IsBlackStartActive)
                 return;
 
-            // 功率限制检查
-            activePower = Math.Max(-_config.MaxPower, Math.Min(_config.MaxPower, activePower));
-            reactivePower = Math.Max(-_config.MaxPower, Math.Min(_config.MaxPower, reactivePower));
-
-            // 检查总视在功率
-            double apparentPower = Math.Sqrt(Math.Pow(activePower, 2) + Math.Pow(reactivePower, 2));
-            if (apparentPower > _config.RatedPower * 1.1) // 允许10%过载
-            {
-                //throw new InvalidOperationException(
-                //    $"Power command exceeds PCS capacity: {apparentPower}kVA > {_config.RatedPower * 1.1}kVA");
-            }
+            // 功率限制检查：PCS 自身能力与 BMS 当前允许充放电包络共同生效。
+            var (chargeLimitKw, dischargeLimitKw) = GetEffectiveActivePowerLimits();
+            (activePower, reactivePower) = ClampPqToCapability(
+                activePower, reactivePower, chargeLimitKw, dischargeLimitKw);
 
             if (_faultTripLatched)
                 return;
@@ -566,6 +631,41 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             }
 
             SimStateChangeLogger.PcsPowerSetpointChanged(DisplayLabel, prevP, activePower, prevQ, reactivePower);
+        }
+
+        /// <summary>
+        /// 正常 PQ 指令/实际输出的共同能力边界：先应用 BMS 有功包络，再按 PCS 额定视在功率
+        /// （保留既有 10% 过载窗口）和额定交流电压下最大电流联合缩放 P/Q，避免 P、Q 各自合格但 S/I 越限。
+        /// </summary>
+        private (double ActivePowerKw, double ReactivePowerKvar) ClampPqToCapability(
+            double activePowerKw,
+            double reactivePowerKvar,
+            double chargeLimitKw,
+            double dischargeLimitKw)
+        {
+            if (!double.IsFinite(activePowerKw))
+                activePowerKw = 0;
+            if (!double.IsFinite(reactivePowerKvar))
+                reactivePowerKvar = 0;
+            double p = Math.Clamp(activePowerKw, -Math.Max(0, chargeLimitKw), Math.Max(0, dischargeLimitKw));
+            double q = Math.Clamp(reactivePowerKvar, -_config.MaxPower, _config.MaxPower);
+
+            double apparentLimit = Math.Max(0, _config.RatedPower * 1.1);
+            if (_config.MaxCurrent > 0 && _config.AcVoltageNominal > 0)
+            {
+                double currentLimitedKva =
+                    _config.MaxCurrent * Math.Sqrt(3) * _config.AcVoltageNominal / 1000.0;
+                apparentLimit = Math.Min(apparentLimit, currentLimitedKva);
+            }
+
+            double s = Math.Sqrt(p * p + q * q);
+            if (apparentLimit > 0 && s > apparentLimit)
+            {
+                double scale = apparentLimit / s;
+                p *= scale;
+                q *= scale;
+            }
+            return (p, q);
         }
 
         public void SetControlStrategy(PcsControlStrategy strategy, double setpoint)
@@ -606,6 +706,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             _currentState.DcVoltage = dcVoltage;
 
             AdvancePowerRamps(timeStep);
+            RefreshPublishedPowerLimits();
 
             // 子步：电压斜坡与暂态同粒度；功率在斜坡推进后再算，避免预充结束第一拍用过时相位
             int subSteps = Math.Max(1, (int)Math.Round(
@@ -649,7 +750,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     UpdateStandbyState();
                     break;
                 case OperationMode.Normal:
-                    if (_currentState.GMode == GridMode.GridConnected)
+                    if (_currentState.GMode == GridMode.GridConnected || IsStationAuthorizedIslandFollower)
                         UpdateGridConnectedState();
                     else if (_currentState.GMode == GridMode.Islanded)
                         UpdateIslandedState();

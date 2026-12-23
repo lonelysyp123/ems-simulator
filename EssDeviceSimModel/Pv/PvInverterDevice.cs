@@ -116,7 +116,14 @@ namespace EssSimulator.EssDeviceSimModel.Pv
         public double ReactivePowerSettingKvar
         {
             get { lock (_commandGate) return _pendingReactiveKvar; }
-            set { lock (_commandGate) _pendingReactiveKvar = Math.Clamp(value, -_config.MaxPowerKw, _config.MaxPowerKw); }
+            set
+            {
+                lock (_commandGate)
+                {
+                    double qLimit = RatedReactivePowerKvar;
+                    _pendingReactiveKvar = Math.Clamp(value, -qLimit, qLimit);
+                }
+            }
         }
 
         public void SyncExternalRunCommand(bool run)
@@ -161,7 +168,8 @@ namespace EssSimulator.EssDeviceSimModel.Pv
             lock (_commandGate)
             {
                 _pendingActiveKw = Math.Clamp(activePowerKw, 0, _config.MaxPowerKw);
-                _pendingReactiveKvar = Math.Clamp(reactivePowerKvar, -_config.MaxPowerKw, _config.MaxPowerKw);
+                double qLimit = RatedReactivePowerKvar;
+                _pendingReactiveKvar = Math.Clamp(reactivePowerKvar, -qLimit, qLimit);
             }
         }
 
