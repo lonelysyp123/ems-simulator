@@ -126,12 +126,21 @@
             <line :x1="sizeOf(node).w * 0.8" y1="68" :x2="sizeOf(node).w * 0.8" :y2="sizeOf(node).h - 18" />
           </g>
           <g v-if="node.templateId === 'sts'" fill="none" stroke="#fff" stroke-width="1.8">
-            <path :d="`M ${sizeOf(node).w * 0.22} 20 L ${sizeOf(node).w * 0.22} 36 L ${sizeOf(node).w * 0.42} 46`" />
-            <path :d="`M ${sizeOf(node).w * 0.78} 20 L ${sizeOf(node).w * 0.78} 36 L ${sizeOf(node).w * 0.58} 46`" />
-            <rect :x="sizeOf(node).w * 0.3" y="46" :width="sizeOf(node).w * 0.4" height="24" rx="3" />
-            <line :x1="sizeOf(node).w * 0.5" y1="70" :x2="sizeOf(node).w * 0.5" :y2="sizeOf(node).h - 8" />
-            <line :x1="sizeOf(node).w * 0.4" y1="54" :x2="sizeOf(node).w * 0.6" y2="62" stroke-width="1.4" />
-            <line :x1="sizeOf(node).w * 0.6" y1="54" :x2="sizeOf(node).w * 0.4" y2="62" stroke-width="1.4" />
+            <!-- A/B 两组三相输入由顶部端口汇入切换器，受保护负载由底部三相端口输出 -->
+            <path :d="`M ${sizeOf(node).w * 0.15} 0 V 18 H ${sizeOf(node).w * 0.41} V 34`" />
+            <path :d="`M ${sizeOf(node).w * 0.28} 0 V 18`" />
+            <path :d="`M ${sizeOf(node).w * 0.41} 0 V 18`" />
+            <path :d="`M ${sizeOf(node).w * 0.59} 0 V 18 H ${sizeOf(node).w * 0.85} V 34`" />
+            <path :d="`M ${sizeOf(node).w * 0.72} 0 V 18`" />
+            <path :d="`M ${sizeOf(node).w * 0.85} 0 V 18`" />
+            <rect :x="sizeOf(node).w * 0.3" y="34" :width="sizeOf(node).w * 0.4" height="32" rx="4" />
+            <line :x1="sizeOf(node).w * 0.41" y1="58" :x2="sizeOf(node).w * 0.59" y2="42" stroke-width="1.4" />
+            <line :x1="sizeOf(node).w * 0.59" y1="58" :x2="sizeOf(node).w * 0.41" y2="42" stroke-width="1.4" />
+            <path :d="`M ${sizeOf(node).w * 0.5} 66 V 82`" />
+            <line :x1="sizeOf(node).w * 0.2" y1="82" :x2="sizeOf(node).w * 0.8" y2="82" />
+            <path :d="`M ${sizeOf(node).w * 0.2} 82 V ${sizeOf(node).h}`" />
+            <path :d="`M ${sizeOf(node).w * 0.5} 82 V ${sizeOf(node).h}`" />
+            <path :d="`M ${sizeOf(node).w * 0.8} 82 V ${sizeOf(node).h}`" />
           </g>
 
           <text

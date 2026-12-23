@@ -15,7 +15,7 @@ const SIZE = {
   ac_meter: { w: 110, h: 72 },
   load: { w: 110, h: 72 },
   svg: { w: 120, h: 84 },
-  sts: { w: 140, h: 96 },
+  sts: { w: 180, h: 112 },
   emu: { w: 140, h: 96 },
   pcs: { w: 120, h: 96 },
   pv_unit: { w: 140, h: 96 },
@@ -84,7 +84,8 @@ export const SLD_ROLES = {
   ac_meter: 'tap',
   load: 'tap',
   svg: 'tap',
-  sts: 'tap',
+  // STS 已支持端口连线，但一次图布局仍由独立控制卡呈现，不把其端口边当普通母线挂件递归。
+  sts: 'virtual',
   diesel_generator: 'tap',
   pcs: 'feeder',
   pv_unit: 'feeder',

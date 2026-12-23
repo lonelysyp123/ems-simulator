@@ -140,13 +140,14 @@ esscmd sts <id> retransfer on|off
 
 ## 7. 组态接入
 
-组态编辑「开关」分类提供 `sts`「静态转换开关（STS）」图元。它有意不提供连线端口：当前一次图拓扑没有“独立受保护输出母线”模型，A/B 又在运行时要求引用两个不同的实际求解母线；若把 STS 画成普通三端设备或串入母线连线，容易与母联/并联通路混淆。图元内属性直接选择：
+组态编辑「开关」分类提供 `sts`「静态转换开关（STS）」图元，具备 9 个可连线端子：上侧左组 `a_in_a/b/c` 为 A 路三相输入，上侧右组 `b_in_a/b/c` 为 B 路三相输入，下侧 `out_a/b/c` 为受保护负载三相输出。A/B 输入连线到 35 kV/690 V 实际交流母线的下侧端子，输出连线到一台 `load` 的顶部三相端子。端口接线优先于旧属性表：
 
 - `voltageProfileId`：四档档案；当前径向网络只映射到 35 kV 站用母线和 690 V 单元母线，选 380 V/10 kV 会在保存时被拒绝；
-- `sourceABusId` / `sourceBBusId`：由 `POST /api/topology/bus-options` 给出当前工程实际映射的运行时母线。A 可选 `BUS_35_MAINS` 市电等值点（仅 35 kV），B 必须是实际母线；两路必须不同且电压匹配档案；
-- 受保护负载有功/无功、额定电流、额定导通损耗、A/B 首选、自动切换/回切和延时。
+- 端口接线模式下 `sourceABusId` / `sourceBBusId` 从实际输入母线解析，受保护负载有功/无功从输出端口所接 `load` 读取（有功 `activePowerKw ≤ 0`，转成非负消耗功率），负载自动从站用基础 Load 中剔除，避免双重计量。35 kV A 路接站用母线时等值映射为 `BUS_35_MAINS`，B 路映射为实际 `BUS_35`；
+- 未使用任何 STS 端口的旧工程继续兼容属性表：`sourceABusId` / `sourceBBusId` 通过 `POST /api/topology/bus-options` 选择已映射母线，两路必须不同且电压匹配档案；`protectedLoadActivePowerKw/Kvar` 仍作为内置受保护负载；
+- 两种模式均支持额定电流、额定导通损耗、A/B 首选、自动切换/回切和延时。
 
-保存和生成运行时 overlay 时都会调用 `ValidateStsNodes`，错误码包括 `STS_VOLTAGE_PROFILE`、`STS_CONFIG_INVALID`、`STS_LOAD_INVALID`、`STS_SOURCE_MISSING/SAME`、`STS_SOURCE_A_UNSUPPORTED`、`STS_SOURCE_B_UNSUPPORTED`、`STS_SOURCE_VOLTAGE_MISMATCH`。合法节点按画布 Y/X/Id 排序生成 `sts1/sts2/...`，写入 `TopologyRuntimeOverlay.StsBranches`，工程模式启动时替换 `SimulatorConfig.StsBranches`；应用后同一套 `StsProtectedLoadBranch` 与柴油孤岛 B 许可生效。未放置 STS 的工程 overlay 中该数组为空，不影响原行为。
+保存和生成运行时 overlay 时都会调用 `ValidateStsNodes`，错误码包括 `STS_VOLTAGE_PROFILE`、`STS_CONFIG_INVALID`、`STS_LOAD_INVALID`、`STS_SOURCE_MISSING/SAME`、`STS_SOURCE_A_UNSUPPORTED`、`STS_SOURCE_B_UNSUPPORTED`、`STS_SOURCE_VOLTAGE_MISMATCH`，以及端口模式专用的 `STS_PORT_INCOMPLETE`、`STS_PORT_BUS`、`STS_PORT_LOAD`、`STS_LOAD_EXTRA_CONNECTION`、`STS_LOAD_VOLTAGE_MISMATCH`。只要 STS 任一端口已接线，就要求 A/B 各三相均接到同一母线且输出三相均接到同一台负载，部分接线和把负载再并到其他母线都会在保存时拒绝。合法节点按画布 Y/X/Id 排序生成 `sts1/sts2/...`，写入 `TopologyRuntimeOverlay.StsBranches`，工程模式启动时替换 `SimulatorConfig.StsBranches`；应用后同一套 `StsProtectedLoadBranch` 与柴油孤岛 B 许可生效。未放置 STS 的工程 overlay 中该数组为空，不影响原行为。
 
 ## 8. 当前未实现
 
