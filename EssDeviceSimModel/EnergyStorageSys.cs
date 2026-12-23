@@ -386,7 +386,13 @@ namespace EssSimulator.EssDeviceSimModel
             if (PvUnits.Count == 0)
                 return;
 
-            bool gridOk = IsMainBreakerClosed && PccLineVoltageV > 1.0;
+            // PV 只关心自身交流侧是否存在可用电压/频率，不应把“主断闭合”当作运行前提：
+            // 主断分闸后，32.5/35kV 站用母线仍可由柴发或构网 PCS 经箱变反送维持，
+            // 此时 PV 应继续并网发电而不参与建压（由 StationCoordinator 负责源协调）。
+            double stationBusNominalV = RadialGraph.Bus35.NominalLineVoltageV;
+            bool utilityAvailable = IsMainBreakerClosed && PccLineVoltageV > 1.0;
+            bool islandBusEnergized = RadialGraph.Bus35.LineVoltageV > Math.Max(1.0, stationBusNominalV * 0.5);
+            bool gridOk = utilityAvailable || islandBusEnergized;
             double freq = _electricalNetwork.SystemFrequencyHz > 1.0
                 ? _electricalNetwork.SystemFrequencyHz
                 : 50;

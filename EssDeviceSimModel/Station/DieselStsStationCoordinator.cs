@@ -104,6 +104,23 @@ namespace EssSimulator.EssDeviceSimModel.Station
         {
             double active = Math.Max(0, -_host._loadDevice.ActivePowerSetpointKw);
             double reactive = -_host._loadDevice.ReactivePowerSetpointKvar;
+            // 并网型光伏/PCS 若在孤岛内继续按本地指令注入，会分担柴发需承担的净负荷。
+            // PV 使用高压侧口径（已计箱变损耗），PCS 使用自身交流端口当前输出。
+            foreach (var pv in _host.PvUnits)
+            {
+                active -= pv.HvActivePowerKw;
+                reactive -= pv.HvReactivePowerKvar;
+            }
+            foreach (var pcs in _host._pcsList)
+            {
+                if (pcs.IsBlackStartActive)
+                    continue;
+                var st = pcs.GetCurrentState();
+                if (!double.IsFinite(st.ActivePower) || !double.IsFinite(st.ReactivePower))
+                    continue;
+                active -= st.ActivePower;
+                reactive -= st.ReactivePower;
+            }
             foreach (var load in _host.IslandLoads)
             {
                 if (!load.IsConnected)
