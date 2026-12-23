@@ -178,6 +178,12 @@ namespace EssSimulator.Web.Topology
             bool otherIsSource = otherPort.IsVoltageSourcePort;
             bool otherIsBreaker = other.TemplateId == "ac_breaker";
             bool busTop = string.Equals(busPort.Side, "top", StringComparison.OrdinalIgnoreCase);
+            // STS 的受保护输出可向专用保护母线上侧供电；该母线只能带下游 load，
+            // 由 ValidateStsNodes 的受保护母线规则完整校验，不能当作普通站用母线使用。
+            bool otherIsStsOutput = other.TemplateId == TopologyTemplates.StsId
+                && TopologyStsConnections.OutputPortIds.Contains(otherPort.Id, StringComparer.Ordinal);
+            if (busTop && otherIsStsOutput)
+                return Ok();
 
             var existingSources = FindVoltageSourcesOnBus(project, bus.Id);
 
