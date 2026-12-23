@@ -126,11 +126,8 @@ namespace EssSimulator.EssDeviceSimModel.Station
             double reactiveKvar,
             DieselGeneratorDevice dg)
         {
-            double pLimit = dg.ActivePowerLimitKw;
-            double sLimit = dg.RatedApparentPowerKva;
-            const double Eps = 1e-6;
-            return activeKw <= pLimit + Eps
-                && Math.Sqrt(activeKw * activeKw + reactiveKvar * reactiveKvar) <= sLimit + Eps;
+            var capacity = new StationPowerCapacity(dg.ActivePowerLimitKw, dg.RatedApparentPowerKva);
+            return capacity.Evaluate(new StationPowerDemand(activeKw, reactiveKvar)).Fits;
         }
 
         private bool CanDieselAcceptStsLoad(StsProtectedLoadBranch branch)
@@ -147,8 +144,11 @@ namespace EssSimulator.EssDeviceSimModel.Station
             var (active, reactive) = GetDieselIslandDemand();
             if (branch.GetSnapshot().Device.ActiveSource != StsSourceId.B)
             {
-                active += branch.ProtectedLoadActivePowerKw;
-                reactive += branch.ProtectedLoadReactivePowerKvar;
+                var predicted = branch.Device.PredictInputDemand(
+                    branch.ProtectedLoadActivePowerKw,
+                    branch.ProtectedLoadReactivePowerKvar);
+                active += predicted.ActivePowerKw;
+                reactive += predicted.ReactivePowerKvar;
             }
             return DieselIslandCapacityFit(active, reactive, dg);
         }
