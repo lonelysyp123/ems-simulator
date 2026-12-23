@@ -166,7 +166,15 @@
             </g>
 
             <g v-for="d in layout.diesels" :key="`diesel-${d.id}`">
-              <line class="bus-line" :x1="d.x" :y1="d.busY" :x2="d.x" :y2="d.y" />
+              <line v-if="d.busY != null" class="bus-line" :x1="d.x" :y1="d.busY" :x2="d.x" :y2="d.y" />
+              <line
+                v-if="d.directToSts"
+                class="bus-line"
+                :x1="d.x + (d.w || 168) / 2"
+                :y1="d.targetY"
+                :x2="d.targetX"
+                :y2="d.targetY"
+              />
               <rect
                 :x="d.x - (d.w || 168) / 2"
                 :y="d.y"
@@ -184,7 +192,7 @@
                 {{ fmtKw(d.ratedPowerKw) }} · 35 kV 并网
               </text>
               <text :x="d.x - (d.w || 168) / 2 + 12" :y="d.y + 64" class="value-text diesel-text">
-                {{ dieselStatusText() }}
+                {{ d.directToSts ? `直连 STS B · ${dieselStatusText()}` : dieselStatusText() }}
               </text>
             </g>
 

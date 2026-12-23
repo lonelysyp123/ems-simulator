@@ -445,8 +445,9 @@ namespace EssSimulator.Web.Topology
         }
 
         /// <summary>
-        /// 首版单台 35 kV 并网柴发：工程至多一台、参数合法、三个交流口接到同一台 35 kV 母线。
-        /// 柴发按发电注入设备处理，不触发 BUS_MULTI_SOURCE。
+        /// 首版单台 35 kV 并网柴发：工程至多一台、参数合法、三个交流口接到同一台 35 kV 母线，
+        /// 或直接接到一台 35 kV STS 的 B 路三相输入端子（b_in_a/b_in_b/b_in_c）。
+        /// 直连 B 路在运行时仍映射到 BUS_35；柴发按发电注入设备处理，不触发 BUS_MULTI_SOURCE。
         /// </summary>
         internal static TopologyValidationResult? ValidateDieselGeneratorNodes(TopologyProject project)
         {
@@ -516,11 +517,20 @@ namespace EssSimulator.Web.Topology
             bool station35 = sameBus
                 && mapping.BusRuntimeIds.TryGetValue(connectedBusIds.First(), out var runtimeBus)
                 && runtimeBus == EssSimulator.EssDeviceSimModel.Model.RuntimeBusIds.Station35;
-            if (!allPhases || !sameBus || !station35)
+            bool busMode = allPhases && sameBus && station35;
+            var directSts = TopologyStsConnections.FindDirectStsBInput(project, node);
+            bool directStsMode = directSts != null
+                && string.Equals(
+                    TopologyParamHelper.GetString(directSts.Parameters, "voltageProfileId"),
+                    StsVoltageProfileCatalog.Mv35kId,
+                    StringComparison.OrdinalIgnoreCase)
+                && Math.Abs(config.AcNominalLineVoltageV - 35000) <= 1.0;
+            if (!busMode && !directStsMode)
             {
                 return Fail(
                     "DIESEL_BUS35_ONLY",
-                    $"柴发「{node.Label}」的 A/B/C 三相必须接到同一台 35 kV 站用母线（BUS_35）",
+                    $"柴发「{node.Label}」的 A/B/C 三相必须接到同一台 35 kV 站用母线（BUS_35），" +
+                    "或按相直连一台 35 kV STS 的 B 路输入端子 b_in_a/b_in_b/b_in_c",
                     problemNodeIds: new List<string> { node.Id });
             }
 
