@@ -4,6 +4,9 @@ namespace EssSimulator.EssDeviceSimModel.Devices
 {
     public sealed partial class BmsRackDevice
     {
+        public BmsPowerLimitEnvelope GetPowerLimitEnvelope() =>
+            BmsPowerLimitEnvelopeEvaluator.Evaluate(_rack);
+
         public DeviceCapabilityProfile GetCapabilityProfile()
         {
             var restrictions = new List<string>();
@@ -21,7 +24,9 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 ControlModes = new[] { "allow-charge-discharge" },
                 Limits = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
                 {
-                    [DeviceLimitKeys.Soc] = Soc
+                    [DeviceLimitKeys.Soc] = Soc,
+                    [DeviceLimitKeys.MaxChargePowerKw] = GetPowerLimitEnvelope().MaxChargePowerKw,
+                    [DeviceLimitKeys.MaxDischargePowerKw] = GetPowerLimitEnvelope().MaxDischargePowerKw
                 },
                 Restrictions = restrictions
             };

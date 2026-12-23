@@ -120,13 +120,13 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
             ModelId = "bms",
             Family = DeviceModelFamily.Bms,
             DisplayName = "电池管理与电池堆（BMS / Battery）",
-            Purpose = "以等效电池堆/簇/单体模型提供 SOC、能量、充放电电流/功率边界与 BMS 保护，不承担站级功率分配；BMS 限值是否闭环到 PCS 属于组合契约。",
+            Purpose = "以等效电池堆/簇/单体模型提供 SOC、能量、充放电电流/功率边界与 BMS 保护；通过显式直流耦合把可用功率包络约束到 PCS，不承担站级功率分配。",
             ElectricalPorts = new[] { "dc: 直流电池端口" },
             ControlModes = new[] { "允许/禁止充放电（BMS 联锁）", "SOH/限流降额（已实现部分）" },
             Capabilities = new[]
             {
                 Cap("state-of-charge-energy", DeviceCapabilitySupport.Implemented, "BatteryRackSimulator / BmsRackDevice", "SOC、电芯电压、容量、充放电能量。"),
-                Cap("charge-discharge-limits", DeviceCapabilitySupport.Partial, "BmsCurrentLimitDerating / BMS OperationStatus", "BMS 计算允许充放电功率/电流及方向故障；当前不把该限值自动回写为 PCS 的功率限幅，闭环约束仍需平台补齐。"),
+                Cap("charge-discharge-limits", DeviceCapabilitySupport.Implemented, "BmsPowerLimitEnvelopeEvaluator / PcsBmsDcCouplingLink / PcsDevice.ApplyBmsPowerLimits", "BMS 计算允许充放电功率/电流包络；标准直流耦合每步施加到 PCS 设定值和实际输出。保护/断链时零包络。"),
                 Cap("bms-protection", DeviceCapabilitySupport.Implemented, "BmsRackProtection / CheckFaultConditions", "过压、欠压、过流、过温等状态/告警/禁充禁放路径。"),
                 Cap("active-power-control", DeviceCapabilitySupport.NotModeled, "BMS 不是功率变换器", "P/Q 由 PCS 实现；BMS 只施加允许/限流边界。")
             },
@@ -142,14 +142,13 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
             {
                 "电池单体/簇按等效电路与集总 SOC 处理；初始 SOC 可配置。",
                 "Rack 内存在多套 SOC 口径（如最小簇/平均簇/最小包），当前没有统一为保守口径；组合与保护测试必须明确采用哪一口径。",
-                "当前 BMS 的允许充放电/限流信号只体现在 BMS 状态、遥测与保护路径，PCS 功率限幅仍由 PCS 自身参数决定；两者闭环尚未打通。",
+                "BMS 的可执行包络经标准 PcsBmsDcCouplingLink 施加到对应 PCS；未接入耦合的独立 PCS 不会被 BMS 限值约束。物理约定直流 +I=充电（入电池），DTO 方向映射保持一致。",
                 "热状态/降额按已有热模型，不声称覆盖所有电化学老化机理。"
             },
             ExcludedBehaviors = new[]
             {
                 "完整电化学/老化/析锂模型与所有厂家 BMS 专用故障。",
                 "由 BMS 代替 PCS 下发站级功率；发电/负荷调度不属于 BMS。",
-                "由 BMS 限值自动限制 PCS 充放电目标（已知组合缺口，见现状审计）。",
                 "多堆/多簇的独立 BMS 拓扑寻址（当前 DTO 与联锁主要取第一堆），以及完整厂家专用诊断与保护。"
             },
             ValidationTests = new[]
@@ -157,7 +156,8 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
                 "EssSimulator.Tests.Devices.BmsRackProtectionTests",
                 "EssSimulator.Tests.Bms.BatteryStackOnlineClusterTests",
                 "EssSimulator.Tests.Bms.CellModelPhysicsTests",
-                "EssSimulator.Tests.Devices.BmsRackDeviceTests"
+                "EssSimulator.Tests.Devices.BmsRackDeviceTests",
+                "EssSimulator.Tests.Devices.BmsPowerLimitClosureTests"
             }
         };
 

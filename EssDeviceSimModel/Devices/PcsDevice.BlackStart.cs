@@ -486,6 +486,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             targetQ = Math.Clamp(targetQ, -_config.MaxPower, _config.MaxPower);
             ClampApparentPower(ref targetP, ref targetQ, _config.RatedPower);
             ApplyBlackStartCurrentLimit(ref targetP, ref targetQ, vPow);
+            var (chargeLimitKw, dischargeLimitKw) = GetEffectiveActivePowerLimits();
+            targetP = Math.Clamp(targetP, -chargeLimitKw, dischargeLimitKw);
 
             _currentState.ActivePower = targetP;
             _currentState.ReactivePower = targetQ;

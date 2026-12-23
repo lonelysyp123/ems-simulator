@@ -36,6 +36,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 {
                     [DeviceLimitKeys.RatedActivePowerKw] = _config.RatedPower,
                     [DeviceLimitKeys.MaxActivePowerKw] = _config.MaxPower,
+                    [DeviceLimitKeys.MaxChargePowerKw] = GetEffectiveActivePowerLimits().MaxChargePowerKw,
+                    [DeviceLimitKeys.MaxDischargePowerKw] = GetEffectiveActivePowerLimits().MaxDischargePowerKw,
                     [DeviceLimitKeys.AcNominalLineVoltageV] = _config.AcVoltageNominal,
                     [DeviceLimitKeys.NominalFrequencyHz] = _config.FrequencyNominal,
                     [DeviceLimitKeys.MaxAcCurrentA] = _config.MaxCurrent,

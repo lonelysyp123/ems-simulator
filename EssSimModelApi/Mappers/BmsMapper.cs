@@ -31,7 +31,7 @@ namespace EssSimulator.EssSimModelApi.Mappers
 
         /// <summary>簇级充放电指示：0静置 1放电 2充电（与 ChargeDischargeStatus 一致）。</summary>
         public static int GetOperationStatus(float current) =>
-            current > 0 ? 1 : current < 0 ? 2 : 0;
+            current > 0 ? 2 : current < 0 ? 1 : 0;
 
         /// <summary>
         /// 按优先级解析堆级系统运行状态：停机 &gt; 待机 &gt; 禁充/禁放 &gt; 正常。

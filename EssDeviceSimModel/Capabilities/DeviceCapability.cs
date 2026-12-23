@@ -77,5 +77,7 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
         public const string RatedConductionLossKw = "ratedConductionLossKw";
         public const string PoleCount = "poleCount";
         public const string Soc = "soc";
+        public const string MaxChargePowerKw = "maxChargePowerKw";
+        public const string MaxDischargePowerKw = "maxDischargePowerKw";
     }
 }

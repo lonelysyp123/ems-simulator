@@ -92,6 +92,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         /// <summary>EMS 负荷有功/无功（爬坡线程），与站用电叠加后受额定功率限制。</summary>
         private double _loadActivePowerKw;
         private double _loadReactivePowerKvar;
+        private double? _bmsChargePowerLimitKw;
+        private double? _bmsDischargePowerLimitKw;
         private ushort _latchedFaultType;
         private string? _latchedFaultMessage;
         private bool _faultTripLatched;
@@ -519,6 +521,55 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             SimStateChangeLogger.PcsGridModeChanged(DisplayLabel, from, newMode, reason ?? "未指定");
         }
 
+        /// <summary>
+        /// 由 BMS 直流耦合边施加可用充放电功率包络。传 null 可恢复 PCS 自身限幅（测试/独立运行）。
+        /// PCS 自己的 MaxPower/额定边界仍取交集，BMS 不能放宽 PCS 能力。
+        /// </summary>
+        public void ApplyBmsPowerLimits(double? maxChargePowerKw, double? maxDischargePowerKw)
+        {
+            if (maxChargePowerKw.HasValue
+                && (!double.IsFinite(maxChargePowerKw.Value) || maxChargePowerKw.Value < 0))
+                throw new ArgumentOutOfRangeException(nameof(maxChargePowerKw), "BMS 允许充电功率必须是非负有限值");
+            if (maxDischargePowerKw.HasValue
+                && (!double.IsFinite(maxDischargePowerKw.Value) || maxDischargePowerKw.Value < 0))
+                throw new ArgumentOutOfRangeException(nameof(maxDischargePowerKw), "BMS 允许放电功率必须是非负有限值");
+
+            lock (_setpointLock)
+            {
+                _bmsChargePowerLimitKw = maxChargePowerKw.HasValue
+                    ? Math.Min(_config.MaxPower, maxChargePowerKw.Value) : null;
+                _bmsDischargePowerLimitKw = maxDischargePowerKw.HasValue
+                    ? Math.Min(_config.MaxPower, maxDischargePowerKw.Value) : null;
+                var (chargeLimit, dischargeLimit) = GetEffectiveActivePowerLimitsLocked();
+                _pendingActiveSetpoint = Math.Clamp(_pendingActiveSetpoint, -chargeLimit, dischargeLimit);
+                _loadActivePowerKw = Math.Clamp(_loadActivePowerKw, -chargeLimit, dischargeLimit);
+            }
+
+            RefreshPublishedPowerLimits();
+        }
+
+        /// <summary>当前生效的充/放电有功上限；null 的 BMS 包络不收紧 PCS 自身边界。</summary>
+        public (double MaxChargePowerKw, double MaxDischargePowerKw) GetEffectiveActivePowerLimits()
+        {
+            lock (_setpointLock)
+                return GetEffectiveActivePowerLimitsLocked();
+        }
+
+        private (double Charge, double Discharge) GetEffectiveActivePowerLimitsLocked()
+        {
+            double max = Math.Max(0, _config.MaxPower);
+            double charge = Math.Min(max, Math.Max(0, _bmsChargePowerLimitKw ?? max));
+            double discharge = Math.Min(max, Math.Max(0, _bmsDischargePowerLimitKw ?? max));
+            return (charge, discharge);
+        }
+
+        private void RefreshPublishedPowerLimits()
+        {
+            var (charge, discharge) = GetEffectiveActivePowerLimits();
+            _currentState.ChargePowerLimitKw = charge;
+            _currentState.DischargePowerLimitKw = discharge;
+        }
+
         // 设置功率指令
         public void SetPowerCommand(double activePower, double reactivePower = 0)
         {
@@ -532,8 +583,9 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             if (IsBlackStartActive)
                 return;
 
-            // 功率限制检查
-            activePower = Math.Max(-_config.MaxPower, Math.Min(_config.MaxPower, activePower));
+            // 功率限制检查：PCS 自身能力与 BMS 当前允许充放电包络共同生效。
+            var (chargeLimitKw, dischargeLimitKw) = GetEffectiveActivePowerLimits();
+            activePower = Math.Max(-chargeLimitKw, Math.Min(dischargeLimitKw, activePower));
             reactivePower = Math.Max(-_config.MaxPower, Math.Min(_config.MaxPower, reactivePower));
 
             // 检查总视在功率
@@ -607,6 +659,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             _currentState.DcVoltage = dcVoltage;
 
             AdvancePowerRamps(timeStep);
+            RefreshPublishedPowerLimits();
 
             // 子步：电压斜坡与暂态同粒度；功率在斜坡推进后再算，避免预充结束第一拍用过时相位
             int subSteps = Math.Max(1, (int)Math.Round(

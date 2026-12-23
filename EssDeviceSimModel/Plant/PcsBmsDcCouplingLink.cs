@@ -48,12 +48,15 @@ namespace EssSimulator.EssDeviceSimModel.Plant
                 if (rackState == null)
                     return;
 
+                var envelope = Bms.GetPowerLimitEnvelope();
+                Pcs.ApplyBmsPowerLimits(envelope.MaxChargePowerKw, envelope.MaxDischargePowerKw);
                 Pcs.Update(rackState.TotalVoltage, rackState.IsFault, simTime, elapsed, integrationElapsed);
                 double rackCurrent = -Pcs.GetCurrentState().DcCurrent;
                 Bms.UpdatePhysics(rackCurrent, cabinetAir, simTime, integrationElapsed);
             }
             else
             {
+                Pcs.ApplyBmsPowerLimits(0, 0);
                 Pcs.Update(0, 0, simTime, elapsed, integrationElapsed);
                 Bms.UpdatePhysics(0, cabinetAir, simTime, integrationElapsed);
             }
