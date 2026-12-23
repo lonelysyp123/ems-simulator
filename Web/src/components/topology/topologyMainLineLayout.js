@@ -941,7 +941,17 @@ export function buildTopologyMainLineLayout(topology) {
   const METER_HALF_W = 32
 
   const grid = nodes.find(n => n.templateId === 'grid') || null
-  const acBuses = nodes.filter(n => n.templateId === 'ac_bus').sort((a, b) =>
+  // STS 输出专用保护母线及其下游 load 由 STS 卡片汇总，不能当成独立站用母线成帧。
+  const stsProtectedBusIds = new Set()
+  for (const e of graph.edges || []) {
+    const from = graph.byId.get(e.fromNodeId)
+    const to = graph.byId.get(e.toNodeId)
+    const fromOut = from?.templateId === 'sts' && String(e.fromPortId || '').startsWith('out_')
+    const toOut = to?.templateId === 'sts' && String(e.toPortId || '').startsWith('out_')
+    const other = fromOut ? to : toOut ? from : null
+    if (other?.templateId === 'ac_bus') stsProtectedBusIds.add(other.id)
+  }
+  const acBuses = nodes.filter(n => n.templateId === 'ac_bus' && !stsProtectedBusIds.has(n.id)).sort((a, b) =>
     paramNum(b, 'nominalVoltage') - paramNum(a, 'nominalVoltage') || (a.x - b.x)
   )
   const feeders = nodes
@@ -1605,14 +1615,32 @@ export function buildTopologyMainLineLayout(topology) {
     const profile = paramStr(n, 'voltageProfileId', '')
     const aBus = portNeighbor('a_in_')
     const bBus = portNeighbor('b_in_')
-    const protectedLoad = portNeighbor('out_')
+    const protectedTarget = portNeighbor('out_')
+    let protectedLoads = []
+    if (protectedTarget?.templateId === 'load') {
+      protectedLoads = [protectedTarget]
+    } else if (protectedTarget?.templateId === 'ac_bus') {
+      const seen = new Set()
+      for (const e of graph.edges || []) {
+        const otherId = e.fromNodeId === protectedTarget.id ? e.toNodeId
+          : e.toNodeId === protectedTarget.id ? e.fromNodeId : null
+        if (!otherId || seen.has(otherId)) continue
+        const other = graph.byId.get(otherId)
+        if (other?.templateId !== 'load') continue
+        seen.add(otherId)
+        protectedLoads.push(other)
+      }
+    }
+    const hasProtectedPortLoad = protectedTarget?.templateId === 'load' || protectedTarget?.templateId === 'ac_bus'
     const sourceA = aBus?.id || paramStr(n, 'sourceABusId', '')
     const sourceB = bBus?.id || paramStr(n, 'sourceBBusId', '')
     const sourceAText = aBus?.label || aBus?.parameters?.name || aBus?.id || sourceA
     const sourceBText = bBus?.label || bBus?.parameters?.name || bBus?.id || sourceB
-    const protectedLoadLabel = protectedLoad?.templateId === 'load'
-      ? (protectedLoad.label || protectedLoad.parameters?.name || protectedLoad.id)
-      : ''
+    const protectedLoadLabel = protectedTarget?.templateId === 'load'
+      ? (protectedTarget.label || protectedTarget.parameters?.name || protectedTarget.id)
+      : protectedTarget?.templateId === 'ac_bus'
+        ? `${protectedTarget.label || protectedTarget.parameters?.name || protectedTarget.id} · ${protectedLoads.length} 台负载`
+        : ''
     const profileLabel = profile === 'mv-35k' ? '35 kV'
       : profile === 'lv-690' ? '690 V'
         : profile === 'lv-380' ? '380 V'
@@ -1633,11 +1661,11 @@ export function buildTopologyMainLineLayout(topology) {
       sourceAText,
       sourceBText,
       protectedLoadLabel,
-      protectedLoadActivePowerKw: protectedLoad?.templateId === 'load'
-        ? Math.max(0, -paramNum(protectedLoad, 'activePowerKw', 0))
+      protectedLoadActivePowerKw: hasProtectedPortLoad
+        ? protectedLoads.reduce((sum, load) => sum + Math.max(0, -paramNum(load, 'activePowerKw', 0)), 0)
         : paramNum(n, 'protectedLoadActivePowerKw', 0),
-      protectedLoadReactivePowerKvar: protectedLoad?.templateId === 'load'
-        ? paramNum(protectedLoad, 'reactivePowerKvar', 0)
+      protectedLoadReactivePowerKvar: hasProtectedPortLoad
+        ? protectedLoads.reduce((sum, load) => sum + paramNum(load, 'reactivePowerKvar', 0), 0)
         : paramNum(n, 'protectedLoadReactivePowerKvar', 0)
     })
     maxX = Math.max(maxX, x + STS_CARD_W / 2 + 16)

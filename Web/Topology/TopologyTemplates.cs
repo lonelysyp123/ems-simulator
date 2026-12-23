@@ -389,7 +389,7 @@ namespace EssSimulator.Web.Topology
             Id = StsId,
             Name = "静态转换开关（STS）",
             Category = "开关",
-            Description = "两路交流输入择一对独立受保护负载供电，先断后合。顶部 A 路三相端子接电源 A、B 路三相端子接电源 B，底部三相端子接受保护负载；A 路 35 kV 接站用母线时自动按市电检测等值侧 BUS_35_MAINS 处理。旧工程仍兼容在属性中直接填写 A/B 母线 Id 和受保护负载参数。",
+            Description = "两路交流输入择一对独立受保护负载供电，先断后合。顶部 A 路三相端子接电源 A、B 路三相端子接电源 B；底部三相端子可直接接受保护负载，也可接一台专用保护母线再由母线下侧带多台负载。A 路 35 kV 接站用母线时自动按市电检测等值侧 BUS_35_MAINS 处理；B 路可直连 35 kV 柴发。旧工程仍兼容在属性中直接填写 A/B 母线 Id 和受保护负载参数。",
             IsVoltageSource = false,
             Ports =
             {
