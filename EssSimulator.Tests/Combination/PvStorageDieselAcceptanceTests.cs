@@ -7,7 +7,7 @@ namespace EssSimulator.Tests.Combination;
 
 public class PvStorageDieselAcceptanceTests
 {
-    private static SimulatorConfig CreatePvDieselConfig(double loadActiveKw = 1200)
+    private static SimulatorConfig CreatePvDieselConfig(double loadActiveKw = 1200, int pvStringCount = 12)
     {
         return new SimulatorConfig
         {
@@ -17,7 +17,7 @@ public class PvStorageDieselAcceptanceTests
                 {
                     Name = "光伏单元-1",
                     InverterCount = 1,
-                    StringCount = 12,
+                    StringCount = pvStringCount,
                     ModulesPerString = 30,
                     InverterRatedPowerKw = 320,
                     InverterMaxPowerKw = 352
@@ -146,6 +146,36 @@ public class PvStorageDieselAcceptanceTests
             $"储能应放电，实际 {pcs.GetCurrentState().ActivePower:F1} kW, mode={pcsEnd.Mode}, gmode={pcsEnd.GMode}, grid={pcs.IsGridElectricallyAvailable}, avail={pcs.GridAvailable}, blk={pcs.GetEffectiveActivePowerLimits()}");
         Assert.Equal(DieselGeneratorRunState.Connected, dg.GetSnapshot().RunState);
         Assert.True(dg.GetSnapshot().OutputActivePowerKw >= 0);
+    }
+
+    [Fact]
+    public void PvArrayParameterSet_ChangesGenerationWithoutChangingModelTypeOrTopology()
+    {
+        var start = new DateTime(2026, 8, 17, 12, 0, 0, DateTimeKind.Utc);
+        double GenerateWithStrings(int stringCount)
+        {
+            using var ess = new EnergyStorageSystem(
+                CreatePvDieselConfig(pvStringCount: stringCount),
+                new PcsPhysicalConfig { AcVoltageNominal = 690 },
+                new TransformerConfig(),
+                new UnitTransformerConfig(),
+                new LoadConfig { ActivePowerPlan = -600, ReactivePowerPlan = -100 },
+                new PccConfig(),
+                new MeterConfig());
+            ess.SetMainBreakerClosed(true);
+            var pv = Assert.Single(ess.PvUnits);
+            pv.SetPlaneIrradianceWm2(1000);
+            var time = start;
+            for (int i = 0; i < 150; i++)
+                time = Step(ess, time);
+            return pv.ActivePowerKw;
+        }
+
+        double small = GenerateWithStrings(6);
+        double large = GenerateWithStrings(12);
+
+        Assert.True(small > 50, $"6 组串应有出力，实际 {small:F1} kW");
+        Assert.InRange(large / small, 1.75, 2.25);
     }
 
     [Theory]
