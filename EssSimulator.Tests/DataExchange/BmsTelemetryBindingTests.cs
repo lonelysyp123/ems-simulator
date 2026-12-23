@@ -214,6 +214,6 @@ public class BmsTelemetryBindingTests : SimulatorHostTestBase
         bms.BatteryStacks.Add(stack);
 
         var status = ObjectPathResolver.GetValue(bms, "BatteryStacks[0].ChargeDischargeStatus");
-        Assert.Equal(2, status); // 负电流 → 充电
+        Assert.Equal(1, status); // 负电流 → 放电（物理约定 +I = 充电）
     }
 }

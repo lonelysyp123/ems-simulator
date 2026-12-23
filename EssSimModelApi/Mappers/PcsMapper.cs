@@ -92,6 +92,16 @@ namespace EssSimulator.EssSimModelApi.Mappers
             dst.GridOverVoltage = src.GridOverVoltage;
             dst.GridUnderVoltage = src.GridUnderVoltage;
             dst.OperationStatus = PcsDisplayLabels.ToOperationStatusCode(src, dst.pcsOnOffSwitch);
+            if (double.IsFinite(src.ChargePowerLimitKw))
+            {
+                dst.BatteryChargePowerLimit = (float)src.ChargePowerLimitKw;
+                dst.ChargePowerLimit = (float)src.ChargePowerLimitKw;
+            }
+            if (double.IsFinite(src.DischargePowerLimitKw))
+            {
+                dst.BatteryDischargePowerLimit = (float)src.DischargePowerLimitKw;
+                dst.DischargePowerLimit = (float)src.DischargePowerLimitKw;
+            }
             MapPtp(dst);
             // BlackStartEnabled 为 EMS 下发命令，勿用仿真状态回写覆盖（否则 Modbus 写 5305 后会被 MapPcsState 清回 0）
         }
