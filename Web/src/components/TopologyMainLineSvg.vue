@@ -165,6 +165,54 @@
               </template>
             </g>
 
+            <g v-for="d in layout.diesels" :key="`diesel-${d.id}`">
+              <line class="bus-line" :x1="d.x" :y1="d.busY" :x2="d.x" :y2="d.y" />
+              <rect
+                :x="d.x - (d.w || 168) / 2"
+                :y="d.y"
+                :width="d.w || 168"
+                :height="d.h || 96"
+                rx="6"
+                fill="#fff4ef"
+                stroke="#b03a2e"
+                stroke-width="1.5"
+              />
+              <text :x="d.x - (d.w || 168) / 2 + 12" :y="d.y + 22" class="label-text diesel-text">
+                {{ d.label }}
+              </text>
+              <text :x="d.x - (d.w || 168) / 2 + 12" :y="d.y + 44" class="value-text diesel-text">
+                {{ fmtKw(d.ratedPowerKw) }} · 35 kV 并网
+              </text>
+              <text :x="d.x - (d.w || 168) / 2 + 12" :y="d.y + 64" class="value-text diesel-text">
+                {{ dieselStatusText() }}
+              </text>
+            </g>
+
+            <g v-for="s in layout.stses" :key="`sts-${s.id}`">
+              <rect
+                :x="s.x - s.w / 2"
+                :y="s.y"
+                :width="s.w"
+                :height="s.h"
+                rx="6"
+                fill="#f6f2fb"
+                stroke="#6c4bb6"
+                stroke-width="1.5"
+              />
+              <text :x="s.x - s.w / 2 + 12" :y="s.y + 22" class="label-text sts-text">
+                {{ s.label }} · {{ s.profileLabel }}
+              </text>
+              <text :x="s.x - s.w / 2 + 12" :y="s.y + 45" class="value-text sts-text">
+                A 路 {{ s.sourceAId || '未绑定' }}
+              </text>
+              <text :x="s.x - s.w / 2 + 12" :y="s.y + 65" class="value-text sts-text">
+                B 路 {{ s.sourceBId || '未绑定' }}
+              </text>
+              <text :x="s.x - s.w / 2 + 12" :y="s.y + 88" class="value-text sts-text">
+                受保护负载 {{ fmtKw(s.protectedLoadActivePowerKw) }} / {{ fmtKvar(s.protectedLoadReactivePowerKvar) }}
+              </text>
+            </g>
+
             <g v-for="(load, li) in layout.loads" :key="`load-${load.id}`">
               <LoadSymbol :x="load.x" :y="load.busY + load.stub" />
               <text :x="load.x + 16" :y="load.busY + load.stub + 12" class="label-text">{{ load.label }}</text>
@@ -417,6 +465,8 @@ const layout = computed(() => {
     meters: l.meters || [],
     loads: l.loads || [],
     svgs: l.svgs || [],
+    diesels: l.diesels || [],
+    stses: l.stses || [],
     unknowns: l.unknowns || [],
     stemBreakers: l.stemBreakers || [],
     tieBreakers: l.tieBreakers || [],
@@ -492,6 +542,14 @@ function fmtVolt(v) {
 function fmtHz(v) { return v == null ? '—' : `${Number(v).toFixed(2)} Hz` }
 function fmtKw(v) { return v == null ? '—' : `${Number(v).toFixed(1)} kW` }
 function fmtKvar(v) { return v == null ? '—' : `${Number(v).toFixed(1)} kvar` }
+const DG_STATE_LABELS = ['停机', '启动中', '待并网', '并网发电', '减载停机', '冷却中', '故障锁存', '孤岛建压', '孤岛带载']
+function dieselStatusText() {
+  const dg = props.snap?.dieselGenerator
+  if (!dg) return '未配置运行时数据'
+  const state = DG_STATE_LABELS[Number(dg.runState)] || '—'
+  const output = fmtKw(dg.outputActivePowerKw)
+  return `${state} · ${output}`
+}
 function pvLive(u) {
   const list = props.snap.pvUnits || []
   const idx = u?.pvIndex
