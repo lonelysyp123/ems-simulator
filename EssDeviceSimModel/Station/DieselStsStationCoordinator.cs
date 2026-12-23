@@ -73,6 +73,22 @@ namespace EssSimulator.EssDeviceSimModel.Station
             }
             dg.SetExternalGridFormingPresence(pcsForming);
 
+            // 柴油机是已确认的独立构网源时，授权非黑启动 PCS 作为本地跟网储能运行；
+            // 保留其原 P/Q 目标，PCS 在本地母线无压时仍由自身网侧判据停止。
+            var beforeStep = dg.GetSnapshot();
+            bool dieselIslandSource = !_host.IsMainBreakerClosed
+                && beforeStep.EnableIslandMode
+                && beforeStep.IslandGridForming
+                && beforeStep.RunState is DieselGeneratorRunState.IslandForming
+                    or DieselGeneratorRunState.Islanded;
+            foreach (var pcs in _host._pcsList)
+            {
+                if (pcs is not IStationAuthorizedGridFollower follower)
+                    continue;
+                follower.SetStationGridFollowerAuthorization(
+                    dieselIslandSource && !pcs.GetCurrentState().BlackStartEnabled);
+            }
+
             _host._loadDevice.RefreshSchedule(simulationTime);
             var (demandP, demandQ) = GetDieselIslandDemand();
             dg.SetIslandLoadDemand(demandP, demandQ);

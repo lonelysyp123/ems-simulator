@@ -146,4 +146,78 @@ public class PvStorageDieselAcceptanceTests
         Assert.Equal(DieselGeneratorRunState.Connected, dg.GetSnapshot().RunState);
         Assert.True(dg.GetSnapshot().OutputActivePowerKw >= 0);
     }
+
+    [Fact]
+    public void DieselIsland_PvStorageDiesel_StorageFollowsDieselAfterStationAuthorization()
+    {
+        var cfg = CreatePvDieselConfig();
+        cfg.Devices.Add(new EssUnitConfig
+        {
+            Pcs = new List<Configuration.PcsDeviceConfig> { new() }
+        });
+        using var ess = new EnergyStorageSystem(
+            cfg,
+            new PcsPhysicalConfig { AcVoltageNominal = 690 },
+            new TransformerConfig(),
+            new UnitTransformerConfig(),
+            new LoadConfig { ActivePowerPlan = -1200, ReactivePowerPlan = -300 },
+            new PccConfig(),
+            new MeterConfig());
+        ess.SetMainBreakerClosed(true);
+        var dg = ess.DieselGenerator!;
+        var pv = Assert.Single(ess.PvUnits);
+        var pcs = Assert.Single(ess._pcsList);
+        pv.SetPlaneIrradianceWm2(1000);
+        ess.SetUnitBreakerClosed(0, true);
+        ess.SetBmsPcsLinked(0, true);
+        Assert.True(ess._bmsRackDevices[0].TrySetSoc(0.6, out _));
+        Assert.True(dg.TryStart(out _));
+        var time = new DateTime(2026, 8, 17, 12, 0, 0, DateTimeKind.Utc);
+
+        for (int i = 0; i < 150; i++)
+        {
+            if (i == 1)
+            {
+                pcs.SyncExternalRunCommand(true);
+                pcs.UpdateGridState(690, 50, true);
+                pcs.TransitionToMode(OperationMode.Normal);
+                pcs.TransitionToGMode(GridMode.GridConnected);
+                pcs.SetPowerCommand(120, 30);
+            }
+            time = Step(ess, time);
+        }
+        Assert.True(dg.TryRequestBreakerClose(out var closeMessage), closeMessage);
+        for (int i = 0; i < 4; i++)
+            time = Step(ess, time);
+        Assert.True(pcs.GetCurrentState().ActivePower > 100);
+
+        ess.SetMainBreakerClosed(false);
+        for (int i = 0; i < 80 && dg.GetSnapshot().RunState != DieselGeneratorRunState.Islanded; i++)
+            time = Step(ess, time);
+        for (int i = 0; i < 4; i++)
+            time = Step(ess, time);
+        Assert.Equal(DieselGeneratorRunState.Islanded, dg.GetSnapshot().RunState);
+        Assert.True(dg.GetSnapshot().IslandGridForming);
+
+        // 柴发已成为站级构网源，储能以原 P/Q 设定重新投入本地孤岛跟网。
+        pcs.SyncExternalRunCommand(false);
+        pcs.SyncExternalRunCommand(true);
+        pcs.TransitionToMode(OperationMode.Normal);
+        pcs.SetPowerCommand(120, 30);
+        for (int i = 0; i < 80; i++)
+            time = Step(ess, time);
+
+        var pcsState = pcs.GetCurrentState();
+        var dgSnap = dg.GetSnapshot();
+        Assert.Equal(OperationMode.Normal, pcsState.Mode);
+        Assert.Equal(GridMode.Islanded, pcsState.GMode);
+        Assert.True(pcsState.ActivePower > 100, $"孤岛储能应继续放电，实际 {pcsState.ActivePower:F1} kW");
+        Assert.True(pcsState.AcVoltage > 600, $"储能应采样本地孤岛电压，实际 {pcsState.AcVoltage:F1} V");
+        Assert.True(pv.ActivePowerKw > 200);
+        double expectedDemand = Math.Max(0,
+            1200 - pv.HvActivePowerKw - pcsState.ActivePower);
+        Assert.Equal(expectedDemand, dgSnap.IslandDemandActivePowerKw, 1);
+        Assert.True(dgSnap.OutputActivePowerKw < 1200 - pv.HvActivePowerKw - 100,
+            $"柴发应承担扣除储能放电后的净负荷，实际 {dgSnap.OutputActivePowerKw:F1} kW");
+    }
 }
