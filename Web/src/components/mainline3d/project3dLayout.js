@@ -170,6 +170,7 @@ export const DEVICE_PORTS = {
   bms: { only: -1.45 },
   load: { front: 0.75, back: 0.75 },
   svg: { front: 0.75, back: 0.75 },
+  sts: { front: 0.85, back: 0.85 },
   diesel_generator: { front: 1.5, back: 1.1 }
 }
 
