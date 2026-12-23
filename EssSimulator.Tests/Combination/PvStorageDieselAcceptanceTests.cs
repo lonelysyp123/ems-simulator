@@ -1,6 +1,7 @@
 using EssSimulator.Configuration;
 using EssSimulator.EssDeviceSimModel;
 using EssSimulator.EssDeviceSimModel.Model;
+using EssSimulator.EssDeviceSimModel.Station;
 
 namespace EssSimulator.Tests.Combination;
 
@@ -147,8 +148,11 @@ public class PvStorageDieselAcceptanceTests
         Assert.True(dg.GetSnapshot().OutputActivePowerKw >= 0);
     }
 
-    [Fact]
-    public void DieselIsland_PvStorageDiesel_StorageFollowsDieselAfterStationAuthorization()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DieselIsland_PvStorageDiesel_StorageFollowsOnlyWhenStationStrategyAuthorizesIt(
+        bool allowStorageIslandFollow)
     {
         var cfg = CreatePvDieselConfig();
         cfg.Devices.Add(new EssUnitConfig
@@ -162,7 +166,9 @@ public class PvStorageDieselAcceptanceTests
             new UnitTransformerConfig(),
             new LoadConfig { ActivePowerPlan = -1200, ReactivePowerPlan = -300 },
             new PccConfig(),
-            new MeterConfig());
+            new MeterConfig(),
+            stationCoordinatorFactory: host =>
+                new DieselStsStationCoordinator(host, allowStorageIslandFollow));
         ess.SetMainBreakerClosed(true);
         var dg = ess.DieselGenerator!;
         var pv = Assert.Single(ess.PvUnits);
@@ -209,15 +215,28 @@ public class PvStorageDieselAcceptanceTests
 
         var pcsState = pcs.GetCurrentState();
         var dgSnap = dg.GetSnapshot();
-        Assert.Equal(OperationMode.Normal, pcsState.Mode);
-        Assert.Equal(GridMode.Islanded, pcsState.GMode);
-        Assert.True(pcsState.ActivePower > 100, $"孤岛储能应继续放电，实际 {pcsState.ActivePower:F1} kW");
-        Assert.True(pcsState.AcVoltage > 600, $"储能应采样本地孤岛电压，实际 {pcsState.AcVoltage:F1} V");
         Assert.True(pv.ActivePowerKw > 200);
-        double expectedDemand = Math.Max(0,
-            1200 - pv.HvActivePowerKw - pcsState.ActivePower);
-        Assert.Equal(expectedDemand, dgSnap.IslandDemandActivePowerKw, 1);
-        Assert.True(dgSnap.OutputActivePowerKw < 1200 - pv.HvActivePowerKw - 100,
-            $"柴发应承担扣除储能放电后的净负荷，实际 {dgSnap.OutputActivePowerKw:F1} kW");
+        if (allowStorageIslandFollow)
+        {
+            Assert.Equal(OperationMode.Normal, pcsState.Mode);
+            Assert.Equal(GridMode.Islanded, pcsState.GMode);
+            Assert.True(pcsState.ActivePower > 100, $"孤岛储能应继续放电，实际 {pcsState.ActivePower:F1} kW");
+            Assert.True(pcsState.AcVoltage > 600, $"储能应采样本地孤岛电压，实际 {pcsState.AcVoltage:F1} V");
+            Assert.True(pcs.IsStationAuthorizedIslandFollower);
+            double expectedDemand = Math.Max(0,
+                1200 - pv.HvActivePowerKw - pcsState.ActivePower);
+            Assert.Equal(expectedDemand, dgSnap.IslandDemandActivePowerKw, 1);
+            Assert.True(dgSnap.OutputActivePowerKw < 1200 - pv.HvActivePowerKw - 100,
+                $"柴发应承担扣除储能放电后的净负荷，实际 {dgSnap.OutputActivePowerKw:F1} kW");
+        }
+        else
+        {
+            Assert.False(pcs.IsStationAuthorizedIslandFollower);
+            Assert.Equal(0, pcsState.ActivePower);
+            double expectedDemand = Math.Max(0, 1200 - pv.HvActivePowerKw);
+            Assert.Equal(expectedDemand, dgSnap.IslandDemandActivePowerKw, 1);
+            Assert.True(dgSnap.OutputActivePowerKw > expectedDemand - 1,
+                $"禁止储能跟网时柴发应承担 PV 之外的全部负荷，实际 {dgSnap.OutputActivePowerKw:F1} kW");
+        }
     }
 }
