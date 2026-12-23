@@ -77,7 +77,7 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
             {
                 Cap("active-power-bidirectional", DeviceCapabilitySupport.Implemented, "SetPowerCommand / PcsDevice.Ramp", "按自身额定/最大功率、爬坡、直流窗口及 BMS 包络运行。"),
                 Cap("grid-following", DeviceCapabilitySupport.Implemented, "GridMode + 并网 PQ 路径 / PcsDevice.SetStationGridFollowerAuthorization", "并网电流受控；在约定本地母线电压/频率有效且经站级授权时，以同一 PQ/爬坡路径跟随非黑启动孤岛源。"),
-                Cap("grid-forming-blackstart", DeviceCapabilitySupport.Partial, "PcsDevice.BlackStart / 黑启动互锁", "支持离网建压与参与构网；不等同于完整下垂/惯量或任意多源并列控制。"),
+                Cap("grid-forming-blackstart", DeviceCapabilitySupport.Partial, "PcsDevice.BlackStart / 黑启动互锁 / GridFormingArbiter", "支持离网建压与同组 PCS 并列构网；站级仲裁优先组高于柴油机，不等同于完整下垂/惯量或冲突源强制退网。"),
                 Cap("local-protection-limits", DeviceCapabilitySupport.Partial, "CheckFaultConditions / 电流电压限制 / 保护标志", "包括直流窗口、过流、方向性 BMS 故障跳闸、过欠压告警等；未完整建模全部现场保护定值和 AC 穿越。"),
                 Cap("pq-apparent-current-joint-clamp", DeviceCapabilitySupport.Implemented, "PcsDevice.ClampPqToCapability", "正常 PQ 的设定值与爬坡输出按 1.1×额定视在功率与额定电压下最大电流联合缩放 P/Q。"),
                 Cap("fault-injection", DeviceCapabilitySupport.Partial, "DeviceControlFacade / PCS 控制入口", "现有故障控制与告警路径，不是通用故障波形注入器。")
@@ -105,7 +105,7 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
                 "完整开关级/EMT 变流器模型、谐波/谐波谐振与逐开关保护。",
                 "完整低电压穿越曲线、负序/不平衡控制和未配置的绝缘/硬件保护。",
                 "自动确定多台 PCS 在黑启动/孤岛中的主从或无功均分——必须由站级控制器和联锁显式决定。",
-                "未获站级授权时自动向失电/孤立母线反送；完整多源并列稳定与柴油机统一主源仲裁尚未完成。"
+                "未获站级授权时自动向失电/孤立母线反送；完整多源并列稳定、冲突活跃源强制退出及无扰切换尚未完成。"
             },
             ValidationTests = new[]
             {
