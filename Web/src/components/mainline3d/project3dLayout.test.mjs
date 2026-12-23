@@ -546,7 +546,8 @@ describe('bus is drawn as a node (star wiring rule)', () => {
 describe('TOPOLOGY_TEMPLATE_3D', () => {
   it('covers every topology editor template as primitive or composite', () => {
     const visible = Object.entries(SLD_ROLES)
-      .filter(([, role]) => role !== 'virtual')
+      // STS 不参与一次图母线遍历（独立卡片呈现），但 3D 仍用独立柜体模型绘制。
+      .filter(([id, role]) => role !== 'virtual' || id === 'sts')
       .map(([id]) => id)
       .sort()
     assert.deepEqual(Object.keys(TOPOLOGY_TEMPLATE_3D).sort(), visible)

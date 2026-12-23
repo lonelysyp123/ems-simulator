@@ -3,7 +3,7 @@
 ## 放置与参数
 
 - **柴发机组**模板：`diesel_generator`，分类「电源」。从组态左侧拖入，按常规方式把 `ac_a/ac_b/ac_c` 三个端口连到站用 35 kV 母线。
-- **静态转换开关（STS）**模板：`sts`，分类「开关」。STS 没有电气端口，不画连线；通过属性中的 `sourceABusId`、`sourceBBusId` 选择 A/B 两路电源母线，并设置受保护负载与电压档案。
+- **静态转换开关（STS）**模板：`sts`，分类「开关」。上侧左组 `a_in_a/b/c` 三相接 A 路电源母线，上侧右组 `b_in_a/b/c` 三相接 B 路电源母线；下侧 `out_a/b/c` 三相接受保护 `load` 节点。旧工程没有 STS 端口连线时，仍可在属性中用 `sourceABusId`、`sourceBBusId` 和内置受保护负载参数。
 
 ## 保存时校验的使用规则
 
@@ -20,14 +20,16 @@
 
 1. `voltageProfileId` 必须是有效的 `lv-690 / mv-35k / lv-380 / mv-10k` 电压档案（`STS_VOLTAGE_PROFILE`）。
 2. 额定电流、额定损耗等设备参数必须有效；受保护负载有功必须非负、无功必须有限（`STS_CONFIG_INVALID` / `STS_LOAD_INVALID`）。
-3. A/B 两路电源必须同时填写且不是同一路（`STS_SOURCE_MISSING` / `STS_SOURCE_SAME`）。
-4. A/B 引用的运行时母线必须存在于当前径向网络，并具有可判断的额定电压（`STS_SOURCE_A_UNSUPPORTED` / `STS_SOURCE_B_UNSUPPORTED`）。
-5. A/B 母线额定电压须与 STS 电压档案一致（`STS_SOURCE_VOLTAGE_MISMATCH`）。
-6. `BUS_35_MAINS` 仅为市电检测等值点，只能用于 A 路，且工程中必须存在站用 `BUS_35`；B 路必须引用实际母线。
-7. 多台 STS 按画布 `(Y, X, Id)` 稳定排序生成运行支路 `sts1/sts2/...`。
+3. **端口接线模式**：任一 STS 端子存在连线时，9 个端子必须全部接线。A/B 各三相必须分别接到同一台 `ac_bus`（`STS_PORT_INCOMPLETE` / `STS_PORT_BUS`）；输出三相必须接到同一台 `load`（`STS_PORT_LOAD`），且该负载不能再接其他设备（`STS_LOAD_EXTRA_CONNECTION`）。
+4. 端口模式下，受保护 `load` 的额定电压须匹配 STS 电压档案，`activePowerKw` 必须 ≤0、`reactivePowerKvar` 必须有限（`STS_LOAD_VOLTAGE_MISMATCH` / `STS_LOAD_INVALID`）；负载转换为 STS 内置受保护负载，自动从站用基础 Load 剔除，避免双重计量。
+5. 35 kV STS 端口模式的 A/B 输入均接站用母线时：A 组映射为市电检测等值点 `BUS_35_MAINS`，B 组映射为实际 `BUS_35`；690 V STS 的 A/B 必须接两条不同的实际单元母线。
+6. **属性兼容模式**（没有 STS 端口连线）：A/B 两路电源必须同时填写且不是同一路（`STS_SOURCE_MISSING` / `STS_SOURCE_SAME`）。
+7. 属性模式的 A/B 引用母线必须存在于当前径向网络并具有可判断额定电压（`STS_SOURCE_A_UNSUPPORTED` / `STS_SOURCE_B_UNSUPPORTED`），且电压匹配档案（`STS_SOURCE_VOLTAGE_MISMATCH`）。
+8. 属性模式的 `BUS_35_MAINS` 仅为市电检测等值点，只能用于 A 路且工程中必须存在站用 `BUS_35`；B 路必须引用实际母线。
+9. 多台 STS 按画布 `(Y, X, Id)` 稳定排序生成运行支路 `sts1/sts2/...`。两种接线模式不能在同一台 STS 混用。
 
 ## 主接线图
 
 - 柴发在主接线布局中按母线挂件定位，从所连母线引出竖线并绘制柴发状态卡；不再落入未知设备或从图中消失。运行时快照存在时显示柴发运行状态和实发有功。
-- STS 不伪造一次连线，在所有主设备下方单独排成一行；多台按卡片宽度与间距从左到右排列，卡片展示名称、电压档案、A/B 路绑定及受保护负载，避免覆盖母线、变压器和储能/光伏单元。
+- STS 在所有主设备下方单独排成一行；多台按卡片宽度与间距从左到右排列，卡片展示名称、电压档案、A/B 路绑定及受保护负载，避免覆盖母线、变压器和储能/光伏单元。端口接线时 A/B 显示实际所连母线名称，受保护负载名称与 P/Q 从所连 load 读取；旧属性模式继续显示参数绑定。
 - 2D 主接线图输出 `diesels` 与 `stses` 布局集合；3D 数字孪生为柴发注册独立网格与端口，STS 使用控制柜网格。

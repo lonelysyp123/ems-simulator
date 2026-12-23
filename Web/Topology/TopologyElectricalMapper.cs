@@ -67,7 +67,7 @@ namespace EssSimulator.Web.Topology
                     return;
                 }
 
-                if (node.TemplateId is "ac_meter" or "load" or "pcs" or "pv_unit" or "diesel_generator"
+                if (node.TemplateId is "ac_meter" or "load" or "pcs" or "pv_unit" or "diesel_generator" or "sts"
                     or "bms" or "dc_bus" or "emu" or "emu_group")
                     return;
 

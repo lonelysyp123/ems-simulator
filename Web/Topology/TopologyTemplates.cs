@@ -381,8 +381,23 @@ namespace EssSimulator.Web.Topology
             Id = StsId,
             Name = "静态转换开关（STS）",
             Category = "开关",
-            Description = "两路交流输入择一对独立受保护负载供电，先断后合。A/B 引用当前工程内已有同档运行时母线；A 可选市电检测等值点 BUS_35_MAINS（仅 35 kV，配柴发孤岛时使用），B 可选同档实际母线。受保护负载内置在本支路，不并入站用 Load。",
+            Description = "两路交流输入择一对独立受保护负载供电，先断后合。顶部 A 路三相端子接电源 A、B 路三相端子接电源 B，底部三相端子接受保护负载；A 路 35 kV 接站用母线时自动按市电检测等值侧 BUS_35_MAINS 处理。旧工程仍兼容在属性中直接填写 A/B 母线 Id 和受保护负载参数。",
             IsVoltageSource = false,
+            Ports =
+            {
+                // A 路输入（上侧左组三相）
+                new() { Id = "a_in_a", Label = "A路-A", Kind = "ac_phase", Phase = "A", Side = "top", Offset = 0.15 },
+                new() { Id = "a_in_b", Label = "A路-B", Kind = "ac_phase", Phase = "B", Side = "top", Offset = 0.28 },
+                new() { Id = "a_in_c", Label = "A路-C", Kind = "ac_phase", Phase = "C", Side = "top", Offset = 0.41 },
+                // B 路输入（上侧右组三相）
+                new() { Id = "b_in_a", Label = "B路-A", Kind = "ac_phase", Phase = "A", Side = "top", Offset = 0.59 },
+                new() { Id = "b_in_b", Label = "B路-B", Kind = "ac_phase", Phase = "B", Side = "top", Offset = 0.72 },
+                new() { Id = "b_in_c", Label = "B路-C", Kind = "ac_phase", Phase = "C", Side = "top", Offset = 0.85 },
+                // 受保护负载输出（下侧三相）
+                new() { Id = "out_a", Label = "负载-A", Kind = "ac_phase", Phase = "A", Side = "bottom", Offset = 0.2 },
+                new() { Id = "out_b", Label = "负载-B", Kind = "ac_phase", Phase = "B", Side = "bottom", Offset = 0.5 },
+                new() { Id = "out_c", Label = "负载-C", Kind = "ac_phase", Phase = "C", Side = "bottom", Offset = 0.8 }
+            },
             Parameters =
             {
                 new() { Key = "name", Label = "名称", Type = "string" },

@@ -44,7 +44,7 @@ public class StsTopologyIntegrationTests
     }
 
     [Fact]
-    public void Template_IsSwitchBlockWithBusSelectorsAndNoElectricalPorts()
+    public void Template_HasTwoAcInputGroupsAndProtectedLoadOutputPorts_WithLegacyBusSelectors()
     {
         var tpl = TopologyTemplates.Get("sts");
         Assert.NotNull(tpl);
@@ -52,7 +52,16 @@ public class StsTopologyIntegrationTests
         Assert.Equal("开关", tpl.Category);
         Assert.False(tpl.IsVoltageSource);
         Assert.False(tpl.IsVirtual);
-        Assert.Empty(tpl.Ports);
+        Assert.Equal(9, tpl.Ports.Count);
+        Assert.Equal(new[] { "a_in_a", "a_in_b", "a_in_c" },
+            tpl.Ports.Where(p => p.Id.StartsWith("a_in_")).Select(p => p.Id).ToArray());
+        Assert.Equal(new[] { "b_in_a", "b_in_b", "b_in_c" },
+            tpl.Ports.Where(p => p.Id.StartsWith("b_in_")).Select(p => p.Id).ToArray());
+        Assert.Equal(new[] { "out_a", "out_b", "out_c" },
+            tpl.Ports.Where(p => p.Id.StartsWith("out_")).Select(p => p.Id).ToArray());
+        Assert.All(tpl.Ports, p => Assert.Equal("ac_phase", p.Kind));
+        Assert.All(tpl.Ports.Where(p => p.Id.StartsWith("out_")), p => Assert.Equal("bottom", p.Side));
+        Assert.All(tpl.Ports.Where(p => !p.Id.StartsWith("out_")), p => Assert.Equal("top", p.Side));
         Assert.All(new[] { "sourceABusId", "sourceBBusId" },
             key => Assert.Contains(tpl.Parameters, p => p.Key == key && p.Type == "bus_select"));
         Assert.Contains(tpl.Parameters, p => p.Key == "voltageProfileId" && p.Type == "select");
@@ -203,5 +212,100 @@ public class StsTopologyIntegrationTests
         Assert.False(snapshot.Device.SourceB.CanAcceptLoad);
         Assert.False(snapshot.Device.SourceA.CanAcceptLoad);
         Assert.Equal(600, branch.ProtectedLoadActivePowerKw);
+    }
+
+    private static (TopologyNode Sts, TopologyNode Load, TopologyNode Bus) AddPortWiredSts(
+        TopologyProject project, string label = "端口接线STS")
+    {
+        var mapping = TopologyElectricalMapper.Map(project);
+        string busId = mapping.BusRuntimeIds.Single(kv => kv.Value == RuntimeBusIds.Station35).Key;
+        var bus = project.Nodes.Single(n => n.Id == busId);
+        var sts = AddSts(project, label: label, customize: p =>
+        {
+            // 端口接线模式的 A/B/负载必须来自连线和 load 节点，不受旧属性值占位影响。
+            p["sourceABusId"] = "";
+            p["sourceBBusId"] = "";
+            p["protectedLoadActivePowerKw"] = 0d;
+            p["protectedLoadReactivePowerKvar"] = 0d;
+        });
+        var load = new TopologyNode
+        {
+            Id = "load-" + sts.Id,
+            TemplateId = "load",
+            Label = "关键受保护负荷",
+            X = 820,
+            Y = 700
+        };
+        foreach (var kv in TopologyTemplates.Get("load")!.DefaultParameters)
+            load.Parameters[kv.Key] = kv.Value;
+        load.Parameters["name"] = "关键受保护负荷";
+        load.Parameters["ratedVoltage"] = 35000d;
+        load.Parameters["activePowerKw"] = -600d;
+        load.Parameters["reactivePowerKvar"] = 100d;
+        project.Nodes.Add(load);
+
+        void Wire(string fromNode, string fromPort, string toNode, string toPort) =>
+            project.Edges.Add(new TopologyEdge
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                FromNodeId = fromNode, FromPortId = fromPort,
+                ToNodeId = toNode, ToPortId = toPort
+            });
+        foreach (var phase in new[] { "a", "b", "c" })
+        {
+            Wire(sts.Id, $"a_in_{phase}", bus.Id, $"{phase}2");
+            Wire(sts.Id, $"b_in_{phase}", bus.Id, $"{phase}2");
+            Wire(sts.Id, $"out_{phase}", load.Id, phase);
+        }
+        return (sts, load, bus);
+    }
+
+    [Fact]
+    public void PortWired35kSts_ResolvesSourcesAndProtectedLoadFromConnections()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, load, _) = AddPortWiredSts(project);
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        Assert.NotEmpty(project.Edges.Where(e => e.FromNodeId == sts.Id));
+
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var branch = Assert.Single(overlay!.StsBranches);
+        Assert.Equal(RuntimeBusIds.Station35Mains, branch.SourceABusId);
+        Assert.Equal(RuntimeBusIds.Station35, branch.SourceBBusId);
+        Assert.Equal(600, branch.ProtectedLoadActivePowerKw);
+        Assert.Equal(100, branch.ProtectedLoadReactivePowerKvar);
+        // STS 输出端口连接的 load 归入受保护负载，不能再进入站用基础负荷造成双重计量。
+        Assert.Equal(0, overlay.Load!.ActivePowerPlan);
+        Assert.Equal(0, overlay.Load.ReactivePowerPlan);
+        Assert.Contains(overlay.Notes, n => n.Contains("A=BUS_35_MAINS") && n.Contains("B=BUS_35"));
+        Assert.Equal(-600, TopologyParamHelper.GetDouble(load.Parameters, "activePowerKw", 0));
+    }
+
+    [Fact]
+    public void PortWiredSts_InvalidConnectionOrProtectedLoadIsRejectedAtSave()
+    {
+        var incomplete = TopologyScaffold.BuildRadial(1);
+        AddPortWiredSts(incomplete);
+        incomplete.Edges.RemoveAll(e => e.FromPortId == "b_in_c" && e.ToNodeId != null && e.FromPortId != null);
+        var missing = TopologyValidator.ValidateProjectForSave(incomplete);
+        Assert.False(missing.Ok);
+        Assert.Equal("STS_PORT_INCOMPLETE", missing.Code);
+
+        var badLoad = TopologyScaffold.BuildRadial(1);
+        var (_, load, _) = AddPortWiredSts(badLoad);
+        load.Parameters["activePowerKw"] = 20d;
+        var invalidLoad = TopologyValidator.ValidateProjectForSave(badLoad);
+        Assert.False(invalidLoad.Ok);
+        Assert.Equal("STS_LOAD_INVALID", invalidLoad.Code);
+
+        var badVoltage = TopologyScaffold.BuildRadial(1);
+        var (_, load2, _) = AddPortWiredSts(badVoltage);
+        load2.Parameters["ratedVoltage"] = 690d;
+        var voltage = TopologyValidator.ValidateProjectForSave(badVoltage);
+        Assert.False(voltage.Ok);
+        Assert.Equal("STS_LOAD_VOLTAGE_MISMATCH", voltage.Code);
     }
 }
