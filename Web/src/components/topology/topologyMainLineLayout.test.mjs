@@ -1212,4 +1212,45 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
     assert.ok(layout.width >= second.x + second.w / 2 + 16)
     assert.equal(layout.unknowns.length, 0)
   })
+
+  it('reads a port-wired STS from its A/B input edges and protected load output edge', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+      { ...node('bus35', 'ac_bus', '35kV 站用母线', 120, { nominalVoltage: 35000 }), y: 120 },
+      {
+        ...node('sts1', 'sts', '关键负荷STS', 700, {
+          name: '关键负荷STS', voltageProfileId: 'mv-35k',
+          sourceABusId: '', sourceBBusId: '',
+          protectedLoadActivePowerKw: 0, protectedLoadReactivePowerKvar: 0
+        }),
+        y: 420
+      },
+      {
+        ...node('load1', 'load', '受保护负荷A', 720, {
+          name: '受保护负荷A', ratedVoltage: 35000, activePowerKw: -600, reactivePowerKvar: 100
+        }),
+        y: 560
+      }
+    ]
+    const edges = [{ fromNodeId: 'grid', toNodeId: 'bus35', fromPortId: 'a', toPortId: 'a' }]
+    for (const phase of ['a', 'b', 'c']) {
+      edges.push({ fromNodeId: 'sts1', toNodeId: 'bus35', fromPortId: `a_in_${phase}`, toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'sts1', toNodeId: 'bus35', fromPortId: `b_in_${phase}`, toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'sts1', toNodeId: 'load1', fromPortId: `out_${phase}`, toPortId: phase })
+    }
+
+    const layout = buildTopologyMainLineLayout({ nodes, edges }, [])
+    const s = layout.stses[0]
+    assert.equal(layout.stses.length, 1)
+    assert.equal(s.sourceAId, 'bus35')
+    assert.equal(s.sourceBId, 'bus35')
+    assert.equal(s.sourceAText, '35kV 站用母线')
+    assert.equal(s.sourceBText, '35kV 站用母线')
+    assert.equal(s.protectedLoadLabel, '受保护负荷A')
+    assert.equal(s.protectedLoadActivePowerKw, 600)
+    assert.equal(s.protectedLoadReactivePowerKvar, 100)
+    // 受保护负荷仅属于 STS，不应再作为站用 load 挂到母线上重复绘制。
+    assert.equal(layout.loads.length, 0)
+    assert.equal(layout.unknowns.length, 0)
+  })
 })

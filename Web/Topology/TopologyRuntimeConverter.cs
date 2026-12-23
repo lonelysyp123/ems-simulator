@@ -101,7 +101,7 @@ namespace EssSimulator.Web.Topology
             var stsNodes = TopologyValidator.OrderedStsNodes(project);
             for (int i = 0; i < stsNodes.Count; i++)
             {
-                var cfg = BuildStsBranchConfig(stsNodes[i], i + 1);
+                var cfg = BuildStsBranchConfig(project, stsNodes[i], i + 1);
                 overlay.StsBranches.Add(cfg);
                 overlay.Notes.Add(
                     $"{cfg.Device.Name}（{cfg.Id}）→ {cfg.Device.VoltageProfileId} · A={cfg.SourceABusId} / B={cfg.SourceBBusId} · 受保护负载 {cfg.ProtectedLoadActivePowerKw:0.##} kW");
@@ -303,7 +303,9 @@ namespace EssSimulator.Web.Topology
             }
 
             // 负载：绑定电站概览；有功仅允许消耗（≤0），缺省节点或未填时初始化为 0/0
-            var loadNode = project.Nodes.FirstOrDefault(n => n.TemplateId == "load");
+            // 由 STS 输出端口直接供电的 load 是受保护负载，不并入站用基础负荷，避免重复计量。
+            var stsOwnedLoadIds = TopologyStsConnections.FindLoadNodeIds(project);
+            var loadNode = project.Nodes.FirstOrDefault(n => n.TemplateId == "load" && !stsOwnedLoadIds.Contains(n.Id));
             double loadP = loadNode == null
                 ? 0
                 : TopologyParamHelper.GetDouble(loadNode.Parameters, "activePowerKw", 0);
@@ -503,7 +505,28 @@ namespace EssSimulator.Web.Topology
             });
         }
 
-        /// <summary>组态「柴发机组」参数 → 运行时配置；缺失参数使用模型默认值。</summary>
+        /// <summary>
+        /// STS 节点 → 运行时支路。有端口连线时从 A/B 输入母线及受保护负载节点解析；
+        /// 无端口连线时保持旧式属性表参数行为。
+        /// </summary>
+        internal static StsBranchRuntimeConfig BuildStsBranchConfig(
+            TopologyProject project, TopologyNode node, int oneBasedIndex)
+        {
+            var cfg = BuildStsBranchConfig(node, oneBasedIndex);
+            if (!TopologyStsConnections.UsesPortConnections(project, node))
+                return cfg;
+
+            var error = TopologyStsConnections.Resolve(project, node, out var binding);
+            if (error != null || binding == null)
+                throw new InvalidOperationException(error?.Message ?? "STS 端口接线尚未解析");
+            cfg.SourceABusId = binding.SourceARuntimeBusId;
+            cfg.SourceBBusId = binding.SourceBRuntimeBusId;
+            cfg.ProtectedLoadActivePowerKw = binding.ProtectedLoadActivePowerKw;
+            cfg.ProtectedLoadReactivePowerKvar = binding.ProtectedLoadReactivePowerKvar;
+            return cfg;
+        }
+
+        /// <summary>组态「STS」属性表参数 → 旧式运行时配置；端口接线工程由带 project 的重载覆盖 A/B 与负载。</summary>
         internal static StsBranchRuntimeConfig BuildStsBranchConfig(TopologyNode node, int oneBasedIndex)
         {
             var p = node.Parameters;

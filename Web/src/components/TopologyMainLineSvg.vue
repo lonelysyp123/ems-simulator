@@ -203,13 +203,13 @@
                 {{ s.label }} · {{ s.profileLabel }}
               </text>
               <text :x="s.x - s.w / 2 + 12" :y="s.y + 45" class="value-text sts-text">
-                A 路 {{ s.sourceAId || '未绑定' }}
+                A 路 {{ s.sourceAText || s.sourceAId || '未绑定' }}
               </text>
               <text :x="s.x - s.w / 2 + 12" :y="s.y + 65" class="value-text sts-text">
-                B 路 {{ s.sourceBId || '未绑定' }}
+                B 路 {{ s.sourceBText || s.sourceBId || '未绑定' }}
               </text>
               <text :x="s.x - s.w / 2 + 12" :y="s.y + 88" class="value-text sts-text">
-                受保护负载 {{ fmtKw(s.protectedLoadActivePowerKw) }} / {{ fmtKvar(s.protectedLoadReactivePowerKvar) }}
+                受保护负载{{ s.protectedLoadLabel ? ` ${s.protectedLoadLabel}` : '' }} {{ fmtKw(s.protectedLoadActivePowerKw) }} / {{ fmtKvar(s.protectedLoadReactivePowerKvar) }}
               </text>
             </g>
 

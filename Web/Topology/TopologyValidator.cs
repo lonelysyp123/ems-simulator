@@ -551,8 +551,20 @@ namespace EssSimulator.Web.Topology
             for (int i = 0; i < nodes.Count; i++)
             {
                 var node = nodes[i];
-                var cfg = TopologyRuntimeConverter.BuildStsBranchConfig(node, i + 1);
                 var problem = new List<string> { node.Id };
+                bool portWired = TopologyStsConnections.UsesPortConnections(project, node);
+                if (portWired)
+                {
+                    var portError = TopologyStsConnections.Resolve(project, node, out _);
+                    if (portError != null)
+                    {
+                        return Fail(portError.Code,
+                            $"STS「{node.Label}」端口接线无效：{portError.Message}", problemNodeIds: problem);
+                    }
+                }
+                var cfg = portWired
+                    ? TopologyRuntimeConverter.BuildStsBranchConfig(project, node, i + 1)
+                    : TopologyRuntimeConverter.BuildStsBranchConfig(node, i + 1);
 
                 if (!StsVoltageProfileCatalog.TryGet(cfg.Device.VoltageProfileId, out var profile))
                 {
@@ -576,6 +588,11 @@ namespace EssSimulator.Web.Topology
                     return Fail("STS_LOAD_INVALID",
                         $"STS「{node.Label}」受保护负载有功必须为非负有限值，无功必须为有限值", problemNodeIds: problem);
                 }
+
+                // 端口接线模式已由 TopologyStsConnections 从实际边解析 A/B 运行时母线及负载；
+                // 属性表中的 sourceABusId/sourceBBusId/protectedLoad* 仅用于旧的无端口工程。
+                if (portWired)
+                    continue;
 
                 string sourceA = RuntimeBusIds.Canonicalize(cfg.SourceABusId);
                 string sourceB = RuntimeBusIds.Canonicalize(cfg.SourceBBusId);

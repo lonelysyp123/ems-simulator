@@ -1553,9 +1553,25 @@ export function buildTopologyMainLineLayout(topology) {
   const stsY = maxY + 28
   stsNodes.forEach((n, i) => {
     const x = MARGIN_X + STS_CARD_W / 2 + i * (STS_CARD_W + 24)
+    const portNeighbor = prefix => {
+      const edge = (graph.edges || []).find(e =>
+        (e.fromNodeId === n.id && String(e.fromPortId || '').startsWith(prefix)) ||
+        (e.toNodeId === n.id && String(e.toPortId || '').startsWith(prefix)))
+      if (!edge) return null
+      const otherId = edge.fromNodeId === n.id ? edge.toNodeId : edge.fromNodeId
+      return graph.byId.get(otherId) || null
+    }
     const profile = paramStr(n, 'voltageProfileId', '')
-    const sourceA = paramStr(n, 'sourceABusId', '')
-    const sourceB = paramStr(n, 'sourceBBusId', '')
+    const aBus = portNeighbor('a_in_')
+    const bBus = portNeighbor('b_in_')
+    const protectedLoad = portNeighbor('out_')
+    const sourceA = aBus?.id || paramStr(n, 'sourceABusId', '')
+    const sourceB = bBus?.id || paramStr(n, 'sourceBBusId', '')
+    const sourceAText = aBus?.label || aBus?.parameters?.name || aBus?.id || sourceA
+    const sourceBText = bBus?.label || bBus?.parameters?.name || bBus?.id || sourceB
+    const protectedLoadLabel = protectedLoad?.templateId === 'load'
+      ? (protectedLoad.label || protectedLoad.parameters?.name || protectedLoad.id)
+      : ''
     const profileLabel = profile === 'mv-35k' ? '35 kV'
       : profile === 'lv-690' ? '690 V'
         : profile === 'lv-380' ? '380 V'
@@ -1573,8 +1589,15 @@ export function buildTopologyMainLineLayout(topology) {
       profileLabel,
       sourceAId: sourceA,
       sourceBId: sourceB,
-      protectedLoadActivePowerKw: paramNum(n, 'protectedLoadActivePowerKw', 0),
-      protectedLoadReactivePowerKvar: paramNum(n, 'protectedLoadReactivePowerKvar', 0)
+      sourceAText,
+      sourceBText,
+      protectedLoadLabel,
+      protectedLoadActivePowerKw: protectedLoad?.templateId === 'load'
+        ? Math.max(0, -paramNum(protectedLoad, 'activePowerKw', 0))
+        : paramNum(n, 'protectedLoadActivePowerKw', 0),
+      protectedLoadReactivePowerKvar: protectedLoad?.templateId === 'load'
+        ? paramNum(protectedLoad, 'reactivePowerKvar', 0)
+        : paramNum(n, 'protectedLoadReactivePowerKvar', 0)
     })
     maxX = Math.max(maxX, x + STS_CARD_W / 2 + 16)
     maxY = Math.max(maxY, stsY + STS_CARD_H + 16)
