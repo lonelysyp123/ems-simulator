@@ -29,11 +29,12 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             Network = network;
             _pccCfg = pccCfg;
             PcsCfg = pcsCfg;
+            BusRegistry = new RuntimeBusRegistry();
 
-            BusGrid = new ElectricalBusNode(RuntimeBusIds.Grid, pccCfg.NominalLineVoltage);
-            BusAfterMainBreaker = new ElectricalBusNode(RuntimeBusIds.AfterMainBreaker, pccCfg.NominalLineVoltage);
-            Bus35 = new ElectricalBusNode(RuntimeBusIds.Station35, pccCfg.StationBusNominalLineVoltage);
-            Bus35Mains = new ElectricalBusNode(RuntimeBusIds.Station35Mains, pccCfg.StationBusNominalLineVoltage);
+            BusGrid = BusRegistry.Add(RuntimeBusIds.Grid, "并网点电网母线", pccCfg.NominalLineVoltage, RuntimeBusRole.Grid);
+            BusAfterMainBreaker = BusRegistry.Add(RuntimeBusIds.AfterMainBreaker, "主断后 PCC 二次母线", pccCfg.NominalLineVoltage, RuntimeBusRole.PccSecondary);
+            Bus35 = BusRegistry.Add(RuntimeBusIds.Station35, "站用母线", pccCfg.StationBusNominalLineVoltage, RuntimeBusRole.Station);
+            Bus35Mains = BusRegistry.Add(RuntimeBusIds.Station35Mains, "市电检测等值母线（主断上游）", pccCfg.StationBusNominalLineVoltage, RuntimeBusRole.EquivalentMains);
 
             var unitBuses = new List<ElectricalBusNode>();
             var extraBuses = new List<ElectricalBusNode>();
@@ -43,24 +44,25 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 int xfmrCount = DualEarsAt(network, u).Count;
                 if (xfmrCount <= 0)
                 {
-                    unitBuses.Add(new ElectricalBusNode(RuntimeBusIds.Unit690(u), pcsCfg.AcVoltageNominal));
+                    unitBuses.Add(BusRegistry.Add(
+                        RuntimeBusIds.Unit690(u), $"单元 {u + 1} 低压母线", pcsCfg.AcVoltageNominal, RuntimeBusRole.Unit));
                     continue;
                 }
 
-                unitBuses.Add(new ElectricalBusNode(
+                unitBuses.Add(BusRegistry.Add(
                     RuntimeBusIds.Unit690Ear(u, 0, right: false),
-                    pcsCfg.AcVoltageNominal));
-                extraBuses.Add(new ElectricalBusNode(
+                    $"单元 {u + 1} 双耳变左耳", pcsCfg.AcVoltageNominal, RuntimeBusRole.SplitEar));
+                extraBuses.Add(BusRegistry.Add(
                     RuntimeBusIds.Unit690Ear(u, 0, right: true),
-                    pcsCfg.AcVoltageNominal));
+                    $"单元 {u + 1} 双耳变右耳", pcsCfg.AcVoltageNominal, RuntimeBusRole.SplitEar));
                 for (int t = 1; t < xfmrCount; t++)
                 {
-                    extraBuses.Add(new ElectricalBusNode(
+                    extraBuses.Add(BusRegistry.Add(
                         RuntimeBusIds.Unit690Ear(u, t, right: false),
-                        pcsCfg.AcVoltageNominal));
-                    extraBuses.Add(new ElectricalBusNode(
+                        $"单元 {u + 1} 第 {t + 1} 台双耳变左耳", pcsCfg.AcVoltageNominal, RuntimeBusRole.SplitEar));
+                    extraBuses.Add(BusRegistry.Add(
                         RuntimeBusIds.Unit690Ear(u, t, right: true),
-                        pcsCfg.AcVoltageNominal));
+                        $"单元 {u + 1} 第 {t + 1} 台双耳变右耳", pcsCfg.AcVoltageNominal, RuntimeBusRole.SplitEar));
                 }
             }
 
@@ -76,6 +78,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
 
         public ElectricalNetwork Network { get; }
         public PcsPhysicalConfig PcsCfg { get; }
+        public RuntimeBusRegistry BusRegistry { get; }
         public ElectricalBusNode BusGrid { get; }
         public ElectricalBusNode BusAfterMainBreaker { get; }
         public ElectricalBusNode Bus35 { get; }
@@ -86,17 +89,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public IEnumerable<ElectricalBusNode> AllUnit690Buses => UnitBuses690.Concat(ExtraUnitBuses690);
         public ElectricalBusNode? FindBus(string busId)
         {
-            busId = RuntimeBusIds.Canonicalize(busId);
-            if (string.Equals(busId, BusGrid.BusId, StringComparison.Ordinal))
-                return BusGrid;
-            if (string.Equals(busId, BusAfterMainBreaker.BusId, StringComparison.Ordinal))
-                return BusAfterMainBreaker;
-            if (string.Equals(busId, Bus35.BusId, StringComparison.Ordinal))
-                return Bus35;
-            if (string.Equals(busId, Bus35Mains.BusId, StringComparison.Ordinal))
-                return Bus35Mains;
-            return UnitBuses690.Concat(ExtraUnitBuses690)
-                .FirstOrDefault(b => string.Equals(b.BusId, busId, StringComparison.Ordinal));
+            return BusRegistry.Find(busId);
         }
 
         public IReadOnlyList<StsProtectedLoadBranch> StsBranches => _stsBranches;

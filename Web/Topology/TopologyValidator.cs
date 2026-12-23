@@ -546,7 +546,14 @@ namespace EssSimulator.Web.Topology
                 return null;
 
             var mapping = TopologyElectricalMapper.Map(project);
-            var runtimeBusIds = mapping.BusRuntimeIds.Values.ToHashSet(StringComparer.Ordinal);
+            var runtimeBusNominals = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var (topologyNodeId, runtimeBusId) in mapping.BusRuntimeIds)
+            {
+                var busNode = project.Nodes.FirstOrDefault(n => n.Id == topologyNodeId);
+                double nominal = BusNominalVoltage(busNode);
+                if (nominal > 0 && !runtimeBusNominals.ContainsKey(runtimeBusId))
+                    runtimeBusNominals[runtimeBusId] = nominal;
+            }
 
             for (int i = 0; i < nodes.Count; i++)
             {
@@ -590,17 +597,17 @@ namespace EssSimulator.Web.Topology
                         $"STS「{node.Label}」A/B 输入不能是同一路母线", problemNodeIds: problem);
                 }
 
-                var aVoltage = ResolveStsSourceVoltage(sourceA, allowMainsEquivalent: true, runtimeBusIds);
+                var aVoltage = ResolveStsSourceVoltage(sourceA, allowMainsEquivalent: true, runtimeBusNominals);
                 if (aVoltage == null)
                 {
                     return Fail("STS_SOURCE_A_UNSUPPORTED",
-                        $"STS「{node.Label}」A 路「{sourceA}」不是当前径向网络可用的 35 kV/690 V 母线或市电等值点", problemNodeIds: problem);
+                        $"STS「{node.Label}」A 路「{sourceA}」没有映射到当前径向网络的可判定额定电压母线（或市电等值点）", problemNodeIds: problem);
                 }
-                var bVoltage = ResolveStsSourceVoltage(sourceB, allowMainsEquivalent: false, runtimeBusIds);
+                var bVoltage = ResolveStsSourceVoltage(sourceB, allowMainsEquivalent: false, runtimeBusNominals);
                 if (bVoltage == null)
                 {
                     return Fail("STS_SOURCE_B_UNSUPPORTED",
-                        $"STS「{node.Label}」B 路「{sourceB}」必须引用当前径向网络已有的 35 kV/690 V 实际母线，不能使用市电等值点", problemNodeIds: problem);
+                        $"STS「{node.Label}」B 路「{sourceB}」必须引用当前径向网络已有且额定电压可判定的实际母线，不能使用市电等值点", problemNodeIds: problem);
                 }
                 if (Math.Abs(aVoltage.Value - profile.NominalLineVoltageV) > 1.0
                     || Math.Abs(bVoltage.Value - profile.NominalLineVoltageV) > 1.0)
@@ -616,22 +623,24 @@ namespace EssSimulator.Web.Topology
         private static double? ResolveStsSourceVoltage(
             string runtimeBusId,
             bool allowMainsEquivalent,
-            IReadOnlySet<string> actualRuntimeBusIds)
+            IReadOnlyDictionary<string, double> runtimeBusNominals)
         {
             if (string.Equals(runtimeBusId, RuntimeBusIds.Station35Mains, StringComparison.Ordinal))
             {
-                if (!allowMainsEquivalent || !actualRuntimeBusIds.Contains(RuntimeBusIds.Station35))
+                if (!allowMainsEquivalent || !runtimeBusNominals.TryGetValue(RuntimeBusIds.Station35, out var mainsVoltage))
                     return null;
-                return 35000;
+                return mainsVoltage;
             }
 
-            if (!actualRuntimeBusIds.Contains(runtimeBusId))
-                return null;
-            if (string.Equals(runtimeBusId, RuntimeBusIds.Station35, StringComparison.Ordinal))
-                return 35000;
-            if (RuntimeBusIds.TryParseUnit690(runtimeBusId, out _))
-                return 690;
-            return null;
+            return runtimeBusNominals.TryGetValue(runtimeBusId, out var nominal) ? nominal : null;
+        }
+
+        private static double BusNominalVoltage(TopologyNode? busNode)
+        {
+            if (busNode == null)
+                return 0;
+            double nominal = TopologyParamHelper.GetDouble(busNode.Parameters, "nominalVoltage", 0);
+            return double.IsFinite(nominal) && nominal > 0 ? nominal : 0;
         }
 
         private static TopologyValidationResult ValidateSvgBusVoltage(

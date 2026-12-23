@@ -157,6 +157,19 @@ public class StsTopologyIntegrationTests
     }
 
     [Fact]
+    public void BusOptions_UseDeclaredBusNominalVoltage_InsteadOfHardcoded35kOr690()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var mapping = TopologyElectricalMapper.Map(project);
+        var stationNodeId = mapping.BusRuntimeIds.Single(kv => kv.Value == RuntimeBusIds.Station35).Key;
+        project.Nodes.Single(n => n.Id == stationNodeId).Parameters["nominalVoltage"] = 400d;
+
+        var options = TopologyBusOptions.Build(project);
+        Assert.Equal(400d, options.Single(o => o.Id == RuntimeBusIds.Station35).NominalLineVoltageV);
+        Assert.Equal(400d, options.Single(o => o.Id == RuntimeBusIds.Station35Mains).NominalLineVoltageV);
+    }
+
+    [Fact]
     public void ConvertedOverlayConfig_AttachesRealRuntimeBranchAndKeepsDieselBPermissionClosed()
     {
         var project = TopologyScaffold.BuildRadial(1);
