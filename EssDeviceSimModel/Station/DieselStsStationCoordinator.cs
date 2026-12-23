@@ -15,6 +15,7 @@ namespace EssSimulator.EssDeviceSimModel.Station
     public sealed class DieselStsStationCoordinator : IStationCoordinator
     {
         private readonly EnergyStorageSystem _host;
+        private readonly bool _allowStorageIslandFollow;
         private readonly ConcurrentDictionary<string, Func<bool>> _stsSourceBAcceptance =
             new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _dieselManagedStsBranches =
@@ -24,9 +25,10 @@ namespace EssSimulator.EssDeviceSimModel.Station
         private int _islandLoadNextIndex;
         private bool _islandLoadsManaged;
 
-        public DieselStsStationCoordinator(EnergyStorageSystem host)
+        public DieselStsStationCoordinator(EnergyStorageSystem host, bool allowStorageIslandFollow = true)
         {
             _host = host ?? throw new ArgumentNullException(nameof(host));
+            _allowStorageIslandFollow = allowStorageIslandFollow;
         }
 
         public void OnStsBranchAttached(StsProtectedLoadBranch branch)
@@ -86,7 +88,9 @@ namespace EssSimulator.EssDeviceSimModel.Station
                 if (pcs is not IStationAuthorizedGridFollower follower)
                     continue;
                 follower.SetStationGridFollowerAuthorization(
-                    dieselIslandSource && !pcs.GetCurrentState().BlackStartEnabled);
+                    _allowStorageIslandFollow
+                    && dieselIslandSource
+                    && !pcs.GetCurrentState().BlackStartEnabled);
             }
 
             _host._loadDevice.RefreshSchedule(simulationTime);
