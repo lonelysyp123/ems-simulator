@@ -24,12 +24,8 @@ namespace EssSimulator.Web.Topology
             {
                 if (!mapping.BusRuntimeIds.TryGetValue(node.Id, out var runtimeId) || !seen.Add(runtimeId))
                     continue;
-                double nominal = 0;
-                if (runtimeId == RuntimeBusIds.Station35)
-                    nominal = 35000;
-                else if (RuntimeBusIds.TryParseUnit690(runtimeId, out _))
-                    nominal = 690;
-                else
+                double nominal = TopologyParamHelper.GetDouble(node.Parameters, "nominalVoltage", 0);
+                if (!double.IsFinite(nominal) || nominal <= 0)
                     continue;
                 string label = string.IsNullOrWhiteSpace(node.Label) ? node.Id : node.Label;
                 result.Add(new TopologyBusOption
@@ -43,11 +39,12 @@ namespace EssSimulator.Web.Topology
 
             if (seen.Contains(RuntimeBusIds.Station35))
             {
+                double stationVoltage = result.First(o => o.Id == RuntimeBusIds.Station35).NominalLineVoltageV;
                 result.Insert(0, new TopologyBusOption
                 {
                     Id = RuntimeBusIds.Station35Mains,
-                    Label = "市电检测等值点（BUS_35_MAINS · 主断上游 35 kV，仅 A 路）",
-                    NominalLineVoltageV = 35000
+                    Label = $"市电检测等值点（BUS_35_MAINS · 主断上游 {stationVoltage:0} V，仅 A 路）",
+                    NominalLineVoltageV = stationVoltage
                 });
             }
             return result;

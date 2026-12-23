@@ -105,6 +105,9 @@ namespace EssSimulator.EssDeviceSimModel
         public DateTime Timestamp { get; set; }
         public double IslandVoltageCommandV { get; set; }
         public double IslandVoltageEffectiveV { get; set; }
+        /// <summary>当前生效的充电/放电有功上限（PCS 与 BMS 包络的交集；NaN=尚未由设备发布）。</summary>
+        public double ChargePowerLimitKw { get; set; } = double.NaN;
+        public double DischargePowerLimitKw { get; set; } = double.NaN;
         public bool BlackStartEnabled { get; set; }
         public BlackStartPhase BlackStartPhase { get; set; }
         public double FormingPhaseRad { get; set; }

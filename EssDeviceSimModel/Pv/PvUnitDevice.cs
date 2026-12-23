@@ -1,5 +1,6 @@
 using EssSimulator.Configuration;
 using EssSimulator.EssDeviceSimModel;
+using EssSimulator.EssDeviceSimModel.Capabilities;
 using EssSimulator.EssDeviceSimModel.Model;
 
 namespace EssSimulator.EssDeviceSimModel.Pv
@@ -8,7 +9,7 @@ namespace EssSimulator.EssDeviceSimModel.Pv
     /// 光伏单元（MVS 箱变站）：16 台组串逆变器 + Logger/电表/箱变温度/气象/DIDO/PID。
     /// 对外量对齐站级点表，供后续 ModelSim 绑定。
     /// </summary>
-    public sealed class PvUnitDevice
+    public sealed partial class PvUnitDevice : IDeviceCapabilityProvider
     {
         private readonly PvUnitConfig _config;
         private readonly PvInverterDevice[] _inverters;

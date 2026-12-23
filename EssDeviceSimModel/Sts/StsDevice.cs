@@ -1,3 +1,4 @@
+using EssSimulator.EssDeviceSimModel.Capabilities;
 using EssSimulator.EssDeviceSimModel.Model;
 
 namespace EssSimulator.EssDeviceSimModel.Sts
@@ -7,7 +8,7 @@ namespace EssSimulator.EssDeviceSimModel.Sts
     /// 不负责启动柴发、建立 PCS 孤岛或计算 B 区容量。所有选择、断开和故障锁存都经同一把锁，
     /// 并始终满足“同一时刻最多一路接通”。
     /// </summary>
-    public sealed class StsDevice
+    public sealed partial class StsDevice : IDeviceCapabilityProvider
     {
         private readonly object _gate = new();
         private readonly StsDeviceConfig _config;
@@ -59,6 +60,31 @@ namespace EssSimulator.EssDeviceSimModel.Sts
 
         public string DeviceId { get; }
         public StsVoltageProfile Profile => _profile;
+
+        /// <summary>
+        /// 预测本支路在当前/额定输出电压下向受保护负载供电时，从所选输入源取用的有功和无功。
+        /// 有功包含按电流平方折算的导通损耗；用于站级容量准入/预留，不改变设备状态。
+        /// </summary>
+        public (double ActivePowerKw, double ReactivePowerKvar) PredictInputDemand(
+            double loadActivePowerKw,
+            double loadReactivePowerKvar,
+            double? lineVoltageV = null)
+        {
+            if (!double.IsFinite(loadActivePowerKw) || !double.IsFinite(loadReactivePowerKvar))
+                throw new ArgumentException("受保护负载有功/无功必须为有限值");
+            double voltage = lineVoltageV.HasValue && lineVoltageV.Value > 1.0
+                ? lineVoltageV.Value : _profile.NominalLineVoltageV;
+            var output = AcQuantityConverter.FromLineVoltageAndPower(
+                voltage, loadActivePowerKw, loadReactivePowerKvar,
+                ThreePhaseConnection.Star, _profile.NominalFrequencyHz);
+            double lossKw = 0;
+            if (_config.RatedConductionLossKw > 0 && _config.RatedCurrentA > 0)
+            {
+                double ratio = output.LineCurrentA / _config.RatedCurrentA;
+                lossKw = _config.RatedConductionLossKw * ratio * ratio;
+            }
+            return (loadActivePowerKw + lossKw, loadReactivePowerKvar);
+        }
 
         /// <summary>一次步进同时提交两路读数和下游负载需求。负载值只在输出接通时计为实际功率。</summary>
         public StsSnapshot Step(

@@ -55,9 +55,9 @@ public partial class BatteryStack
                 if (Current.HasValue)
                 {
                     if (Current.Value > 0)
-                        return 1; // 放电
+                        return 2; // 充电（物理约定 +I = 入电池）
                     else if (Current.Value < 0)
-                        return 2; // 充电
+                        return 1; // 放电
                     else
                         return 0; // 未充放电
                 }

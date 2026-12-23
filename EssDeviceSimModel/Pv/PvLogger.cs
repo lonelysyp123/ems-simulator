@@ -116,8 +116,9 @@ namespace EssSimulator.EssDeviceSimModel.Pv
             {
                 lock (_commandGate)
                 {
-                    _reactiveKvarSet = Math.Clamp(value, -_unit.RatedPowerKw, _unit.RatedPowerKw);
-                    _reactivePercent = QuantizePercent(_unit.RatedPowerKw > 0 ? _reactiveKvarSet / _unit.RatedPowerKw * 100 : 0);
+                    var qLimit = _unit.RatedReactivePowerKvar;
+                    _reactiveKvarSet = Math.Clamp(value, -qLimit, qLimit);
+                    _reactivePercent = QuantizePercent(qLimit > 0 ? _reactiveKvarSet / qLimit * 100 : 0);
                     _unit.SetReactivePowerCommand(_reactiveKvarSet);
                 }
             }
@@ -133,7 +134,7 @@ namespace EssSimulator.EssDeviceSimModel.Pv
                     double pct = QuantizePercent(Math.Clamp(value, -100, 100));
                     if (Math.Abs(pct - _reactivePercent) < 1e-9)
                         return;
-                    SubarrayReactivePowerKvar = _unit.RatedPowerKw * pct / 100.0;
+                    SubarrayReactivePowerKvar = _unit.RatedReactivePowerKvar * pct / 100.0;
                 }
             }
         }

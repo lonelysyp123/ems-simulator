@@ -463,9 +463,9 @@ public class PvInverterDeviceTests
         inv.ActivePowerSettingKw = 1000;
         inv.ReactivePowerSettingKvar = -1000;
         Assert.Equal(352, inv.ActivePowerSettingKw);
-        Assert.Equal(-352, inv.ReactivePowerSettingKvar);
+        Assert.Equal(-320, inv.ReactivePowerSettingKvar);
         inv.ReactivePowerSettingKvar = 1000;
-        Assert.Equal(352, inv.ReactivePowerSettingKvar);
+        Assert.Equal(320, inv.ReactivePowerSettingKvar);
     }
 
     [Fact]

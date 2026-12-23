@@ -35,6 +35,9 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             {
                 _loadActivePowerKw = MoveToward(_loadActivePowerKw, _pendingActiveSetpoint, maxDelta);
                 _loadReactivePowerKvar = MoveToward(_loadReactivePowerKvar, _pendingReactiveSetpoint, maxDelta);
+                var (chargeLimitKw, dischargeLimitKw) = GetEffectiveActivePowerLimitsLocked();
+                (_loadActivePowerKw, _loadReactivePowerKvar) = ClampPqToCapability(
+                    _loadActivePowerKw, _loadReactivePowerKvar, chargeLimitKw, dischargeLimitKw);
             }
 
             if (!IsBlackStartActive)

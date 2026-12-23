@@ -1,3 +1,4 @@
+using EssSimulator.EssDeviceSimModel.Capabilities;
 using EssSimulator.EssDeviceSimModel.Interface;
 using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.EssDeviceSimModel.Thermal;
@@ -8,7 +9,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
     /// BMS 设备：四层电池堆物理、阈值保护、DC 端口与 PCS 并网链路。
     /// 与 <see cref="ElectricalNetwork.BmsDevices"/> 共用实例。
     /// </summary>
-    public sealed class BmsRackDevice : IBmsDevice, IElectricalLossSource, ITemperatureAware
+    public sealed partial class BmsRackDevice : IBmsDevice, IElectricalLossSource, ITemperatureAware, IDeviceCapabilityProvider
     {
         private readonly BatteryRackSimulator _rack;
         private DeviceFaultState _fault = new();
