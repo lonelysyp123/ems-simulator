@@ -932,4 +932,48 @@ describe('station diesel generator and STS 3D', () => {
     assert.equal(createDieselGenerator().userData.kind, 'diesel_generator')
     assert.equal(createStsCabinet().userData.kind, 'sts')
   })
+
+  it('renders STS dedicated protected bus and mixed load, storage PCS and PV assets in 3D fallback', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+      { ...node('bus35', 'ac_bus', '35kV 站用母线', 120, { nominalVoltage: 35000 }), y: 120 },
+      { ...node('sts', 'sts', '35kV STS', 500, { voltageProfileId: 'mv-35k' }), y: 360 },
+      { ...node('protectedBus', 'ac_bus', '关键负荷保护母线', 720, { nominalVoltage: 35000 }), y: 560 },
+      { ...node('load1', 'load', '关键负载', 720, { ratedVoltage: 35000 }), y: 650 },
+      { ...node('storage', 'pcs', '保护母线储能', 780, { name: '保护母线储能' }), y: 650 },
+      { ...node('pvXf', 'transformer', '保护光伏箱变', 840, { pvuId: 'pv1' }), y: 650 },
+      { ...node('pvBus', 'ac_bus', '保护光伏690母线', 840, { nominalVoltage: 690 }), y: 720 },
+      { ...node('pvPcs', 'pv_pcs', '保护光伏支路', 840, { pvuId: 'pv1' }), y: 780 },
+      { ...node('pvArray', 'pv_array', '保护光伏方阵', 840, { name: '保护光伏方阵' }), y: 840 }
+    ]
+    const edges = [
+      edge('grid', 'bus35'),
+      { fromNodeId: 'sts', fromPortId: 'out_a', toNodeId: 'protectedBus', toPortId: 'a' },
+      edge('load1', 'protectedBus'),
+      edge('storage', 'protectedBus'),
+      edge('pvXf', 'protectedBus'),
+      edge('pvXf', 'pvBus'),
+      edge('pvPcs', 'pvBus'),
+      edge('pvPcs', 'pvArray')
+    ]
+    const layout = buildStation3dLayout({
+      topology: { nodes, edges },
+      units: [],
+      pvUnits: []
+    })
+
+    for (const [templateId, id] of [
+      ['sts', 'sts'],
+      ['ac_bus', 'protectedBus'],
+      ['load', 'load1'],
+      ['pcs', 'storage'],
+      ['transformer', 'pvXf'],
+      ['ac_bus', 'pvBus'],
+      ['pv_pcs', 'pvPcs'],
+      ['pv_array', 'pvArray']
+    ]) {
+      const matches = layout.items.filter(i => i.templateId === templateId && i.node?.id === id)
+      assert.equal(matches.length, 1, `${templateId}:${id} should be drawn exactly once`)
+    }
+  })
 })
