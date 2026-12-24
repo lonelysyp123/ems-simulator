@@ -31,11 +31,16 @@ namespace EssSimulator.Web.Topology
                 return (null, Fail("PROJECT_NULL", "工程为空"));
 
             TopologyValidator.RefreshAcBusEnergization(project);
+            var stsAssets = TopologyStsOutputAssets.Collect(project);
 
             var emus = project.Nodes.Where(n => n.TemplateId == "emu").OrderBy(n => n.Y).ThenBy(n => n.X).ToList();
-            var pcsNodes = project.Nodes.Where(n => n.TemplateId == "pcs").OrderBy(n => n.X).ThenBy(n => n.Y).ToList();
-            var pvUnits = project.Nodes.Where(n => n.TemplateId == "pv_unit").OrderBy(n => n.Y).ThenBy(n => n.X).ToList();
-            var pvBranches = TopologyValidator.ListPvBranches(project);
+            var pcsNodes = project.Nodes.Where(n => n.TemplateId == "pcs" && !stsAssets.PcsIds.Contains(n.Id))
+                .OrderBy(n => n.X).ThenBy(n => n.Y).ToList();
+            var pvUnits = project.Nodes.Where(n => n.TemplateId == "pv_unit" && !stsAssets.PvUnitIds.Contains(n.Id))
+                .OrderBy(n => n.Y).ThenBy(n => n.X).ToList();
+            var pvBranches = TopologyValidator.ListPvBranches(project)
+                .Where(g => !stsAssets.PvGroupIds.Contains(g.Unit.Id))
+                .ToList();
             var emusWithPcs = emus
                 .Select(e => (Emu: e, Pcs: pcsNodes.Where(p => TopologyParamHelper.GetString(p.Parameters, "emuId") == e.Id).ToList()))
                 .Where(g => g.Pcs.Count > 0)
@@ -44,8 +49,8 @@ namespace EssSimulator.Web.Topology
             var branchCheck = TopologyValidator.ValidatePvBranches(project, branchDetails);
             if (branchCheck != null)
                 return (null, branchCheck);
-            if (emusWithPcs.Count == 0 && pvUnits.Count == 0 && pvBranches.Count == 0)
-                return (null, Fail("NO_GENERATION_UNIT", "工程中至少需要一个含 PCS 的 EMU 储能单元或光伏单元"));
+            if (emusWithPcs.Count == 0 && pvUnits.Count == 0 && pvBranches.Count == 0 && !stsAssets.HasAny)
+                return (null, Fail("NO_GENERATION_UNIT", "工程中至少需要一个站级或 STS 受保护输出侧的发电/用电资产"));
 
             var dieselNodes = project.Nodes
                 .Where(n => n.TemplateId == TopologyTemplates.DieselGeneratorId)
@@ -105,7 +110,15 @@ namespace EssSimulator.Web.Topology
                 overlay.StsBranches.Add(cfg);
                 overlay.Notes.Add(
                     $"{cfg.Device.Name}（{cfg.Id}）→ {cfg.Device.VoltageProfileId} · A={cfg.SourceABusId} / B={cfg.SourceBBusId} · 受保护负载 {cfg.ProtectedLoadActivePowerKw:0.##} kW");
+                if (cfg.OutputNetwork != null)
+                {
+                    overlay.HasStsProtectedOutputNetworks = true;
+                    overlay.Notes.Add(
+                        $"{cfg.Device.Name} 受保护输出网络：负载 {cfg.OutputNetwork.Loads.Count} / 光伏 {cfg.OutputNetwork.PvUnits.Count} / 储能 {cfg.OutputNetwork.Storages.Count}（{cfg.OutputNetwork.Name}）");
+                }
             }
+            if (overlay.HasStsProtectedOutputNetworks)
+                overlay.HasStationGeneration = overlay.EssUnits.Count > 0 || overlay.PvUnits.Count > 0 || pvBranches.Count > 0;
 
             var grid = project.Nodes.FirstOrDefault(n => n.TemplateId == "grid");
             if (grid != null)
@@ -523,6 +536,7 @@ namespace EssSimulator.Web.Topology
             cfg.SourceBBusId = binding.SourceBRuntimeBusId;
             cfg.ProtectedLoadActivePowerKw = binding.ProtectedLoadActivePowerKw;
             cfg.ProtectedLoadReactivePowerKvar = binding.ProtectedLoadReactivePowerKvar;
+            cfg.OutputNetwork = TopologyStsOutputAssets.Build(project, node, oneBasedIndex);
             return cfg;
         }
 
@@ -761,7 +775,7 @@ namespace EssSimulator.Web.Topology
             return result;
         }
 
-        private static List<TopologyNode> FindBmsForPcs(TopologyProject project, string pcsId)
+        internal static List<TopologyNode> FindBmsForPcs(TopologyProject project, string pcsId)
         {
             // PCS —dc→ DC母线 —dc→ BMS，或 PCS 直接连 BMS
             var neighborIds = Neighbors(project, pcsId).ToHashSet();
@@ -787,7 +801,7 @@ namespace EssSimulator.Web.Topology
             }
         }
 
-        private static BmsDeviceConfig ToBmsConfig(TopologyNode? node, string fallbackName)
+        internal static BmsDeviceConfig ToBmsConfig(TopologyNode? node, string fallbackName)
         {
             if (node == null) return new BmsDeviceConfig { Name = fallbackName };
             var p = node.Parameters;
@@ -807,7 +821,7 @@ namespace EssSimulator.Web.Topology
             };
         }
 
-        private static PvUnitRuntimeConfig ToPvBranchUnit(
+        internal static PvUnitRuntimeConfig ToPvBranchUnit(
             TopologyProject project, TopologyValidator.PvBranchGroup group, int index)
         {
             var pvu = group.Unit;
@@ -846,7 +860,7 @@ namespace EssSimulator.Web.Topology
             };
         }
 
-        private static PvUnitRuntimeConfig ToPvUnit(TopologyNode node, int index)
+        internal static PvUnitRuntimeConfig ToPvUnit(TopologyNode node, int index)
         {
             var p = node.Parameters;
             int invCount = (int)Math.Max(1, TopologyParamHelper.GetDouble(p, "inverterCount", 4));

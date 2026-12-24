@@ -536,6 +536,7 @@ namespace EssSimulator.Web.Topology
                 new() { Key = "emuId", Label = "所属 EMU 储能单元", Type = "emu_select", Description = "选择后本支路归入该 EMU 虚拟单元" },
                 new() { Key = "groupId", Label = "所属 EMU 分组", Type = "group_select", Description = "可选；选择后本 PCS 支路归入该 PCS 组（须先选所属 EMU；未选时支路直挂 EMU）" },
                 new() { Key = "acVoltage", Label = "交流侧线电压", Type = "number", Unit = "V", Min = 100, Description = "接入 AC 母线侧额定，默认 35kV" },
+                new() { Key = "allowGridForming", Label = "允许在 STS 保护母线侧构网", Type = "boolean", Description = "仅当本 PCS 接在 STS 专用受保护输出母线上时生效；外部输入全部失电且 SOC 可用时转为 V/f 建压" },
                 new() { Key = "pcsRatedPowerKw", Label = "PCS 额定功率", Type = "number", Unit = "kW" },
                 new() { Key = "pcsMaxPowerKw", Label = "PCS 最大功率", Type = "number", Unit = "kW" },
                 new() { Key = "maxCurrent", Label = "交流最大电流", Type = "number", Unit = "A", Min = 0, Description = "0 表示按最大功率/额定交流电压自动估算" },
@@ -549,6 +550,7 @@ namespace EssSimulator.Web.Topology
             DefaultParameters = new Dictionary<string, object?>
             {
                 ["acVoltage"] = 35000d,
+                ["allowGridForming"] = true,
                 ["pcsRatedPowerKw"] = 1725d,
                 ["pcsMaxPowerKw"] = 1897.5d,
                 ["maxCurrent"] = 0d,

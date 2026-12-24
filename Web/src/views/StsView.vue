@@ -3,13 +3,13 @@
     <div class="card">
       <p class="card-title">STS 静态转换开关</p>
       <p class="hint">
-        两路交流输入、一路受保护负载，始终先断后合，同一时刻最多接通一路。
-        当前页面只使用已配置的站级支路；A/B 必须引用同档现有母线，B 路只有收到分区控制器的实时接载许可才会闭合。
+        两路同档交流电源输入，始终先断后合，同一时刻最多接通一路。
+        A/B 仅区分电源分区，不固定电源类型；受保护输出母线可同时带负载、光伏和储能。
       </p>
 
       <el-alert
         v-if="!configured"
-        title="当前工程未配置 STS 支路。可在组态编辑「开关」分类放置 STS 并选择同档 A/B 母线，或配置 Simulator.StsBranches；B 区未建压/无接载许可时，B 不会自动成为备用电源。"
+        title="当前工程未配置 STS 支路。可在组态编辑「开关」分类放置 STS 并连接同档 A/B 电源区，或配置 Simulator.StsBranches；输入未建压、未合格或接载策略不允许时不会闭合。"
         type="info"
         :closable="false"
         show-icon
@@ -17,7 +17,7 @@
 
       <el-alert
         v-else
-        title="B 路接载许可由上游构网/微网控制器在进程内注册，本页面不能直接写“B 已就绪”。B 显示已合格但仍不可接载时，STS 会继续等待或保持断开。"
+        title="A/B 是否可接载由电源分区状态决定，本页面不能直接写调试许可。外部输入均不可用时，受保护输出母线可由带构网许可且 SOC 足够的本地储能独立建压。"
         type="warning"
         :closable="false"
         show-icon
@@ -65,7 +65,7 @@
                 <el-tag :type="source.data.canAcceptLoad ? 'success' : 'danger'" size="small">
                   {{ source.data.canAcceptLoad ? '允许接载' : '不允许接载' }}
                 </el-tag>
-                <span v-if="source.id === 2 && !source.data.canAcceptLoad" class="muted">等待 B 区控制器</span>
+                <span v-if="!source.data.canAcceptLoad" class="muted">等待电源分区接载许可</span>
               </span>
             </div>
           </div>
@@ -74,12 +74,27 @@
 
           <div class="sts-output">
             <div class="sts-source-title">
-              <span>受保护负载</span>
-              <el-tag :type="snapOf(branch).isOutputEnergized ? 'success' : 'danger'" size="small">
-                {{ snapOf(branch).isOutputEnergized ? '已供电' : '失电' }}
+              <span>受保护输出母线</span>
+              <el-tag :type="outputEnergized(branch) ? 'success' : 'danger'" size="small">
+                {{ outputEnergized(branch) ? '已带电' : '失电' }}
               </el-tag>
+              <el-tag v-if="netOf(branch)?.localGridFormingActive" type="warning" size="small" class="ml8">本地构网</el-tag>
             </div>
-            <div class="sts-grid">
+            <div v-if="netOf(branch)" class="sts-grid">
+              <span>供电方式</span><span>{{ supplyModeLabel(netOf(branch).supplyMode) }}</span>
+              <span>母线电压 / 频率</span><span>{{ fmt(netOf(branch).lineVoltageV, 1) }} V / {{ fmt(netOf(branch).frequencyHz, 2) }} Hz</span>
+              <span>负载 P / Q</span><span>{{ fmt(netOf(branch).loadActivePowerKw, 1) }} kW / {{ fmt(netOf(branch).loadReactivePowerKvar, 1) }} kvar</span>
+              <span>已供 / 未供</span><span>{{ fmt(netOf(branch).servedLoadActivePowerKw, 1) }} kW / {{ fmt(netOf(branch).unservedLoadActivePowerKw, 1) }} kW</span>
+              <span>光伏可用 / 使用 / 限发</span><span>{{ fmt(netOf(branch).pvAvailableActivePowerKw, 1) }} / {{ fmt(netOf(branch).pvUsedActivePowerKw, 1) }} / {{ fmt(netOf(branch).pvCurtailedActivePowerKw, 1) }} kW</span>
+              <span>储能充电 / 放电</span><span>{{ fmt(netOf(branch).storageChargePowerKw, 1) }} kW / {{ fmt(netOf(branch).storageDischargePowerKw, 1) }} kW</span>
+              <span>储能 SOC / 能量</span><span>{{ fmt(netOf(branch).weightedSoc * 100, 1) }} % · {{ fmt(netOf(branch).totalStorageEnergyKwh, 1) }} / {{ fmt(netOf(branch).totalStorageRatedEnergyKwh, 1) }} kWh</span>
+              <span>经 STS 净交换</span><span>{{ fmt(netOf(branch).netExchangeActivePowerKw, 1) }} kW / {{ fmt(netOf(branch).netExchangeReactivePowerKvar, 1) }} kvar（正=从输入取电，负=反送）</span>
+              <template v-for="s in netOf(branch).storages" :key="s.id">
+                <span>储能 · {{ s.name }}</span>
+                <span>SOC {{ fmt(s.soc * 100, 1) }} % · 充 {{ fmt(s.chargePowerKw, 1) }} / 放 {{ fmt(s.dischargePowerKw, 1) }} kW · {{ s.gridFormingActive ? '构网运行' : (s.gridFormingEnabled ? '待机/跟网' : '未允许构网') }}</span>
+              </template>
+            </div>
+            <div v-else class="sts-grid">
               <span>输出电压 / 频率</span><span>{{ fmt(snapOf(branch).outputLineVoltageV, 1) }} V / {{ fmt(snapOf(branch).outputFrequencyHz, 2) }} Hz</span>
               <span>输出电流</span><span>{{ fmt(snapOf(branch).outputLineCurrentA, 1) }} A</span>
               <span>输出 P / Q</span><span>{{ fmt(snapOf(branch).outputActivePowerKw, 1) }} kW / {{ fmt(snapOf(branch).outputReactivePowerKvar, 1) }} kvar</span>
@@ -167,6 +182,11 @@ function fmt(v, n = 1) {
   return Number.isFinite(num) ? num.toFixed(n) : '—'
 }
 function snapOf(branch) { return branch.snapshot.device }
+function netOf(branch) { return branch.snapshot.protectedOutput || null }
+function outputEnergized(branch) { return !!(snapOf(branch).isOutputEnergized || netOf(branch)?.outputBusEnergized) }
+function supplyModeLabel(mode) {
+  return { AConnected: 'A 路输入供电', BConnected: 'B 路输入供电', LocalGridForming: '输出侧储能构网', DeEnergized: '失电' }[mode] || mode || '—'
+}
 function stateLabel(v) { return STATE_LABELS[Number(v)] || '未知状态' }
 function stateType(v) { return STATE_TYPES[Number(v)] || 'info' }
 function sourceLabel(v) { return Number(v) === 1 ? 'A' : Number(v) === 2 ? 'B' : '无' }
@@ -180,8 +200,8 @@ function alarmText(bits) {
 function sourcesOf(branch) {
   const snapshot = snapOf(branch)
   return [
-    { key: 'A', role: '市电电源分区', id: 1, busId: branch.sourceABusId, data: snapshot.sourceA },
-    { key: 'B', role: '柴发＋储能孤岛分区', id: 2, busId: branch.sourceBBusId, data: snapshot.sourceB }
+    { key: 'A', role: '电源分区', id: 1, busId: branch.sourceABusId, data: snapshot.sourceA },
+    { key: 'B', role: '电源分区', id: 2, busId: branch.sourceBBusId, data: snapshot.sourceB }
   ]
 }
 

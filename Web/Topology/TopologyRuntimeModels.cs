@@ -33,6 +33,10 @@ namespace EssSimulator.Web.Topology
         public DateTime GeneratedAtUtc { get; set; } = DateTime.UtcNow;
         public List<EssUnitConfig> EssUnits { get; set; } = new();
         public List<PvUnitRuntimeConfig> PvUnits { get; set; } = new();
+        /// <summary>false 表示发电资产全部位于 STS 受保护输出侧，站级径向网络不创建回退储能单元。</summary>
+        public bool HasStationGeneration { get; set; } = true;
+        /// <summary>本 overlay 含真实 STS 受保护输出网络配置，应用时完整覆盖站级 ESS/PV 列表。</summary>
+        public bool HasStsProtectedOutputNetworks { get; set; }
         /// <summary>单台 35 kV 并网柴发；null 表示工程未放置柴发。</summary>
         public DieselGeneratorConfig? DieselGenerator { get; set; }
         /// <summary>组态 STS 静态转换开关支路；未放置 STS 节点时为空。</summary>
