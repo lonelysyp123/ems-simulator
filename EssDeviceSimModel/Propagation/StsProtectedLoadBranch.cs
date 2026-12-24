@@ -79,6 +79,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public StsSubsystem Subsystem => _subsystem;
         public StsProtectedOutputNetwork? OutputNetwork => _outputNetwork;
         public StsProtectedOutputSnapshot? ProtectedOutputSnapshot => _outputNetwork?.LastSnapshot;
+        public StsProtectedOutputSnapshot? PredictGridExchangeForCapacity() => _outputNetwork?.PredictGridExchange();
         public StsSubsystemSnapshot GetSnapshot()
         {
             var snapshot = _subsystem.GetSnapshot();
