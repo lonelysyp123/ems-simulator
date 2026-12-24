@@ -219,6 +219,9 @@
               <text :x="s.x - s.w / 2 + 12" :y="s.y + 88" class="value-text sts-text">
                 受保护负载{{ s.protectedLoadLabel ? ` ${s.protectedLoadLabel}` : '' }} {{ fmtKw(s.protectedLoadActivePowerKw) }} / {{ fmtKvar(s.protectedLoadReactivePowerKvar) }}
               </text>
+              <text v-if="s.protectedPvCount || s.protectedStorageCount" :x="s.x - s.w / 2 + 12" :y="s.y + 110" class="value-text sts-text">
+                保护母线：光伏 {{ s.protectedPvCount }} · 储能 {{ s.protectedStorageCount }}
+              </text>
             </g>
 
             <g v-for="(load, li) in layout.loads" :key="`load-${load.id}`">

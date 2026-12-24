@@ -274,6 +274,12 @@ namespace EssSimulator
                         opt.Devices = topologyOverlay.EssUnits;
                     else if (topologyOverlay.PvUnits is { Count: > 0 })
                         opt.Devices = new List<EssUnitConfig>();
+                    if (topologyOverlay.HasStsProtectedOutputNetworks)
+                    {
+                        opt.Devices = topologyOverlay.EssUnits ?? new List<EssUnitConfig>();
+                        opt.PvUnits = topologyOverlay.PvUnits ?? new List<PvUnitRuntimeConfig>();
+                        opt.HasStationGeneration = topologyOverlay.HasStationGeneration;
+                    }
 
                     if (topologyOverlay.PvUnits != null)
                         opt.PvUnits = topologyOverlay.PvUnits;
