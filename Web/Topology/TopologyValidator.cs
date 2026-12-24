@@ -1144,8 +1144,10 @@ namespace EssSimulator.Web.Topology
 
             // PCS 归属：每台 PCS 的 emuId 须指向工程内存在的 EMU 虚拟节点
             var emuIds = project.Nodes.Where(n => n.TemplateId == "emu").Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+            var protectedOutputAssets = TopologyStsOutputAssets.Collect(project);
             var orphanPcs = project.Nodes
                 .Where(n => n.TemplateId == "pcs")
+                .Where(n => !protectedOutputAssets.PcsIds.Contains(n.Id))
                 .Where(n => !emuIds.Contains(TopologyParamHelper.GetString(n.Parameters, "emuId")))
                 .ToList();
             if (orphanPcs.Count > 0)
@@ -1178,9 +1180,10 @@ namespace EssSimulator.Web.Topology
                 .Where(n => n.TemplateId == "emu")
                 .Where(e => project.Nodes.Any(p =>
                     p.TemplateId == "pcs" &&
+                    !protectedOutputAssets.PcsIds.Contains(p.Id) &&
                     TopologyParamHelper.GetString(p.Parameters, "emuId") == e.Id))
                 .ToList();
-            var pvUnits = project.Nodes.Where(n => n.TemplateId == "pv_unit").ToList();
+            var pvUnits = project.Nodes.Where(n => n.TemplateId == "pv_unit" && !protectedOutputAssets.PvUnitIds.Contains(n.Id)).ToList();
             var branchCheck = ValidatePvBranches(project, details);
             if (branchCheck != null)
                 return branchCheck;
@@ -1188,7 +1191,7 @@ namespace EssSimulator.Web.Topology
             if (moduleCheck != null)
                 return moduleCheck;
             var pvuWithPcs = ListPvBranches(project);
-            if (emusWithPcs.Count == 0 && pvUnits.Count == 0 && pvuWithPcs.Count == 0)
+            if (emusWithPcs.Count == 0 && pvUnits.Count == 0 && pvuWithPcs.Count == 0 && !protectedOutputAssets.HasAny)
             {
                 details.Add("工程中至少需要一个含 PCS 的 EMU 储能单元或光伏单元");
                 return Fail("NO_GENERATION_UNIT", "工程中至少需要一个含 PCS 的 EMU 储能单元或光伏单元",

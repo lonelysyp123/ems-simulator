@@ -14,5 +14,7 @@ namespace EssSimulator.Configuration
         public double ProtectedLoadActivePowerKw { get; set; }
         public double ProtectedLoadReactivePowerKvar { get; set; }
         public StsDeviceConfig Device { get; set; } = new();
+        /// <summary>非空表示该支路输出接真实受保护交流网络；为空保持旧版静态受保护负载行为。</summary>
+        public StsProtectedOutputNetworkConfig? OutputNetwork { get; set; }
     }
 }

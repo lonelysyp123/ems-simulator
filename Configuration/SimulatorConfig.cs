@@ -564,6 +564,11 @@ namespace EssSimulator.Configuration
         public ProtocolConfig Protocol { get; set; } = new();
         public List<EssUnitConfig> Devices { get; set; } = new();
         public List<PvUnitRuntimeConfig> PvUnits { get; set; } = new();
+        /// <summary>
+        /// 组态工程是否含站级发电设备。为 false 时允许全部发电资产位于 STS 受保护输出侧，
+        /// 不再回退创建一台默认站级储能单元。
+        /// </summary>
+        public bool HasStationGeneration { get; set; } = true;
         /// <summary>可选的单台 35 kV 并网柴发。null 表示工程未配置柴发。</summary>
         public DieselGeneratorConfig? DieselGenerator { get; set; }
         /// <summary>柴发孤岛模式下按优先级自动投切的 35 kV 负荷；默认空。</summary>
@@ -601,6 +606,7 @@ namespace EssSimulator.Configuration
             {
                 int ess = EssUnitCount;
                 if (ess > 0) return ess;
+                if (!HasStationGeneration) return 0;
                 if (PvUnitCount > 0) return 0;
                 return 1;
             }
@@ -676,6 +682,8 @@ namespace EssSimulator.Configuration
         {
             if (Devices is { Count: > 0 })
                 return Devices;
+            if (!HasStationGeneration)
+                return Array.Empty<EssUnitConfig>();
             if (PvUnitCount > 0)
                 return Array.Empty<EssUnitConfig>();
             return new List<EssUnitConfig> { new() };

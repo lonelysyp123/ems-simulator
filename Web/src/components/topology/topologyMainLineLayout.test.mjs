@@ -1322,7 +1322,9 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
         y: 620
       },
       loadNode('load1', '照明负载', -320, 40),
-      loadNode('load2', '控制电源负载', -280, 30)
+      loadNode('load2', '控制电源负载', -280, 30),
+      { ...node('pvProtected', 'pv_unit', '保护母线光伏', 1040, { name: '保护母线光伏' }), y: 780 },
+      { ...node('pcsProtected', 'pcs', '保护母线储能', 1080, { name: '保护母线储能' }), y: 780 }
     ]
     const edges = [{ fromNodeId: 'grid', toNodeId: 'bus35', fromPortId: 'a', toPortId: 'a' }]
     for (const phase of ['a', 'b', 'c']) {
@@ -1330,6 +1332,8 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
       edges.push({ fromNodeId: 'sts1', toNodeId: 'protectedBus', fromPortId: `out_${phase}`, toPortId: phase })
       edges.push({ fromNodeId: 'load1', toNodeId: 'protectedBus', fromPortId: phase, toPortId: `${phase}2` })
       edges.push({ fromNodeId: 'load2', toNodeId: 'protectedBus', fromPortId: phase, toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'pvProtected', toNodeId: 'protectedBus', fromPortId: `ac_${phase}`, toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'pcsProtected', toNodeId: 'protectedBus', fromPortId: `ac_${phase}`, toPortId: `${phase}2` })
     }
 
     const layout = buildTopologyMainLineLayout({ nodes, edges }, [])
@@ -1337,6 +1341,8 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
     assert.equal(s.protectedLoadLabel, '关键负荷保护母线 · 2 台负载')
     assert.equal(s.protectedLoadActivePowerKw, 600)
     assert.equal(s.protectedLoadReactivePowerKvar, 70)
+    assert.equal(s.protectedPvCount, 1)
+    assert.equal(s.protectedStorageCount, 1)
     // 保护母线和下游负载已汇总在 STS 卡片里，不能再作为站用母线或普通负载重复绘制。
     assert.equal(layout.loads.length, 0)
     assert.equal(layout.buses.some(b => b.id === 'protectedBus'), false)

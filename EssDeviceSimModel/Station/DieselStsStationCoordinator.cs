@@ -49,6 +49,10 @@ namespace EssSimulator.EssDeviceSimModel.Station
         public bool IsStsSourceBAccepted(string branchId) =>
             _stsSourceBAcceptance.TryGetValue(branchId, out var gate) && gate();
 
+        /// <summary>该支路的 B 路是否由默认柴油机容量许可托管（而不是通用电源/外部注册策略）。</summary>
+        public bool IsStsBranchDieselManaged(string branchId) =>
+            _dieselManagedStsBranches.Contains(branchId);
+
         public void RegisterStsSourceBAcceptance(string branchId, Func<bool>? acceptance)
         {
             _dieselManagedStsBranches.Remove(branchId);
