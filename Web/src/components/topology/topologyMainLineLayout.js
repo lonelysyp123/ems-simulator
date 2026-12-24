@@ -951,11 +951,27 @@ export function buildTopologyMainLineLayout(topology) {
     const other = fromOut ? to : toOut ? from : null
     if (other?.templateId === 'ac_bus') stsProtectedBusIds.add(other.id)
   }
+  // 保护母线下游的光伏箱变二次母线也属于该受保护子网，不能作为独立站用母线成帧。
+  const protectedBusQueue = [...stsProtectedBusIds]
+  const protectedTraversed = new Set(stsProtectedBusIds)
+  for (let qi = 0; qi < protectedBusQueue.length; qi++) {
+    const busId = protectedBusQueue[qi]
+    for (const e of graph.edges || []) {
+      const otherId = e.fromNodeId === busId ? e.toNodeId
+        : e.toNodeId === busId ? e.fromNodeId : null
+      if (!otherId) continue
+      const other = graph.byId.get(otherId)
+      if (!other || other.templateId === 'sts' || protectedTraversed.has(other.id)) continue
+      protectedTraversed.add(other.id)
+      protectedBusQueue.push(other.id)
+      if (other.templateId === 'ac_bus') stsProtectedBusIds.add(other.id)
+    }
+  }
   const acBuses = nodes.filter(n => n.templateId === 'ac_bus' && !stsProtectedBusIds.has(n.id)).sort((a, b) =>
     paramNum(b, 'nominalVoltage') - paramNum(a, 'nominalVoltage') || (a.x - b.x)
   )
   const feeders = nodes
-    .filter(n => sldRole(n.templateId) === 'feeder')
+    .filter(n => sldRole(n.templateId) === 'feeder' && !protectedTraversed.has(n.id))
     .sort((a, b) => (a.x - b.x) || (a.y - b.y))
 
   // 设备编号秩：按画布坐标 (Y,X) 排序，与运行时转换器顺序保持一致
