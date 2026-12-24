@@ -343,4 +343,78 @@ public class StsProtectedOutputNetworkTests
             Assert.Equal(output.PvAvailableActivePowerKw - 20, output.PvCurtailedActivePowerKw, 3);
         }
     }
+
+    [Fact]
+    public void OutputNetworkBranch_WithDieselConfigured_DoesNotLockBZoneToDieselOnly()
+    {
+        var cfg = new SimulatorConfig
+        {
+            Devices = { new EssUnitConfig(), new EssUnitConfig() },
+            DieselGenerator = new DieselGeneratorConfig
+            {
+                Name = "未运行的柴发",
+                EnableIslandMode = true,
+                RatedPowerKw = 1000
+            },
+            StsBranches =
+            {
+                new StsBranchRuntimeConfig
+                {
+                    Id = "sts1",
+                    SourceABusId = RuntimeBusIds.Station35Mains,
+                    SourceBBusId = RuntimeBusIds.Station35,
+                    ProtectedLoadActivePowerKw = 50,
+                    ProtectedLoadReactivePowerKvar = 10,
+                    Device = new StsDeviceConfig
+                    {
+                        Name = "35kV 受保护网络 STS",
+                        VoltageProfileId = StsVoltageProfileCatalog.Mv35kId,
+                        RatedCurrentA = 1000,
+                        RatedConductionLossKw = 0
+                    },
+                    OutputNetwork = new StsProtectedOutputNetworkConfig
+                    {
+                        BusId = "bus-protected",
+                        Name = "保护母线",
+                        AutoBalanceStorageInGridMode = false,
+                        Loads = { new StsOutputLoadConfig { Id = "l1", ActivePowerKw = 50, ReactivePowerKvar = 10 } }
+                    }
+                }
+            }
+        };
+        using var ess = CreateEss(cfg);
+        var branch = Assert.Single(ess.StsBranches);
+        ess.RadialGraph.Bus35Mains.LineVoltageV = 0;
+        ess.RadialGraph.Bus35Mains.FrequencyHz = 0;
+        // B 侧由电网或其它实际电源建压；柴发对象存在但处于 Stopped，不得固定封锁 B。
+        ess.RadialGraph.Bus35.LineVoltageV = 35000;
+        ess.RadialGraph.Bus35.FrequencyHz = 50;
+        ess.RadialGraph.StepStsBranches(T0, TimeSpan.FromSeconds(1));
+        var snap = branch.GetSnapshot();
+        Assert.Equal(DieselGeneratorRunState.Stopped, ess.DieselGenerator!.GetSnapshot().RunState);
+        Assert.Equal(StsRunState.OnB, snap.Device.RunState);
+        Assert.Equal(StsSourceId.B, snap.Device.ActiveSource);
+        Assert.Equal("BConnected", snap.ProtectedOutput!.SupplyMode);
+        Assert.Equal(50, snap.ProtectedOutput.NetExchangeActivePowerKw, 3);
+    }
+
+    [Fact]
+    public void PredictGridExchangeForCapacity_UsesDownstreamStorageDispatchNotStaticLoadScalar()
+    {
+        using var balancing = CreateEss(ConfigWithNetwork(
+            loadKw: 600, storageSoc: 0.6, autoBalance: true));
+        var branch = Assert.Single(balancing.StsBranches);
+        Assert.Equal(600, branch.ProtectedLoadActivePowerKw);
+        var predicted = branch.PredictGridExchangeForCapacity();
+        Assert.NotNull(predicted);
+        Assert.Equal(0, predicted!.NetExchangeActivePowerKw, 3);
+        Assert.Equal(600, predicted.StorageDischargePowerKw, 3);
+        Assert.Equal(0.6, branch.OutputNetwork!.LastSnapshot.WeightedSoc, 8);
+
+        using var noBalance = CreateEss(ConfigWithNetwork(
+            loadKw: 600, storageSoc: 0.6, autoBalance: false));
+        var predictedNoBalance = noBalance.StsBranches[0].PredictGridExchangeForCapacity()!;
+        Assert.Equal(600, predictedNoBalance.NetExchangeActivePowerKw, 3);
+        Assert.Equal(0, predictedNoBalance.StorageDischargePowerKw, 3);
+    }
 }

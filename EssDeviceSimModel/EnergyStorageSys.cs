@@ -349,12 +349,21 @@ namespace EssSimulator.EssDeviceSimModel
                     sourceAAcceptsLoad: () => true,
                     sourceBAcceptsLoad: () =>
                     {
-                        if (hasOutputNetwork
-                            && StationCoordinator is DieselStsStationCoordinator dieselCoordinator)
+                        if (hasOutputNetwork)
                         {
-                            if (!dieselCoordinator.IsStsBranchDieselManaged(branchId))
+                            // 真实受保护输出网络两侧只按分区能力选择，不把“工程里存在柴发”
+                            // 变成 B 路只能由柴发许可的固定角色。只有柴发确实处于孤岛建压/带载
+                            // 并托管该 B 支路时，才由柴油机容量许可约束合闸。
+                            if (StationCoordinator is not DieselStsStationCoordinator dieselCoordinator
+                                || !dieselCoordinator.IsStsBranchDieselManaged(branchId))
                                 return true;
-                            return dieselCoordinator.IsStsSourceBAccepted(branchId);
+                            var dg = DieselGenerator?.GetSnapshot();
+                            bool dieselIslandForming = dg != null
+                                && dg.EnableIslandMode
+                                && dg.IslandGridForming
+                                && dg.RunState is DieselGeneratorRunState.IslandForming
+                                    or DieselGeneratorRunState.Islanded;
+                            return !dieselIslandForming || dieselCoordinator.IsStsSourceBAccepted(branchId);
                         }
                         return StationCoordinator.IsStsSourceBAccepted(branchId);
                     },
