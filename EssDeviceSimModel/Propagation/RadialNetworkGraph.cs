@@ -129,7 +129,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             double loadActivePowerKw,
             double loadReactivePowerKvar,
             Func<bool> sourceAAcceptsLoad,
-            Func<bool> sourceBAcceptsLoad)
+            Func<bool> sourceBAcceptsLoad,
+            StsProtectedOutputNetworkConfig? outputNetworkConfig = null)
         {
             if (_stsBranches.Any(b => string.Equals(b.BranchId, branchId, StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException($"STS 支路 Id 重复：{branchId}", nameof(branchId));
@@ -145,7 +146,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 sourceAAcceptsLoad,
                 sourceBAcceptsLoad,
                 loadActivePowerKw,
-                loadReactivePowerKvar);
+                loadReactivePowerKvar,
+                outputNetworkConfig);
             _stsBranches.Add(branch);
             return branch;
         }

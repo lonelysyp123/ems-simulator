@@ -516,4 +516,162 @@ public class StsTopologyIntegrationTests
         Assert.False(incomplete.Ok);
         Assert.Equal("STS_LOAD_EXTRA_CONNECTION", incomplete.Code);
     }
+
+    [Fact]
+    public void ProtectedOutputBus_AllowsPvPcsAndLoadsTogether_AndBuildsRealOutputNetworkConfig()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, directLoad, _) = AddPortWiredSts(project);
+        var (bus, _, _) = AddProtectedBus(project, sts, directLoad);
+
+        var pcs = new TopologyNode
+        {
+            Id = "protected-pcs", TemplateId = "pcs", Label = "保护母线储能PCS",
+            X = 1040, Y = 760
+        };
+        foreach (var kv in TopologyTemplates.Get("pcs")!.DefaultParameters)
+            pcs.Parameters[kv.Key] = kv.Value;
+        pcs.Parameters["name"] = "保护母线储能PCS";
+        pcs.Parameters["acVoltage"] = 35000d;
+        pcs.Parameters["pcsRatedPowerKw"] = 800d;
+        pcs.Parameters["pcsMaxPowerKw"] = 880d;
+        pcs.Parameters["pcsEfficiency"] = 0.985d;
+        pcs.Parameters["allowGridForming"] = true;
+        project.Nodes.Add(pcs);
+
+        var pv = new TopologyNode
+        {
+            Id = "protected-pv", TemplateId = "pv_unit", Label = "保护母线光伏",
+            X = 1080, Y = 760
+        };
+        foreach (var kv in TopologyTemplates.Get("pv_unit")!.DefaultParameters)
+            pv.Parameters[kv.Key] = kv.Value;
+        pv.Parameters["name"] = "保护母线光伏";
+        pv.Parameters["acVoltage"] = 35000d;
+        project.Nodes.Add(pv);
+
+        foreach (var phase in new[] { "a", "b", "c" })
+        {
+            project.Edges.Add(new TopologyEdge
+            {
+                Id = $"pcs-protected-{phase}", FromNodeId = pcs.Id, FromPortId = $"ac_{phase}",
+                ToNodeId = bus.Id, ToPortId = $"{phase}2"
+            });
+            project.Edges.Add(new TopologyEdge
+            {
+                Id = $"pv-protected-{phase}", FromNodeId = pv.Id, FromPortId = $"ac_{phase}",
+                ToNodeId = bus.Id, ToPortId = $"{phase}2"
+            });
+        }
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        Assert.NotNull(overlay);
+        Assert.True(overlay!.HasStsProtectedOutputNetworks);
+        var branch = Assert.Single(overlay.StsBranches);
+        var output = Assert.IsType<EssSimulator.Configuration.StsProtectedOutputNetworkConfig>(branch.OutputNetwork);
+        Assert.Equal("protected-bus", output.BusId);
+        Assert.Equal(2, output.Loads.Count);
+        Assert.Equal(600, output.Loads.Sum(l => l.ActivePowerKw));
+        var pvCfg = Assert.Single(output.PvUnits);
+        Assert.Equal("保护母线光伏", pvCfg.Name);
+        Assert.Equal(pv.Id, pvCfg.Id);
+        var storage = Assert.Single(output.Storages);
+        Assert.Equal("保护母线储能PCS", storage.Name);
+        Assert.Equal(800, storage.RatedPowerKw);
+        Assert.Equal(880, storage.MaxPowerKw);
+        Assert.Equal(0.985, storage.Efficiency);
+        Assert.True(storage.RatedEnergyKwh > 0);
+        Assert.True(storage.InitialSoc > 0 && storage.InitialSoc <= 1);
+        Assert.True(storage.GridFormingEnabled);
+        Assert.True(storage.MaxChargePowerKw > 0 && storage.MaxDischargePowerKw > 0);
+        Assert.Contains(overlay.Notes, n => n.Contains("受保护输出网络") && n.Contains("光伏 1") && n.Contains("储能 1"));
+    }
+
+    [Fact]
+    public void ProtectedOutputBus_AllowsModernPvuBehindDedicatedBoxTransformer()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, directLoad, _) = AddPortWiredSts(project);
+        var (bus, _, _) = AddProtectedBus(project, sts, directLoad);
+
+        var pvu = new TopologyNode { Id = "protected-pvu", TemplateId = "pvu", X = 1080, Y = 760 };
+        foreach (var kv in TopologyTemplates.Get("pvu")!.DefaultParameters)
+            pvu.Parameters[kv.Key] = kv.Value;
+        pvu.Parameters["name"] = "保护母线光伏单元";
+        project.Nodes.Add(pvu);
+
+        var xf = new TopologyNode { Id = "protected-pv-xf", TemplateId = "transformer", Label = "保护光伏箱变", X = 1040, Y = 700 };
+        foreach (var kv in TopologyTemplates.Get("transformer")!.DefaultParameters)
+            xf.Parameters[kv.Key] = kv.Value;
+        xf.Parameters["name"] = "保护光伏箱变";
+        xf.Parameters["primaryVoltage"] = 35000d;
+        xf.Parameters["secondaryVoltage"] = 690d;
+        xf.Parameters["ratedPowerKva"] = 1600d;
+        xf.Parameters["pvuId"] = pvu.Id;
+        project.Nodes.Add(xf);
+
+        var pvBus = new TopologyNode { Id = "protected-pv-bus690", TemplateId = "ac_bus", Label = "保护光伏690母线", X = 1040, Y = 740 };
+        foreach (var kv in TopologyTemplates.Get("ac_bus")!.DefaultParameters)
+            pvBus.Parameters[kv.Key] = kv.Value;
+        pvBus.Parameters["name"] = "保护光伏690母线";
+        pvBus.Parameters["nominalVoltage"] = 690d;
+        project.Nodes.Add(pvBus);
+
+        var pvPcs = new TopologyNode { Id = "protected-pv-pcs", TemplateId = "pv_pcs", Label = "保护光伏PCS支路", X = 1080, Y = 780 };
+        foreach (var kv in TopologyTemplates.Get("pv_pcs")!.DefaultParameters)
+            pvPcs.Parameters[kv.Key] = kv.Value;
+        pvPcs.Parameters["name"] = "保护光伏PCS支路";
+        pvPcs.Parameters["pvuId"] = pvu.Id;
+        pvPcs.Parameters["acVoltage"] = 690d;
+        pvPcs.Parameters["pcsRatedPowerKw"] = 320d;
+        pvPcs.Parameters["pcsMaxPowerKw"] = 352d;
+        project.Nodes.Add(pvPcs);
+
+        var pvArray = new TopologyNode { Id = "protected-pv-array", TemplateId = "pv_array", Label = "保护光伏方阵", X = 1080, Y = 840 };
+        foreach (var kv in TopologyTemplates.Get("pv_array")!.DefaultParameters)
+            pvArray.Parameters[kv.Key] = kv.Value;
+        pvArray.Parameters["name"] = "保护光伏方阵";
+        project.Nodes.Add(pvArray);
+
+        foreach (var phase in new[] { "a", "b", "c" })
+        {
+            project.Edges.Add(new TopologyEdge
+            {
+                Id = $"pvxf-pri-{phase}", FromNodeId = bus.Id, FromPortId = $"{phase}2",
+                ToNodeId = xf.Id, ToPortId = $"pri_{phase}"
+            });
+            project.Edges.Add(new TopologyEdge
+            {
+                Id = $"pvxf-sec-{phase}", FromNodeId = xf.Id, FromPortId = $"sec_{phase}",
+                ToNodeId = pvBus.Id, ToPortId = phase
+            });
+            project.Edges.Add(new TopologyEdge
+            {
+                Id = $"pvpv-ac-{phase}", FromNodeId = pvPcs.Id, FromPortId = $"ac_{phase}",
+                ToNodeId = pvBus.Id, ToPortId = $"{phase}2"
+            });
+        }
+        project.Edges.Add(new TopologyEdge { Id = "pvpv-dc-pos", FromNodeId = pvPcs.Id, FromPortId = "dc_pos", ToNodeId = pvArray.Id, ToPortId = "dc_pos" });
+        project.Edges.Add(new TopologyEdge { Id = "pvpv-dc-neg", FromNodeId = pvPcs.Id, FromPortId = "dc_neg", ToNodeId = pvArray.Id, ToPortId = "dc_neg" });
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        Assert.NotNull(overlay);
+        var branch = Assert.Single(overlay!.StsBranches);
+        var output = Assert.IsType<EssSimulator.Configuration.StsProtectedOutputNetworkConfig>(branch.OutputNetwork);
+        var pv = Assert.Single(output.PvUnits);
+        Assert.Equal(pvu.Id, pv.Id);
+        Assert.Equal("保护母线光伏单元", pv.Name);
+        Assert.Equal(1, pv.Unit.InverterCount);
+        Assert.Equal(320, pv.Unit.InverterRatedPowerKw);
+        Assert.Equal(35000, pv.Unit.UnitXfPrimaryV);
+        Assert.Equal(690, pv.Unit.UnitXfSecondaryV);
+        // 折叠后的光伏单元不再作为站级 PvUnits 重复接入 BUS_35。
+        Assert.DoesNotContain(overlay.PvUnits, u => u.Name == "保护母线光伏单元");
+    }
 }

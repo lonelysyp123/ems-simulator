@@ -1,3 +1,4 @@
+using EssSimulator.Configuration;
 using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.EssDeviceSimModel.Sts;
 
@@ -12,6 +13,9 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         private readonly StsSubsystem _subsystem;
         private readonly double _loadActivePowerKw;
         private readonly double _loadReactivePowerKvar;
+        private readonly StsProtectedOutputNetwork? _outputNetwork;
+        private readonly ElectricalBusNode _sourceA;
+        private readonly ElectricalBusNode _sourceB;
 
         internal StsProtectedLoadBranch(
             string branchId,
@@ -21,7 +25,9 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             Func<bool> sourceAAcceptsLoad,
             Func<bool> sourceBAcceptsLoad,
             double loadActivePowerKw,
-            double loadReactivePowerKvar)
+            double loadReactivePowerKvar,
+            StsProtectedOutputNetworkConfig? outputNetworkConfig = null,
+            StsProtectedOutputNetwork? outputNetwork = null)
         {
             if (string.IsNullOrWhiteSpace(branchId))
                 throw new ArgumentException("支路 Id 不能为空", nameof(branchId));
@@ -42,8 +48,20 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             BranchId = branchId;
             SourceABusId = sourceA.BusId;
             SourceBBusId = sourceB.BusId;
+            _sourceA = sourceA;
+            _sourceB = sourceB;
+            _outputNetwork = outputNetwork;
+            if (outputNetworkConfig != null || _outputNetwork != null)
+            {
+                loadActivePowerKw = outputNetworkConfig?.Loads.Sum(l => l.ActivePowerKw) ?? 0;
+                loadReactivePowerKvar = outputNetworkConfig?.Loads.Sum(l => l.ReactivePowerKvar) ?? 0;
+            }
             _loadActivePowerKw = loadActivePowerKw;
             _loadReactivePowerKvar = loadReactivePowerKvar;
+            if (outputNetworkConfig != null && _outputNetwork == null)
+            {
+                _outputNetwork = new StsProtectedOutputNetwork(outputNetworkConfig, device.Profile);
+            }
 
             var zoneA = new StsBusSupplyZone("sourceA", sourceA, sourceAAcceptsLoad);
             var zoneB = new StsBusSupplyZone("sourceB", sourceB, sourceBAcceptsLoad);
@@ -59,15 +77,138 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public double ProtectedLoadActivePowerKw => _loadActivePowerKw;
         public double ProtectedLoadReactivePowerKvar => _loadReactivePowerKvar;
         public StsSubsystem Subsystem => _subsystem;
-        public StsSubsystemSnapshot GetSnapshot() => _subsystem.GetSnapshot();
+        public StsProtectedOutputNetwork? OutputNetwork => _outputNetwork;
+        public StsProtectedOutputSnapshot? ProtectedOutputSnapshot => _outputNetwork?.LastSnapshot;
+        public StsSubsystemSnapshot GetSnapshot()
+        {
+            var snapshot = _subsystem.GetSnapshot();
+            var network = _outputNetwork?.LastSnapshot;
+            if (network == null)
+                return snapshot;
+
+            bool localSupply = network.LocalGridFormingActive
+                && snapshot.Device.ActiveSource == StsSourceId.None;
+            var allocation = localSupply
+                ? new StsPowerAllocation
+                {
+                    Output = new StsPowerDraw(
+                        network.ServedLoadActivePowerKw + network.StorageChargePowerKw,
+                        network.ServedLoadReactivePowerKvar),
+                    UnservedActivePowerKw = network.UnservedLoadActivePowerKw,
+                    UnservedReactivePowerKvar = network.UnservedLoadReactivePowerKvar
+                }
+                : snapshot.Allocation;
+            return new StsSubsystemSnapshot
+            {
+                SourceAZoneId = snapshot.SourceAZoneId,
+                SourceBZoneId = snapshot.SourceBZoneId,
+                Device = snapshot.Device,
+                Allocation = allocation,
+                ProtectedOutput = network
+            };
+        }
 
         internal void Step(DateTime simulationTime, TimeSpan elapsed)
         {
+            if (_outputNetwork != null)
+            {
+                StepWithProtectedOutputNetwork(simulationTime, elapsed, _outputNetwork);
+                return;
+            }
             _subsystem.Step(
                 simulationTime,
                 elapsed,
                 _loadActivePowerKw,
                 _loadReactivePowerKvar);
+        }
+
+        private void StepWithProtectedOutputNetwork(
+            DateTime simulationTime, TimeSpan elapsed, StsProtectedOutputNetwork network)
+        {
+            var before = _subsystem.Device.GetSnapshot();
+            bool localMode = before.ActiveSource == StsSourceId.None
+                && network.LastSnapshot.LocalGridFormingActive;
+            TimeSpan dt = elapsed > TimeSpan.Zero ? elapsed : TimeSpan.Zero;
+            bool aRawEligible = IsRawInputEligible(_sourceA, _subsystem.Device.Profile);
+            bool bRawEligible = IsRawInputEligible(_sourceB, _subsystem.Device.Profile);
+
+            if (localMode)
+            {
+                // 输出侧构网时先由本地储能承担负载，防止外部输入未经确认就并联。
+                bool allowClosure = network.Config.AutoReconnectWhenInputRestored
+                    && (aRawEligible || bRawEligible);
+                network.PreparePhotovoltaics(
+                    simulationTime, elapsed, true,
+                    _subsystem.Device.Profile.NominalLineVoltageV,
+                    _subsystem.Device.Profile.NominalFrequencyHz);
+                network.CommitIsland(dt, allowGridForming: true);
+                var sub = _subsystem.Step(
+                    simulationTime, elapsed, 0, 0, blockExternalClosure: !allowClosure);
+                // 若本步完成回并，本步仍由本地构网支撑，下一步按所选输入跟网。
+                return;
+            }
+
+            if (before.ActiveSource != StsSourceId.None)
+            {
+                var bus = before.ActiveSource == StsSourceId.A ? _sourceA : _sourceB;
+                bool busOk = bus.LineVoltageV > 1 && bus.FrequencyHz > 1;
+                double voltage = busOk ? bus.LineVoltageV : _subsystem.Device.Profile.NominalLineVoltageV;
+                double frequency = busOk ? bus.FrequencyHz : _subsystem.Device.Profile.NominalFrequencyHz;
+                network.PreparePhotovoltaics(simulationTime, elapsed, true, voltage, frequency);
+                var plan = network.CommitGridConnected(before.ActiveSource, voltage, frequency, dt, commit: false);
+                var sub = _subsystem.Step(
+                    simulationTime, elapsed,
+                    plan.NetExchangeActivePowerKw,
+                    plan.NetExchangeReactivePowerKvar);
+                if (sub.Device.ActiveSource != StsSourceId.None)
+                {
+                    var actualBus = sub.Device.ActiveSource == StsSourceId.A ? _sourceA : _sourceB;
+                    bool actualOk = actualBus.LineVoltageV > 1 && actualBus.FrequencyHz > 1;
+                    network.CommitGridConnected(
+                        sub.Device.ActiveSource,
+                        actualOk ? actualBus.LineVoltageV : voltage,
+                        actualOk ? actualBus.FrequencyHz : frequency,
+                        dt, commit: true);
+                }
+                else
+                {
+                    network.CommitIsland(dt, allowGridForming: true);
+                }
+                return;
+            }
+
+            // 当前没有接通外部输入：先尝试正常选择/投切；仍无可选输入时启动本地构网储能。
+            var profile = _subsystem.Device.Profile;
+            network.PreparePhotovoltaics(
+                simulationTime, elapsed, true, profile.NominalLineVoltageV, profile.NominalFrequencyHz);
+            var prospective = network.CommitGridConnected(
+                StsSourceId.A, profile.NominalLineVoltageV, profile.NominalFrequencyHz, dt, commit: false);
+            var result = _subsystem.Step(
+                simulationTime, elapsed,
+                prospective.NetExchangeActivePowerKw,
+                prospective.NetExchangeReactivePowerKvar);
+            if (result.Device.ActiveSource != StsSourceId.None)
+            {
+                var activeBus = result.Device.ActiveSource == StsSourceId.A ? _sourceA : _sourceB;
+                bool busOk = activeBus.LineVoltageV > 1 && activeBus.FrequencyHz > 1;
+                network.CommitGridConnected(
+                    result.Device.ActiveSource,
+                    busOk ? activeBus.LineVoltageV : profile.NominalLineVoltageV,
+                    busOk ? activeBus.FrequencyHz : profile.NominalFrequencyHz,
+                    dt, commit: true);
+            }
+            else
+            {
+                network.CommitIsland(dt, allowGridForming: true);
+            }
+        }
+
+        private static bool IsRawInputEligible(ElectricalBusNode bus, StsVoltageProfile profile)
+        {
+            double v = bus.LineVoltageV;
+            double f = bus.FrequencyHz;
+            return v >= profile.QualifyVoltageMinV && v <= profile.QualifyVoltageMaxV
+                && f >= profile.QualifyFrequencyMinHz && f <= profile.QualifyFrequencyMaxHz;
         }
 
         private sealed class StsBusSupplyZone : IStsSupplyZone

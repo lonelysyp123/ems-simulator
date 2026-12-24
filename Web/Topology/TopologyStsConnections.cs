@@ -301,6 +301,9 @@ namespace EssSimulator.Web.Topology
             protectedQ = 0;
             error = null;
             var loads = new List<TopologyNode>();
+            var pcsAssets = new List<TopologyNode>();
+            var pvAssets = new List<TopologyNode>();
+            var pvTransformers = new List<TopologyNode>();
             foreach (var edge in project.Edges)
             {
                 string? otherId = edge.FromNodeId == bus.Id ? edge.ToNodeId
@@ -317,14 +320,35 @@ namespace EssSimulator.Web.Topology
                     continue;
                 }
                 var other = project.Nodes.FirstOrDefault(n => n.Id == otherId);
-                if (other?.TemplateId != "load")
+                if (other == null)
                 {
                     error = new StsPortConnectionError("STS_OUTPUT_BUS_SHARED",
-                        $"受保护母线「{BusLabel(bus)}」是 STS 的专用输出母线，只能连接 load 负载，不能连接「{other?.Label ?? otherId}」或其它电源、母联和设备");
+                        $"受保护母线「{BusLabel(bus)}」下游节点 {otherId} 不存在");
                     return null;
                 }
-                if (loads.All(n => n.Id != other.Id))
-                    loads.Add(other);
+                if (other.TemplateId == "load")
+                {
+                    if (loads.All(n => n.Id != other.Id)) loads.Add(other);
+                }
+                else if (other.TemplateId == "pcs")
+                {
+                    if (pcsAssets.All(n => n.Id != other.Id)) pcsAssets.Add(other);
+                }
+                else if (other.TemplateId == "pv_unit")
+                {
+                    if (pvAssets.All(n => n.Id != other.Id)) pvAssets.Add(other);
+                }
+                else if (other.TemplateId == "transformer"
+                    && !string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(other.Parameters, "pvuId")))
+                {
+                    if (pvTransformers.All(n => n.Id != other.Id)) pvTransformers.Add(other);
+                }
+                else
+                {
+                    error = new StsPortConnectionError("STS_OUTPUT_BUS_SHARED",
+                        $"受保护母线「{BusLabel(bus)}」可连接 load、pcs 或 pv_unit，不能连接「{other.Label}」或其它电网/母联/开关设备");
+                    return null;
+                }
             }
 
             foreach (var load in loads)
@@ -334,6 +358,84 @@ namespace EssSimulator.Web.Topology
                 error = AccumulateProtectedLoad(load, profile, ref protectedP, ref protectedQ);
                 if (error != null) return null;
             }
+            foreach (var asset in pcsAssets.Concat(pvAssets))
+            {
+                error = ValidateBusAssetAcConnections(project, bus, asset);
+                if (error != null) return null;
+                var assetProfileV = asset.TemplateId == "pcs"
+                    ? TopologyParamHelper.GetDouble(asset.Parameters, "acVoltage", 0)
+                    : TopologyParamHelper.GetDouble(asset.Parameters, "acVoltage", 0);
+                if (Math.Abs(assetProfileV - profile.NominalLineVoltageV) > 1.0)
+                {
+                    error = new StsPortConnectionError("STS_OUTPUT_ASSET_VOLTAGE_MISMATCH",
+                        $"受保护母线资产「{LoadLabel(asset)}」交流额定电压 {assetProfileV:0.##} V 与 STS {profile.NominalLineVoltageV:0} V 档案不一致");
+                    return null;
+                }
+                if (asset.TemplateId == "pcs")
+                {
+                    double rated = TopologyParamHelper.GetDouble(asset.Parameters, "pcsRatedPowerKw", 0);
+                    double max = TopologyParamHelper.GetDouble(asset.Parameters, "pcsMaxPowerKw", 0);
+                    double eff = TopologyParamHelper.GetDouble(asset.Parameters, "pcsEfficiency", 0.99);
+                    if (!double.IsFinite(rated) || rated <= 0 || !double.IsFinite(max) || max < rated
+                        || !double.IsFinite(eff) || eff <= 0 || eff > 1)
+                    {
+                        error = new StsPortConnectionError("STS_OUTPUT_ASSET_CONFIG_INVALID",
+                            $"受保护母线储能「{LoadLabel(asset)}」额定/最大功率或效率无效");
+                        return null;
+                    }
+                }
+            }
+            foreach (var xf in pvTransformers)
+            {
+                string pvuId = TopologyParamHelper.GetString(xf.Parameters, "pvuId");
+                var group = TopologyValidator.ListPvBranches(project)
+                    .FirstOrDefault(g => g.Unit.Id == pvuId);
+                var bound = TopologyValidator.TransformersOfPvu(project, pvuId);
+                if (group == null || bound.Count != 1 || bound[0].Id != xf.Id)
+                {
+                    error = new StsPortConnectionError("STS_OUTPUT_ASSET_INVALID",
+                        $"受保护母线变压器「{LoadLabel(xf)}」必须唯一绑定一个含 pv_pcs 支路的光伏单元");
+                    return null;
+                }
+                error = ValidateBusAssetAcConnections(
+                    project, bus, xf, new[] { ("pri_a", "A"), ("pri_b", "B"), ("pri_c", "C") });
+                if (error != null) return null;
+                double primaryV = TopologyParamHelper.GetDouble(xf.Parameters, "primaryVoltage", 0);
+                if (Math.Abs(primaryV - profile.NominalLineVoltageV) > 1.0)
+                {
+                    error = new StsPortConnectionError("STS_OUTPUT_ASSET_VOLTAGE_MISMATCH",
+                        $"保护母线光伏箱变「{LoadLabel(xf)}」一次电压 {primaryV:0.##} V 与 STS {profile.NominalLineVoltageV:0} V 档案不一致");
+                    return null;
+                }
+                // 输出侧当前只折叠“专用光伏箱变 + 690V 汇集 + pv_pcs + 方阵”；
+                // 二次侧若混接负荷、储能或其它电源，不能静默计入内部光伏单元。
+                var secondaryBuses = DirectNeighbors(project, xf.Id)
+                    .Where(n => n.TemplateId == "ac_bus" && n.Id != bus.Id).ToList();
+                if (secondaryBuses.Count == 0)
+                {
+                    error = new StsPortConnectionError("STS_OUTPUT_ASSET_INVALID",
+                        $"保护母线光伏箱变「{LoadLabel(xf)}」缺少二次交流母线");
+                    return null;
+                }
+                var allowedBranchIds = group.Branches.Select(b => b.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var sec in secondaryBuses)
+                {
+                    var neighbours = DirectNeighbors(project, sec.Id)
+                        .Where(n => n.Id != xf.Id).ToList();
+                    if (neighbours.Count == 0
+                        || neighbours.Any(n => n.TemplateId != "pv_pcs" || !allowedBranchIds.Contains(n.Id)))
+                    {
+                        error = new StsPortConnectionError("STS_OUTPUT_ASSET_UNSUPPORTED",
+                            $"受保护母线「{BusLabel(bus)}」上的光伏箱变「{LoadLabel(xf)}」二次侧只能接该光伏单元的 pv_pcs 支路，不能混接负荷、储能、其它电源或电网");
+                        return null;
+                    }
+                }
+                foreach (var branch in group.Branches)
+                {
+                    error = ValidateBranchAcConnections(project, secBus: secondaryBuses, branch);
+                    if (error != null) return null;
+                }
+            }
             if (!double.IsFinite(protectedP) || !double.IsFinite(protectedQ))
             {
                 error = new StsPortConnectionError("STS_LOAD_INVALID",
@@ -341,6 +443,92 @@ namespace EssSimulator.Web.Topology
                 return null;
             }
             return bus;
+        }
+
+        private static StsPortConnectionError? ValidateBusAssetAcConnections(
+            TopologyProject project, TopologyNode bus, TopologyNode asset,
+            (string PortId, string Phase)[]? customPorts = null)
+        {
+            var busTpl = TopologyTemplates.Get(bus.TemplateId);
+            var assetTpl = TopologyTemplates.Get(asset.TemplateId);
+            foreach (var (portId, phase) in customPorts ?? new[]
+            {
+                ("ac_a", "A"), ("ac_b", "B"), ("ac_c", "C")
+            })
+            {
+                if (assetTpl?.Ports.FirstOrDefault(p => p.Id == portId) == null)
+                {
+                    return new StsPortConnectionError("STS_OUTPUT_ASSET_PORT_MISSING",
+                        $"受保护母线资产「{LoadLabel(asset)}」缺少交流端口 {portId}");
+                }
+                var edges = project.Edges.Where(e =>
+                    (e.FromNodeId == asset.Id && e.FromPortId == portId)
+                    || (e.ToNodeId == asset.Id && e.ToPortId == portId)).ToList();
+                if (edges.Count != 1)
+                {
+                    return new StsPortConnectionError("STS_OUTPUT_ASSET_INCOMPLETE",
+                        $"受保护母线资产「{LoadLabel(asset)}」的 A/B/C 三相必须各一根线全部接到保护母线");
+                }
+                var edge = edges[0];
+                string otherId, otherPortId;
+                if (edge.FromNodeId == asset.Id)
+                {
+                    otherId = edge.ToNodeId;
+                    otherPortId = edge.ToPortId;
+                }
+                else
+                {
+                    otherId = edge.FromNodeId;
+                    otherPortId = edge.FromPortId;
+                }
+                var busPort = busTpl?.Ports.FirstOrDefault(p => p.Id == otherPortId);
+                if (otherId != bus.Id || busPort?.Kind != "ac_phase"
+                    || !string.Equals(busPort.Phase, phase, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new StsPortConnectionError("STS_OUTPUT_ASSET_INCOMPLETE",
+                        $"受保护母线资产「{LoadLabel(asset)}」的 {phase} 相必须对应接到保护母线的 {phase} 相，不能接到其它母线或错相");
+                }
+            }
+            return null;
+        }
+
+        private static StsPortConnectionError? ValidateBranchAcConnections(
+            TopologyProject project, List<TopologyNode> secBus, TopologyNode branch)
+        {
+            var branchTpl = TopologyTemplates.Get(branch.TemplateId);
+            foreach (var (portId, phase) in new[] { ("ac_a", "A"), ("ac_b", "B"), ("ac_c", "C") })
+            {
+                if (branchTpl?.Ports.FirstOrDefault(p => p.Id == portId) == null)
+                    return new StsPortConnectionError("STS_OUTPUT_ASSET_INVALID", $"光伏支路「{LoadLabel(branch)}」缺少端口 {portId}");
+                var edges = project.Edges.Where(e =>
+                    (e.FromNodeId == branch.Id && e.FromPortId == portId)
+                    || (e.ToNodeId == branch.Id && e.ToPortId == portId)).ToList();
+                if (edges.Count != 1)
+                    return new StsPortConnectionError("STS_OUTPUT_ASSET_INCOMPLETE", $"光伏支路「{LoadLabel(branch)}」交流三相必须全部接入箱变二次母线");
+                var edge = edges[0];
+                string otherId = edge.FromNodeId == branch.Id ? edge.ToNodeId : edge.FromNodeId;
+                string otherPortId = edge.FromNodeId == branch.Id ? edge.ToPortId : edge.FromPortId;
+                var bus = secBus.FirstOrDefault(b => b.Id == otherId);
+                var busPort = bus == null ? null : TopologyTemplates.Get(bus.TemplateId)?.Ports.FirstOrDefault(p => p.Id == otherPortId);
+                if (bus == null || busPort == null || busPort.Kind != "ac_phase"
+                    || !string.Equals(busPort.Phase, phase, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new StsPortConnectionError("STS_OUTPUT_ASSET_INVALID",
+                        $"光伏支路「{LoadLabel(branch)}」{phase} 相必须接到箱变二次母线的对应相，不能错相或接往站用母线");
+                }
+            }
+            return null;
+        }
+
+        private static List<TopologyNode> DirectNeighbors(TopologyProject project, string nodeId)
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var edge in project.Edges)
+            {
+                if (edge.FromNodeId == nodeId) ids.Add(edge.ToNodeId);
+                else if (edge.ToNodeId == nodeId) ids.Add(edge.FromNodeId);
+            }
+            return project.Nodes.Where(n => ids.Contains(n.Id)).ToList();
         }
 
         private static StsPortConnectionError? ValidateBusLoadConnections(

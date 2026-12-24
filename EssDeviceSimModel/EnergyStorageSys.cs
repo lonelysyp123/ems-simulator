@@ -338,6 +338,7 @@ namespace EssSimulator.EssDeviceSimModel
                     throw new InvalidOperationException($"STS 支路 {cfg.Id} 缺少 Device 配置");
                 string branchId = cfg.Id;
                 var device = new StsDevice(branchId, cfg.Device);
+                bool hasOutputNetwork = cfg.OutputNetwork != null;
                 var branch = RadialGraph.AttachStsBranch(
                     branchId,
                     device,
@@ -346,7 +347,18 @@ namespace EssSimulator.EssDeviceSimModel
                     cfg.ProtectedLoadActivePowerKw,
                     cfg.ProtectedLoadReactivePowerKvar,
                     sourceAAcceptsLoad: () => true,
-                    sourceBAcceptsLoad: () => StationCoordinator.IsStsSourceBAccepted(branchId));
+                    sourceBAcceptsLoad: () =>
+                    {
+                        if (hasOutputNetwork
+                            && StationCoordinator is DieselStsStationCoordinator dieselCoordinator)
+                        {
+                            if (!dieselCoordinator.IsStsBranchDieselManaged(branchId))
+                                return true;
+                            return dieselCoordinator.IsStsSourceBAccepted(branchId);
+                        }
+                        return StationCoordinator.IsStsSourceBAccepted(branchId);
+                    },
+                    outputNetworkConfig: cfg.OutputNetwork);
                 _stsBranches.Add(branch);
                 StationCoordinator.OnStsBranchAttached(branch);
             }
@@ -539,6 +551,20 @@ namespace EssSimulator.EssDeviceSimModel
                 {
                     unit.ArrayA.SetAmbientTemperatureC(ambientCelsius.Value);
                     unit.ArrayB.SetAmbientTemperatureC(ambientCelsius.Value);
+                }
+            }
+            foreach (var branch in _stsBranches)
+            {
+                if (branch.OutputNetwork == null) continue;
+                foreach (var unit in branch.OutputNetwork.PvDevices)
+                {
+                    if (irradianceWm2.HasValue)
+                        unit.SetPlaneIrradianceWm2(irradianceWm2.Value);
+                    if (ambientCelsius.HasValue)
+                    {
+                        unit.ArrayA.SetAmbientTemperatureC(ambientCelsius.Value);
+                        unit.ArrayB.SetAmbientTemperatureC(ambientCelsius.Value);
+                    }
                 }
             }
         }

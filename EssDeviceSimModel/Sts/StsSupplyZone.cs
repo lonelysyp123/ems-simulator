@@ -21,6 +21,8 @@ namespace EssSimulator.EssDeviceSimModel.Sts
         public string SourceBZoneId { get; init; } = "";
         public StsSnapshot Device { get; init; } = new();
         public StsPowerAllocation Allocation { get; init; } = new();
+        /// <summary>非空表示该 STS 后面是真实受保护输出网络；包含 PV/储能/负载状态和母线电压频率。</summary>
+        public EssSimulator.EssDeviceSimModel.Propagation.StsProtectedOutputSnapshot? ProtectedOutput { get; init; }
     }
 
     /// <summary>
@@ -68,7 +70,8 @@ namespace EssSimulator.EssDeviceSimModel.Sts
             DateTime simulationTime,
             TimeSpan elapsed,
             double loadActivePowerKw = 0,
-            double loadReactivePowerKvar = 0)
+            double loadReactivePowerKvar = 0,
+            bool blockExternalClosure = false)
         {
             lock (_gate)
             {
@@ -80,7 +83,8 @@ namespace EssSimulator.EssDeviceSimModel.Sts
                     readingA,
                     readingB,
                     loadActivePowerKw,
-                    loadReactivePowerKvar);
+                    loadReactivePowerKvar,
+                    blockExternalClosure);
                 var allocation = StsPowerFlowAllocator.Allocate(device);
 
                 _zoneA.ApplyPowerDraw(allocation.SourceA);

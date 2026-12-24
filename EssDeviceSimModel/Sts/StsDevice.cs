@@ -93,7 +93,8 @@ namespace EssSimulator.EssDeviceSimModel.Sts
             StsSourceReading sourceA,
             StsSourceReading sourceB,
             double loadActivePowerKw = 0,
-            double loadReactivePowerKvar = 0)
+            double loadReactivePowerKvar = 0,
+            bool blockExternalClosure = false)
         {
             lock (_gate)
             {
@@ -159,7 +160,7 @@ namespace EssSimulator.EssDeviceSimModel.Sts
                     }
                 }
 
-                if (_active == StsSourceId.None && _state != StsRunState.LockedOut)
+                if (_active == StsSourceId.None && _state != StsRunState.LockedOut && !blockExternalClosure)
                 {
                     if (_pending == StsSourceId.None && _autoTransferEnabled && !_holdOpen)
                         SelectAutomaticSourceLocked();

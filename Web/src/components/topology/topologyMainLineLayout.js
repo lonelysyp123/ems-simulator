@@ -19,7 +19,7 @@ const CARD_GAP = 20
 const DIESEL_CARD_W = 168
 const DIESEL_CARD_H = 96
 const STS_CARD_W = 232
-const STS_CARD_H = 108
+const STS_CARD_H = 132
 
 function truthy(v) {
   return v === true || v === 'true' || v === 1
@@ -1617,6 +1617,8 @@ export function buildTopologyMainLineLayout(topology) {
     const bBus = portNeighbor('b_in_')
     const protectedTarget = portNeighbor('out_')
     let protectedLoads = []
+    let protectedPvCount = 0
+    let protectedStorageCount = 0
     if (protectedTarget?.templateId === 'load') {
       protectedLoads = [protectedTarget]
     } else if (protectedTarget?.templateId === 'ac_bus') {
@@ -1626,9 +1628,12 @@ export function buildTopologyMainLineLayout(topology) {
           : e.toNodeId === protectedTarget.id ? e.fromNodeId : null
         if (!otherId || seen.has(otherId)) continue
         const other = graph.byId.get(otherId)
-        if (other?.templateId !== 'load') continue
+        if (!other) continue
         seen.add(otherId)
-        protectedLoads.push(other)
+        if (other.templateId === 'load') protectedLoads.push(other)
+        else if (other.templateId === 'pv_unit') protectedPvCount++
+        else if (other.templateId === 'transformer' && other.parameters?.pvuId) protectedPvCount++
+        else if (other.templateId === 'pcs') protectedStorageCount++
       }
     }
     const hasProtectedPortLoad = protectedTarget?.templateId === 'load' || protectedTarget?.templateId === 'ac_bus'
@@ -1661,6 +1666,8 @@ export function buildTopologyMainLineLayout(topology) {
       sourceAText,
       sourceBText,
       protectedLoadLabel,
+      protectedPvCount,
+      protectedStorageCount,
       protectedLoadActivePowerKw: hasProtectedPortLoad
         ? protectedLoads.reduce((sum, load) => sum + Math.max(0, -paramNum(load, 'activePowerKw', 0)), 0)
         : paramNum(n, 'protectedLoadActivePowerKw', 0),
