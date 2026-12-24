@@ -193,9 +193,15 @@ namespace EssSimulator.EssDeviceSimModel.Station
             var (active, reactive) = GetDieselIslandDemand();
             if (branch.GetSnapshot().Device.ActiveSource != StsSourceId.B)
             {
-                var predicted = branch.Device.PredictInputDemand(
-                    branch.ProtectedLoadActivePowerKw,
-                    branch.ProtectedLoadReactivePowerKvar);
+                // 受保护输出网络包含 PV/储能时，不能拿静态“受保护负载合计”做准入：
+                // 应按当前本地下游净交换预测，否则会漏算充电负荷或高估净需求。
+                var output = branch.PredictGridExchangeForCapacity();
+                var predicted = output != null
+                    ? branch.Device.PredictInputDemand(
+                        output.NetExchangeActivePowerKw, output.NetExchangeReactivePowerKvar)
+                    : branch.Device.PredictInputDemand(
+                        branch.ProtectedLoadActivePowerKw,
+                        branch.ProtectedLoadReactivePowerKvar);
                 active += predicted.ActivePowerKw;
                 reactive += predicted.ReactivePowerKvar;
             }

@@ -108,6 +108,20 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public bool HasGridFormingStorage =>
             _storages.Any(s => s.CanEstablishVoltage());
 
+        /// <summary>
+        /// 只预测“若现在把受保护输出接到一个同档外部电源”时的净有功/无功需求（含本地 PV 与储能计划），
+        /// 不修改 SOC、不推进设备。供柴油机 B 区容量准入等上游协调器核算。
+        /// </summary>
+        public StsProtectedOutputSnapshot PredictGridExchange()
+        {
+            return CommitGridConnected(
+                StsSourceId.A,
+                _profile.NominalLineVoltageV,
+                _profile.NominalFrequencyHz,
+                TimeSpan.Zero,
+                commit: false);
+        }
+
         /// <summary>用本周期受保护母线状态推进各光伏单元，得到其交流侧可用功率。</summary>
         internal void PreparePhotovoltaics(
             DateTime simTime, TimeSpan elapsed, bool busEnergized, double voltageV, double frequencyHz)
