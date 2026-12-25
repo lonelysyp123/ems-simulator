@@ -34,8 +34,14 @@ namespace EssSimulator.Web.Topology
             var stsAssets = TopologyStsOutputAssets.Collect(project);
 
             var emus = project.Nodes.Where(n => n.TemplateId == "emu").OrderBy(n => n.Y).ThenBy(n => n.X).ToList();
+            // 运行时 PCS/BMS 全局编号必须跟随组态画布里 PCS 设备的 (Y,X,Id) 顺序（主接线图
+            // 排布也按该顺序），不能用 EMU 虚拟节点的位置：EMU 只是分组归属，画布位置可能远
+            // 离它名下的 PCS，按其排序会让 "PCS-02" 的卡片绑到另一台 PCS 的遥测/控制通道。
             var pcsNodes = project.Nodes.Where(n => n.TemplateId == "pcs" && !stsAssets.PcsIds.Contains(n.Id))
-                .OrderBy(n => n.X).ThenBy(n => n.Y).ToList();
+                .OrderBy(n => n.Y).ThenBy(n => n.X).ThenBy(n => n.Id, StringComparer.Ordinal).ToList();
+            var pcsCanvasRank = pcsNodes
+                .Select((node, index) => (node.Id, index))
+                .ToDictionary(x => x.Id, x => x.index, StringComparer.Ordinal);
             var pvUnits = project.Nodes.Where(n => n.TemplateId == "pv_unit" && !stsAssets.PvUnitIds.Contains(n.Id))
                 .OrderBy(n => n.Y).ThenBy(n => n.X).ToList();
             var pvBranches = TopologyValidator.ListPvBranches(project)
@@ -44,6 +50,7 @@ namespace EssSimulator.Web.Topology
             var emusWithPcs = emus
                 .Select(e => (Emu: e, Pcs: pcsNodes.Where(p => TopologyParamHelper.GetString(p.Parameters, "emuId") == e.Id).ToList()))
                 .Where(g => g.Pcs.Count > 0)
+                .OrderBy(g => pcsCanvasRank[g.Pcs[0].Id])
                 .ToList();
             var branchDetails = new List<string>();
             var branchCheck = TopologyValidator.ValidatePvBranches(project, branchDetails);

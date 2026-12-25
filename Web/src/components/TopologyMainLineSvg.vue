@@ -313,6 +313,7 @@
                 <PcsCard
                   v-if="c.tone === 'pcs' && pcsChannelOf(c)"
                   :channel="pcsChannelOf(c)"
+                  :card="c"
                   :x="c.x"
                   :y="c.y"
                   :h="c.h"
@@ -324,6 +325,7 @@
                 <BmsCard
                   v-else-if="c.tone === 'bms' && bmsChannelOf(c)"
                   :channel="bmsChannelOf(c)"
+                  :card="c"
                   :x="c.x"
                   :y="c.y"
                   :h="c.h"
@@ -365,7 +367,12 @@
                       xmlns="http://www.w3.org/1999/xhtml"
                       :class="['svg-device-box', c.tone === 'bms' ? 'bms-box' : 'pcs-box']"
                     >
-                      <div class="box-title">{{ c.title }}</div>
+                      <div class="box-title" :title="c.title">
+                        {{ c.title }}
+                        <span v-if="c.deviceName && c.deviceName !== c.title" class="box-title-meta">
+                          {{ c.deviceName }}
+                        </span>
+                      </div>
                       <div v-for="(ln, li) in c.lines" :key="li" class="box-line">{{ ln }}</div>
                       <div class="box-line muted">运行时未加载</div>
                     </div>
@@ -416,6 +423,16 @@ const DEFAULT_ZOOM = 1
 const ZOOM_STEP = 0.1
 const BOX_W = 132
 const XFMR_BOX_W = 168
+
+/** 主接线设备卡片标题：优先组态「显示名称」(node.label)，参数名称(node.name) 仅作副标题避免重复。 */
+function deviceHeadingParts(card, fallback) {
+  const displayName = String(card?.displayName ?? '').trim()
+  const deviceName = String(card?.deviceName ?? '').trim()
+  return {
+    primary: displayName || deviceName || fallback,
+    meta: displayName && deviceName && deviceName !== displayName ? deviceName : ''
+  }
+}
 
 function pvConfigLayoutText(modulesPerString, stringCount, inverterCount) {
   const rows = Number(modulesPerString)
@@ -1133,13 +1150,16 @@ const PvChainArrayCard = defineComponent({
 })
 
 const PcsCard = defineComponent({
-  props: { channel: Object, x: Number, y: Number, h: Number },
+  props: { channel: Object, card: Object, x: Number, y: Number, h: Number },
   emits: ['pcs-start', 'pcs-stop', 'pcs-set-power', 'pcs-set-reactive'],
   setup(p, { emit }) {
     return () => {
       const ch = p.channel
       const halfW = BOX_W / 2
       const side = ch.slotInUnit === 1 ? 'B' : 'A'
+      const heading = deviceHeadingParts(p.card, `PCS-${side} (PCS${ch.pcsNumber})`)
+      const headingTitle = [heading.primary, heading.meta, `运行编号 PCS${ch.pcsNumber}`]
+        .filter(Boolean).join(' · ')
       const lines = [
         ch.pcsDeviceState, ch.pcsStartStop, ch.pcsTargetP, ch.pcsActualP,
         ch.pcsTargetQ, ch.pcsActualQ, ch.pcsBlackStart,
@@ -1148,7 +1168,10 @@ const PcsCard = defineComponent({
       return h('g', { transform: `translate(${p.x}, 0)` }, [
         h('foreignObject', { x: -halfW, y: p.y, width: BOX_W, height: p.h }, [
           h('div', { xmlns: 'http://www.w3.org/1999/xhtml', class: 'svg-device-box pcs-box' }, [
-            h('div', { class: 'box-title' }, `PCS-${side} (PCS${ch.pcsNumber})`),
+            h('div', { class: 'box-title', title: headingTitle }, [
+              heading.primary,
+              heading.meta ? h('span', { class: 'box-title-meta' }, ` ${heading.meta}`) : null
+            ]),
             ...lines.map(t => h('div', { class: 'box-line' }, t)),
             h('div', { class: 'box-controls' }, [
               h('div', { class: 'power-row' }, [
@@ -1198,12 +1221,15 @@ const PcsCard = defineComponent({
 })
 
 const BmsCard = defineComponent({
-  props: { channel: Object, x: Number, y: Number, h: Number },
+  props: { channel: Object, card: Object, x: Number, y: Number, h: Number },
   emits: ['bms-power-on', 'bms-power-off', 'bms-fault-clear', 'bms-set-soc'],
   setup(p, { emit }) {
     return () => {
       const ch = p.channel
       const halfW = BOX_W / 2
+      const heading = deviceHeadingParts(p.card, `BMS${ch.compartmentNumber} 电池堆`)
+      const headingTitle = [heading.primary, heading.meta, `运行编号 BMS${ch.compartmentNumber}`]
+        .filter(Boolean).join(' · ')
       const lines = [
         ch.bmsCompact,
         ch.bmsRunStatus || '运行:—',
@@ -1215,7 +1241,10 @@ const BmsCard = defineComponent({
       return h('g', { transform: `translate(${p.x}, 0)` }, [
         h('foreignObject', { x: -halfW, y: p.y, width: BOX_W, height: p.h }, [
           h('div', { xmlns: 'http://www.w3.org/1999/xhtml', class: 'svg-device-box bms-box' }, [
-            h('div', { class: 'box-title' }, `BMS${ch.compartmentNumber} 电池堆`),
+            h('div', { class: 'box-title', title: headingTitle }, [
+              heading.primary,
+              heading.meta ? h('span', { class: 'box-title-meta' }, ` ${heading.meta}`) : null
+            ]),
             ...lines.map(t => h('div', { class: 'box-line' }, t)),
             h('div', { class: 'box-controls' }, [
               h('div', { class: 'power-row' }, [
@@ -1370,6 +1399,10 @@ const BmsCard = defineComponent({
 .svg-device-box.svg-station-box .act-btn { height: 18px; padding: 0 4px; line-height: 16px; }
 .svg-device-box.svg-station-box .box-actions { margin-top: 3px; }
 .svg-device-box .box-title { font-weight: 700; margin-bottom: 3px; color: #1e3a5f; }
+.svg-device-box.pcs-box .box-title,
+.svg-device-box.bms-box .box-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.svg-device-box.pcs-box .box-title-meta,
+.svg-device-box.bms-box .box-title-meta { font-weight: 500; color: #606266; font-size: 10px; }
 .svg-device-box .box-line { white-space: normal; overflow: visible; margin-bottom: 1px; }
 .svg-device-box .box-line.muted { color: #909399; }
 .svg-device-box .box-actions { display: flex; gap: 4px; margin-top: 4px; }
