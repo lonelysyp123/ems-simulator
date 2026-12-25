@@ -100,6 +100,51 @@ public class TopologyRuntimeConverterTests
     }
 
     [Fact]
+    public void Convert_orders_runtime_units_and_pcs_by_pcs_canvas_position_not_virtual_emu_position()
+    {
+        // 与现场工程相同的错位：EMU 虚拟节点按纵向散布，真正面向用户的四台 PCS 在主接线上
+        // 从左到右排成一行，PCS/BMS 名称与画布位置一致。运行时编号必须跟 PCS 走。
+        var project = new TopologyProject
+        {
+            Id = "p-pcs-order",
+            Name = "PCS 画布顺序测试",
+            Nodes =
+            {
+                Node("g1", "grid", "电网"),
+                Node("e1", "emu", "EMU-01", x: -60, y: 240),
+                Node("e2", "emu", "EMU-02", x: 140, y: 760),
+                Node("e3", "emu", "EMU-03", x: 1100, y: 700),
+                Node("e4", "emu", "EMU-04", x: 1040, y: 700),
+                Node("p4", "pcs", "PCS-04", new Dictionary<string, object?> { ["emuId"] = "e4", ["name"] = "PCS-04" }, x: 820, y: 380),
+                Node("p3", "pcs", "PCS-03", new Dictionary<string, object?> { ["emuId"] = "e3", ["name"] = "PCS-03" }, x: 640, y: 380),
+                Node("p2", "pcs", "PCS-02", new Dictionary<string, object?> { ["emuId"] = "e2", ["name"] = "PCS-02" }, x: 440, y: 380),
+                Node("p1", "pcs", "PCS-01", new Dictionary<string, object?> { ["emuId"] = "e1", ["name"] = "PCS-01" }, x: 260, y: 380),
+                Node("b4", "bms", "BMS-04", new Dictionary<string, object?> { ["name"] = "BMS-04" }, x: 820, y: 520),
+                Node("b3", "bms", "BMS-03", new Dictionary<string, object?> { ["name"] = "BMS-03" }, x: 640, y: 520),
+                Node("b2", "bms", "BMS-02", new Dictionary<string, object?> { ["name"] = "BMS-02" }, x: 440, y: 520),
+                Node("b1", "bms", "BMS-01", new Dictionary<string, object?> { ["name"] = "BMS-01" }, x: 260, y: 520)
+            },
+            Edges =
+            {
+                Edge("dc1", "p1", "dc_pos", "b1", "dc_pos"),
+                Edge("dc2", "p2", "dc_pos", "b2", "dc_pos"),
+                Edge("dc3", "p3", "dc_pos", "b3", "dc_pos"),
+                Edge("dc4", "p4", "dc_pos", "b4", "dc_pos")
+            }
+        };
+
+        var (overlay, validation) = TopologyRuntimeConverter.Convert(project);
+        Assert.True(validation.Ok, validation.Message);
+        Assert.NotNull(overlay);
+        Assert.Equal(new[] { "EMU-01", "EMU-02", "EMU-03", "EMU-04" },
+            overlay!.EssUnits.Select(u => u.Name).ToArray());
+        Assert.Equal(new[] { "PCS-01", "PCS-02", "PCS-03", "PCS-04" },
+            overlay.EssUnits.Select(u => u.Pcs[0].Name).ToArray());
+        Assert.Equal(new[] { "BMS-01", "BMS-02", "BMS-03", "BMS-04" },
+            overlay.EssUnits.Select(u => u.Bms[0].Name).ToArray());
+    }
+
+    [Fact]
     public void Convert_records_unit_breaker_and_ignores_legacy_meter_binding()
     {
         var project = new TopologyProject

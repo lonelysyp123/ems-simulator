@@ -36,20 +36,35 @@ function paramStr(node, key, fallback = '') {
   return String(v)
 }
 
+function compareDeviceCanvas(a, b) {
+  return (a.y - b.y) || (a.x - b.x) || String(a.id).localeCompare(String(b.id))
+}
+
 /**
- * 运行时单元号：与 TopologyRuntimeConverter 一致，含 PCS 的 EMU 按画布 (Y,X) 排序。
+ * 运行时单元号：与 TopologyRuntimeConverter 一致，含 PCS 的 EMU 按名下 PCS 的画布 (Y,X,Id)
+ * 顺序排列，不能用 EMU 虚拟节点的坐标（EMU 只是分组归属，画布位置可能与其 PCS 行不一致）。
  * 馈线排布序号（placement index）会因每单元多组直流母线而错位，不能用来对遥信。
  */
 export function runtimeUnitIndexOfEmu(graph, emuId) {
   if (!emuId || !graph?.nodes) return null
+  const pcsNodes = graph.nodes
+    .filter(n => n.templateId === 'pcs')
+    .sort(compareDeviceCanvas)
+  const pcsRank = new Map(pcsNodes.map((n, i) => [n.id, i]))
   const emus = graph.nodes
     .filter(n => n.templateId === 'emu')
-    .sort((a, b) => (a.y - b.y) || (a.x - b.x) || String(a.id).localeCompare(String(b.id)))
+    .map(e => {
+      const ranks = graph.nodes
+        .filter(n => n.templateId === 'pcs' && paramStr(n, 'emuId') === e.id)
+        .map(n => pcsRank.get(n.id))
+        .filter(v => v != null)
+      return { emu: e, firstRank: ranks.length ? Math.min(...ranks) : null }
+    })
+    .filter(x => x.firstRank != null)
+    .sort((a, b) => (a.firstRank - b.firstRank) || compareDeviceCanvas(a.emu, b.emu))
   let runtime = 0
-  for (const e of emus) {
-    const hasPcs = graph.nodes.some(n => n.templateId === 'pcs' && paramStr(n, 'emuId') === e.id)
-    if (!hasPcs) continue
-    if (e.id === emuId) return runtime
+  for (const item of emus) {
+    if (item.emu.id === emuId) return runtime
     runtime++
   }
   return null
@@ -723,12 +738,18 @@ function expandFeederUnit(opts) {
     }
     pcsNodes.forEach((p, i) => {
       const x = cardX(n, i)
+      const displayName = String(p.label ?? '').trim()
+      const deviceName = paramStr(p, 'name').trim()
+      const runtimePcsNumber = (pcsRank.get(p.id) ?? i) + 1
       cards.push({
         id: `pcs-${p.id}`,
         tone: 'pcs',
-        num: (pcsRank.get(p.id) ?? i) + 1,
+        num: runtimePcsNumber,
         x, y: pcsTop, w: CARD_W, h: pcsH,
-        title: `PCS${(pcsRank.get(p.id) ?? i) + 1}`,
+        title: displayName || deviceName || `PCS${runtimePcsNumber}`,
+        displayName,
+        deviceName,
+        runtimeNumber: runtimePcsNumber,
         lines: [
           `额定 ${paramNum(p, 'pcsRatedPowerKw')} kW`,
           `最大 ${paramNum(p, 'pcsMaxPowerKw')} kW`,
@@ -742,12 +763,18 @@ function expandFeederUnit(opts) {
     })
     c.bmsNodes.forEach((b, j) => {
       const x = cardX(m, j)
+      const displayName = String(b.label ?? '').trim()
+      const deviceName = paramStr(b, 'name').trim()
+      const runtimeBmsNumber = (bmsRank.get(b.id) ?? j) + 1
       cards.push({
         id: `bms-${b.id}`,
         tone: 'bms',
-        num: (bmsRank.get(b.id) ?? j) + 1,
+        num: runtimeBmsNumber,
         x, y: bmsTop, w: CARD_W, h: bmsH,
-        title: `BMS${(bmsRank.get(b.id) ?? j) + 1}`,
+        title: displayName || deviceName || `BMS${runtimeBmsNumber}`,
+        displayName,
+        deviceName,
+        runtimeNumber: runtimeBmsNumber,
         lines: [
           `簇 ${paramNum(b, 'clusterCount')} × 包 ${paramNum(b, 'packCount')}`,
           `串 ${paramNum(b, 'cellSeriesCount')} × 并 ${paramNum(b, 'cellParallelCount')}`,
@@ -968,10 +995,10 @@ export function buildTopologyMainLineLayout(topology) {
     .filter(n => sldRole(n.templateId) === 'feeder' && !protectedTraversed.has(n.id))
     .sort((a, b) => (a.x - b.x) || (a.y - b.y))
 
-  // 设备编号秩：按画布坐标 (Y,X) 排序，与运行时转换器顺序保持一致
-  const byYX = (a, b) => (a.y - b.y) || (a.x - b.x)
+  // 设备编号秩：按画布坐标 (Y,X,Id) 排序，与运行时转换器顺序保持一致
+  const byYX = compareDeviceCanvas
   const pcsRank = new Map()
-  nodes.filter(n => sldDraw(n.templateId) === 'pcsChain').sort(byYX).forEach((n, i) => pcsRank.set(n.id, i))
+  nodes.filter(n => n.templateId === 'pcs').sort(byYX).forEach((n, i) => pcsRank.set(n.id, i))
   const bmsRank = new Map()
   nodes.filter(n => n.templateId === 'bms').sort(byYX).forEach((n, i) => bmsRank.set(n.id, i))
   const pvRank = new Map()

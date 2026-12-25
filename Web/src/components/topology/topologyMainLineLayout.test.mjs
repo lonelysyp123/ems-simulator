@@ -122,10 +122,42 @@ describe('buildTopologyMainLineLayout pv units', () => {
     // 绘制序：pcs2（x=160）在左，其归属 emu2 随支路携带；全局编号按 (Y,X) 秩：左起 1、2
     assert.equal(layout.units[0].pcsNodes[0].id, 'pcs2')
     assert.equal(layout.units[0].emu?.id, 'emu2')
+    assert.equal(layout.units[0].unitIndex, 0, 'runtime unit order follows PCS canvas rank')
     assert.deepEqual(layout.units[0].pcsNums, [1])
     assert.equal(layout.units[1].pcsNodes[0].id, 'pcs1')
     assert.equal(layout.units[1].emu?.id, 'emu1')
+    assert.equal(layout.units[1].unitIndex, 1)
     assert.deepEqual(layout.units[1].pcsNums, [2])
+  })
+
+  it('binds runtime pcs numbers and displays topology names when virtual emu nodes are scattered', () => {
+    const at = (id, templateId, label, x, y, parameters = {}) => ({ ...node(id, templateId, label, x, parameters), y })
+    const topology = {
+      nodes: [
+        at('emu1', 'emu', 'EMU-01', -60, 240, { name: 'EMU储能单元' }),
+        at('emu2', 'emu', 'EMU-02', 140, 760, { name: 'EMU储能单元' }),
+        at('emu3', 'emu', 'EMU-03', 1100, 700, { name: 'EMU储能单元' }),
+        at('emu4', 'emu', 'EMU-04', 1040, 700, { name: 'EMU储能单元' }),
+        at('p4', 'pcs', 'PCS-英博', 820, 380, { emuId: 'emu4', name: 'PCS-04' }),
+        at('p3', 'pcs', 'PCS-英博', 640, 380, { emuId: 'emu3', name: 'PCS-03' }),
+        at('p2', 'pcs', 'PCS-英博', 440, 380, { emuId: 'emu2', name: 'PCS-02' }),
+        at('p1', 'pcs', 'PCS-英博', 260, 380, { emuId: 'emu1', name: 'PCS-01' })
+      ],
+      edges: []
+    }
+    const layout = buildTopologyMainLineLayout(topology, [])
+
+    assert.equal(layout.units.length, 4)
+    assert.deepEqual(layout.units.map(u => u.emu?.id), ['emu1', 'emu2', 'emu3', 'emu4'])
+    assert.deepEqual(layout.units.map(u => u.unitIndex), [0, 1, 2, 3])
+    assert.deepEqual(layout.units.map(u => u.pcsNums[0]), [1, 2, 3, 4])
+    assert.deepEqual(layout.units.map(u => u.cards.find(c => c.tone === 'pcs').num), [1, 2, 3, 4])
+    assert.deepEqual(layout.units.map(u => u.cards.find(c => c.tone === 'pcs').displayName),
+      ['PCS-英博', 'PCS-英博', 'PCS-英博', 'PCS-英博'])
+    assert.deepEqual(layout.units.map(u => u.cards.find(c => c.tone === 'pcs').deviceName),
+      ['PCS-01', 'PCS-02', 'PCS-03', 'PCS-04'])
+    assert.deepEqual(layout.units.map(u => u.cards.find(c => c.tone === 'pcs').title),
+      ['PCS-英博', 'PCS-英博', 'PCS-英博', 'PCS-英博'])
   })
 
   it('omits lv bus when only one pv feeder hangs below', () => {
