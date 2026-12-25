@@ -120,7 +120,7 @@
 - `POST /api/sts/{id}/open|reset|trip`；
 - `POST /api/sts/{id}/auto-transfer`、`POST /api/sts/{id}/auto-retransfer`，请求体 `{"enabled":true|false}`。
 
-控制命令统一走 `DeviceControlFacade.Try*Sts` 并受 `ExternalControlGate` 限制。命令回执只说明受理，实际接通以 `GET /api/sts` 的设备快照为准；快照在读取时按当前设备状态重新计算归属，不等待下一步电气周期才反映断开。侧栏「STS 静态转换开关」页面（`/sts`）轮询显示每台支路的 A/B 合格与接载许可、当前供电、输出量、告警和四档档案，并可发起同样的命令。页面不创建支路，也不能写入 B 接载许可。
+控制命令统一走 `DeviceControlFacade.Try*Sts` 并受 `ExternalControlGate` 限制。命令回执只说明受理，实际接通以 `GET /api/sts` 的设备快照为准；快照在读取时按当前设备状态重新计算归属，不等待下一步电气周期才反映断开。状态查询提供每台支路的 A/B 合格与接载许可、当前供电、输出量、告警和四档档案；控制走 HTTP API、Modbus、CLI 或站级控制器，不再提供独立 STS 子菜单/控制页面。
 
 `esscmd` 控制入口：
 
@@ -168,6 +168,6 @@ esscmd sts <id> retransfer on|off
 - `EssSimulator.Tests/Protocol/StsModbusTests.cs`：点表地址与读写功能码、每支路端口计划、模拟量写出、脉冲自动复位、多命令优先级及通过门面改变物理通路。
 - `EssSimulator.Tests/Topology/StsTopologyIntegrationTests.cs`：组态模板、同档母线选项、合法 35 kV overlay 转换、多台排序、非法配置拒绝及无 STS 工程不变。
 - `EssSimulator.Tests/Sts/StsDieselIslandIntegrationTests.cs`：柴发 B 区自动注册接载许可、主断隔离后 A→B 转移、容量不足拒绝 B、V/f 母线及有功账本；B 路带载后柴发过载先切可调岛负荷、仍不足自动退出 B 并在 A 恢复后回切。
-- `Web/src/views/StsView.vue`：状态/档案页面；`cd Web && npm run build` 已通过。
+- `cd Web && npm test && npm run build`：验证前端主接线/状态呈现与构建；原独立 STS 控制页面已移除。
 
 本环境 `dotnet test` 的 VSTest testhost 在启动时因父进程句柄访问被拒（Win32 错误 5）无法运行；同一编译产物已用 xUnit 控制台 runner 跑通上述 STS 测试。全量测试与平台验证需在可运行 VSTest 的环境补跑。

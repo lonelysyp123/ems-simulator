@@ -114,13 +114,13 @@ SOC 在每个周期后钳制在配置窗口内，可用功率同时受当前剩�
 - `storages[]`：每台 PCS 的 SOC、能量、充放功率、是否允许/正在构网
 - `netExchangeActivePowerKw/netExchangeReactivePowerKvar`：相对 STS 输入侧的有符号净需求；本地孤岛时为 0
 
-`allocation.sourceA/sourceB` 是实际回写到径向母线的贡献（反送可为负）；输出侧构网时 `allocation.output` 为本地供出，不再把未供负载误记为 0。`/api/sts` 状态页同步显示这些字段。
+`allocation.sourceA/sourceB` 是实际回写到径向母线的贡献（反送可为负）；输出侧构网时 `allocation.output` 为本地供出，不再把未供负载误记为 0。这些字段通过 `/api/sts` 与运行日志返回；界面不再提供专用 STS 子菜单或状态页。
 
 ## 5. 主要代码与测试
 
 - 配置：`Configuration/StsProtectedOutputConfig.cs`、`Configuration/StsBranchRuntimeConfig.cs`
 - 运行时：`EssDeviceSimModel/Propagation/StsProtectedOutputNetwork.cs`、`StsProtectedLoadBranch.cs`
 - 组态：`Web/Topology/TopologyStsConnections.cs`、`TopologyStsOutputAssets.cs`、`TopologyRuntimeConverter.cs`
-- 运行页：`Web/src/views/StsView.vue`；主接线卡片：`Web/src/components/topology/topologyMainLineLayout.js`
+- 主接线卡片：`Web/src/components/topology/topologyMainLineLayout.js`；STS 受保护网络状态通过 `GET /api/sts` 查询。
 - 测试：`EssSimulator.Tests/Sts/StsProtectedOutputNetworkTests.cs` 覆盖电网失电后本地构网带载、SOC 限制与未供电、无构网许可失电、PV+储能+负荷并网/离网、PV 充电/限发、反送开关、A/B 任意一侧供电与自动回并。
 - `EssSimulator.Tests/Topology/StsTopologyIntegrationTests.cs` 覆盖专用输出母线混接 PV/PCS/负荷、现代光伏 `pvu` 专用箱变折叠及非法母线接线拒绝。
