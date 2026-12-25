@@ -222,14 +222,16 @@ public class TopologyRuntimeApplyTests
     }
 
     [Fact]
-    public void ConvertForApply_rejects_multi_pcc_meter()
+    public void ConvertForApply_accepts_legacy_multi_pcc_flags_as_plain_meters()
     {
         var project = TopologyScaffold.BuildRadial(1);
         var extra = Node("m2", "ac_meter", "第二PCC", new Dictionary<string, object?> { ["isPccMeter"] = true });
         project.Nodes.Add(extra);
         var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
-        Assert.Null(overlay);
-        Assert.Equal("MULTI_PCC_METER", validation.Code);
+        Assert.True(validation.Ok, validation.Message);
+        Assert.NotNull(overlay);
+        // 未接线电表不进入运行时；旧 isPccMeter 字段不再影响校验或并网点判定。
+        Assert.Single(overlay!.Meter!.Meters);
     }
 
     internal static TopologyProject TwoEmuSplitPlant()

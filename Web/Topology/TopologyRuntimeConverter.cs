@@ -168,46 +168,75 @@ namespace EssSimulator.Web.Topology
                 overlay.Notes.Add("组态无站用主变：主断下游直接接到站用母线");
             }
 
-            var meter = project.Nodes.FirstOrDefault(n =>
-                           n.TemplateId == "ac_meter" && TopologyParamHelper.GetBool(n.Parameters, "isPccMeter"))
-                       ?? project.Nodes.FirstOrDefault(n => n.TemplateId == "ac_meter");
-            if (meter != null)
+            // 三相电表一律是只读测量设备：全部进入运行时，各自采样所接运行时母线、各自生成从站；
+            // 不再读取 isPccMeter / emuId / groupId 等绑定字段。
+            // 并网点摘要（PccMeter / simEm）只按接线位置自动推导，不暴露为用户配置。
+            const double PtSecondaryV = 100;
+            const double CtSecondaryA = 5;
+            var meterConfigs = new List<MeterInstanceConfig>();
+            int meterIndex = 0;
+            var orderedMeters = project.Nodes
+                .Where(n => n.TemplateId == "ac_meter")
+                .OrderBy(n => n.Y).ThenBy(n => n.X).ThenBy(n => n.Id, StringComparer.Ordinal)
+                .ToList();
+            foreach (var meterNode in orderedMeters)
             {
-                // 组态三拐角只建模一次侧；二次额定固定 PT 100V / CT 5A（行业常见二次值）
-                const double PtSecondaryV = 100;
-                const double CtSecondaryA = 5;
-                double ptPri = TopologyParamHelper.GetDouble(meter.Parameters, "ptPrimaryVoltage", 220000);
-                double ctPri = TopologyParamHelper.GetDouble(meter.Parameters, "ctPrimaryCurrent", 2000);
-                string sourceBusId = TopologyElectricalMapper.ResolveMeterSourceBusId(project, meter)
-                    ?? RuntimeBusIds.AfterMainBreaker;
-                string? busLabel = TopologyElectricalMapper.FindConnectedAcBus(project, meter.Id)?.Label;
-                var pccDirection = ParseMeterDirection(meter);
-                overlay.Meter = new MeterConfig
+                string? sourceBusId = TopologyElectricalMapper.ResolveMeterSourceBusId(project, meterNode);
+                string meterLabel = NodeDisplayName(meterNode) ?? meterNode.Id;
+                var connectedBus = TopologyElectricalMapper.FindConnectedAcBus(project, meterNode.Id);
+                if (string.IsNullOrWhiteSpace(sourceBusId))
                 {
-                    PccMeter = new MeterInstanceConfig
+                    overlay.Notes.Add($"电表「{meterLabel}」未接入可解析的 AC 母线，未生成运行时电表/从站");
+                    continue;
+                }
+
+                meterIndex++;
+                double ptPri = TopologyParamHelper.GetDouble(meterNode.Parameters, "ptPrimaryVoltage", 220000);
+                double ctPri = TopologyParamHelper.GetDouble(meterNode.Parameters, "ctPrimaryCurrent", 2000);
+                var direction = ParseMeterDirection(meterNode);
+                var cfg = new MeterInstanceConfig
+                {
+                    NodeId = meterNode.Id,
+                    Index = meterIndex,
+                    Name = meterLabel,
+                    MountDescription = connectedBus == null
+                        ? $"组态电表「{meterLabel}」→ {sourceBusId}"
+                        : $"组态电表「{meterLabel}」接「{connectedBus.Label}」→ {sourceBusId}",
+                    ReportedQuantity = MeterReportedQuantity.Primary,
+                    Direction = direction,
+                    AccuracyClass = TopologyParamHelper.GetString(meterNode.Parameters, "accuracyClass", "0.2S"),
+                    SourceBusId = sourceBusId,
+                    SourceTopologyBusId = connectedBus?.Id,
+                    Pt = new PtConfig
                     {
-                        MountDescription = busLabel == null
-                            ? $"组态 PCC 电表抽头 {sourceBusId}"
-                            : $"组态 PCC 电表「{meter.Label}」接「{busLabel}」→ {sourceBusId}",
-                        ReportedQuantity = MeterReportedQuantity.Primary,
-                        Direction = pccDirection,
-                        AccuracyClass = TopologyParamHelper.GetString(meter.Parameters, "accuracyClass", "0.2S"),
-                        SourceBusId = sourceBusId,
-                        Pt = new PtConfig
-                        {
-                            PrimaryLineVoltageV = ptPri,
-                            SecondaryLineVoltageV = PtSecondaryV,
-                            Connection = ThreePhaseConnection.Star
-                        },
-                        Ct = new CtConfig
-                        {
-                            PrimaryCurrentA = ctPri,
-                            SecondaryCurrentA = CtSecondaryA
-                        }
+                        PrimaryLineVoltageV = ptPri,
+                        SecondaryLineVoltageV = PtSecondaryV,
+                        Connection = ThreePhaseConnection.Star
+                    },
+                    Ct = new CtConfig
+                    {
+                        PrimaryCurrentA = ctPri,
+                        SecondaryCurrentA = CtSecondaryA
                     }
                 };
-                overlay.Notes.Add($"电表抽头 {sourceBusId} · {ptPri / 1000:0.#} kV / {ctPri:0.#} A（二次固定 {PtSecondaryV:0}V / {CtSecondaryA:0}A）"
-                    + $" · 方向 {(pccDirection == MeterDirection.Reverse ? "反向" : "正向")}");
+                meterConfigs.Add(cfg);
+                overlay.Notes.Add($"电表「{meterLabel}」→ {sourceBusId} · {ptPri / 1000:0.#} kV / {ctPri:0.#} A（二次固定 {PtSecondaryV:0}V / {CtSecondaryA:0}A）"
+                    + $" · 方向 {(direction == MeterDirection.Reverse ? "反向" : "正向")}");
+            }
+
+            overlay.Meter = new MeterConfig
+            {
+                Meters = meterConfigs
+            };
+            var autoPcc = meterConfigs.FirstOrDefault(m =>
+                    string.Equals(m.SourceBusId, RuntimeBusIds.AfterMainBreaker, StringComparison.Ordinal))
+                ?? meterConfigs.FirstOrDefault(m =>
+                    string.Equals(m.SourceBusId, RuntimeBusIds.Grid, StringComparison.Ordinal));
+            if (autoPcc != null)
+            {
+                // 深拷贝，PccMeter 与 Meters 中的独立表计互不共享可变配置。
+                overlay.Meter.PccMeter = CloneMeterInstance(autoPcc);
+                overlay.Notes.Add($"系统并网点表自动取「{autoPcc.Name}」（{autoPcc.SourceBusId}），用于主接线摘要与旧 simEm");
             }
 
             // 单元变取首个 EMU 参数；若该 EMU 有双耳箱变则用其电压/容量
@@ -373,25 +402,18 @@ namespace EssSimulator.Web.Topology
                     Name = string.IsNullOrWhiteSpace(emu.Label) ? $"Unit-{unitIndex}" : emu.Label
                 };
 
-                // 单元断路器/电表：按 emuId 归入本单元的组态节点（排除组级绑定；各至多 1 台，保存校验已保证）
+                // 单元断路器仍按 emuId 归入本单元（排除组级绑定；至多 1 台，保存校验已保证）。
+                // 电表已解耦为独立只读表计，不再产生单元表镜像。
                 var unitBreaker = project.Nodes.FirstOrDefault(n =>
                     n.TemplateId == "ac_breaker" &&
                     TopologyParamHelper.GetString(n.Parameters, "emuId") == emu.Id &&
                     string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(n.Parameters, "groupId")));
-                var unitMeter = project.Nodes.FirstOrDefault(n =>
-                    n.TemplateId == "ac_meter" &&
-                    TopologyParamHelper.GetString(n.Parameters, "emuId") == emu.Id &&
-                    string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(n.Parameters, "groupId")));
                 unit.HasUnitBreaker = unitBreaker != null;
                 unit.UnitBreakerName = NodeDisplayName(unitBreaker);
-                unit.HasUnitMeter = unitMeter != null;
-                unit.UnitMeterName = NodeDisplayName(unitMeter);
-                unit.UnitMeterSourceBusId = unitMeter == null
-                    ? null
-                    : TopologyElectricalMapper.ResolveMeterSourceBusId(project, unitMeter);
-                unit.UnitMeterDirection = unitMeter == null
-                    ? MeterDirection.Forward
-                    : ParseMeterDirection(unitMeter);
+                unit.HasUnitMeter = false;
+                unit.UnitMeterName = null;
+                unit.UnitMeterSourceBusId = null;
+                unit.UnitMeterDirection = MeterDirection.Forward;
 
                 var runtimePcs = PcsInRuntimeOrder(project, emu, group.Pcs);
 
@@ -416,14 +438,7 @@ namespace EssSimulator.Web.Topology
                         };
                         var groupBreaker = project.Nodes.FirstOrDefault(n =>
                             n.TemplateId == "ac_breaker" && TopologyParamHelper.GetString(n.Parameters, "groupId") == groupNode.Id);
-                        var groupMeters = project.Nodes
-                            .Where(n => n.TemplateId == "ac_meter" && TopologyParamHelper.GetString(n.Parameters, "groupId") == groupNode.Id)
-                            .Select(n => (Name: NodeDisplayName(n), Direction: ParseMeterDirection(n)))
-                            .Where(m => !string.IsNullOrWhiteSpace(m.Name))
-                            .ToList();
                         groupCfg.BreakerName = NodeDisplayName(groupBreaker);
-                        groupCfg.MeterNames = groupMeters.Select(m => m.Name!).ToList();
-                        groupCfg.MeterDirections = groupMeters.Select(m => m.Direction).ToList();
 
                         foreach (var pcs in runtimePcs.Where(p =>
                             TopologyParamHelper.GetString(p.Parameters, "groupId") == groupNode.Id))
@@ -498,7 +513,7 @@ namespace EssSimulator.Web.Topology
                     ? $" · 分组×{unit.Groups.Count}（{string.Join("、", unit.Groups.Select(g => $"{g.Name}: 支路×{g.PcsCount}"))}）"
                     : string.Empty;
                 overlay.Notes.Add($"{unit.Name}: 支路×{unit.Pcs.Count + unit.Groups.Sum(g => g.Pcs.Count)} · BMS×{linkedBms}（每条支路对齐 1 路 BMS，未连线时用默认补齐）"
-                    + $" · 单元断路器：{unit.UnitBreakerName ?? "未绑定"} · 单元电表：{unit.UnitMeterName ?? "未绑定"}{groupSummary}");
+                    + $" · 单元断路器：{unit.UnitBreakerName ?? "未绑定"}{groupSummary}");
             }
 
             // 无 PCS 归入的 EMU 节点不生成单元，仅提示
@@ -663,6 +678,31 @@ namespace EssSimulator.Web.Topology
                 ? direction
                 : MeterDirection.Forward;
         }
+
+        private static MeterInstanceConfig CloneMeterInstance(MeterInstanceConfig source) => new()
+        {
+            NodeId = source.NodeId,
+            Index = source.Index,
+            Name = source.Name,
+            MountDescription = source.MountDescription,
+            ReportedQuantity = source.ReportedQuantity,
+            Direction = source.Direction,
+            BurdenVa = source.BurdenVa,
+            AccuracyClass = source.AccuracyClass,
+            SourceBusId = source.SourceBusId,
+            SourceTopologyBusId = source.SourceTopologyBusId,
+            Pt = new PtConfig
+            {
+                PrimaryLineVoltageV = source.Pt.PrimaryLineVoltageV,
+                SecondaryLineVoltageV = source.Pt.SecondaryLineVoltageV,
+                Connection = source.Pt.Connection
+            },
+            Ct = new CtConfig
+            {
+                PrimaryCurrentA = source.Ct.PrimaryCurrentA,
+                SecondaryCurrentA = source.Ct.SecondaryCurrentA
+            }
+        };
 
         private static string? NodeDisplayName(TopologyNode? node)
         {

@@ -1094,7 +1094,6 @@ function collectSldNodeIds(sld) {
     for (const b of u.bmsNodes || []) add(b.id)
     add(u.dcBus?.id)
     add(u.unitBreakerNode?.id)
-    add(u.unitMeterNode?.id)
   }
   return ids
 }

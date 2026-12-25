@@ -588,7 +588,7 @@ const groupOptionsForSelected = computed(() => {
 const emuBoundView = computed(() => {
   const n = selectedNode.value
   if (!n || n.templateId !== 'emu') return null
-  const roles = [['pcs', 'PCS'], ['ac_breaker', '断路器'], ['ac_meter', '电表'], ['transformer', '变压器'], ['split_transformer', '双耳变压器']]
+  const roles = [['pcs', 'PCS'], ['ac_breaker', '断路器'], ['transformer', '变压器'], ['split_transformer', '双耳变压器']]
   const unitRows = roles.map(([tid, role]) => ({
     role,
     nodes: project.nodes.filter(x => x.templateId === tid && x.parameters?.emuId === n.id && !x.parameters?.groupId)
@@ -883,12 +883,6 @@ function onBoolParamChange(key, value) {
     for (const n of project.nodes) {
       if (n.templateId === 'ac_breaker' && n.id !== selectedNode.value.id)
         n.parameters.isMainBreaker = false
-    }
-  }
-  if (key === 'isPccMeter' && value) {
-    for (const n of project.nodes) {
-      if (n.templateId === 'ac_meter' && n.id !== selectedNode.value.id)
-        n.parameters.isPccMeter = false
     }
   }
   clearValidation()

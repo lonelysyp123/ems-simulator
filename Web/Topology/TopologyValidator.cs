@@ -1092,7 +1092,8 @@ namespace EssSimulator.Web.Topology
         }
 
         /// <summary>
-        /// 保存工程：先查电网/主断/并网点电表，再按画布从上到下回放连线套用电气规则，遇到第一处问题即中断。
+        /// 保存工程：先查电网/主断，再按画布从上到下回放连线套用电气规则，遇到第一处问题即中断。
+        /// 电表为只读测量设备：不要求/不允许用户绑定到并网点或 EMU 分组，任何数量均合法。
         /// </summary>
         public static TopologyValidationResult ValidateProjectForSave(TopologyProject project)
         {
@@ -1124,23 +1125,6 @@ namespace EssSimulator.Web.Topology
                 details.Add($"当前主断路器：{string.Join("、", mainBreakers.Select(n => n.Label))}");
                 return Fail("MULTI_MAIN_BREAKER", "主断路器有且只能有一个",
                     details: details, problemNodeIds: mainBreakers.Select(n => n.Id).ToList());
-            }
-
-            var pccMeters = project.Nodes
-                .Where(n => n.TemplateId == "ac_meter" && TopologyParamHelper.GetBool(n.Parameters, "isPccMeter"))
-                .ToList();
-            if (pccMeters.Count == 0)
-            {
-                var meters = project.Nodes.Where(n => n.TemplateId == "ac_meter").Select(n => n.Id).ToList();
-                details.Add("未指定并网点电表（请在三相电表属性中勾选「作为并网点电表」）");
-                return Fail("NEED_PCC_METER", "须指定有且仅有一个并网点电表",
-                    details: details, problemNodeIds: meters);
-            }
-            if (pccMeters.Count > 1)
-            {
-                details.Add($"当前并网点电表：{string.Join("、", pccMeters.Select(n => n.Label))}");
-                return Fail("MULTI_PCC_METER", "并网点电表有且只能有一个",
-                    details: details, problemNodeIds: pccMeters.Select(n => n.Id).ToList());
             }
 
             var dieselCheck = ValidateDieselGeneratorNodes(project);
@@ -1244,7 +1228,7 @@ namespace EssSimulator.Web.Topology
                 {
                     $"电网：{grids[0].Label}",
                     $"主断路器：{mainBreakers[0].Label}",
-                    $"并网点电表：{pccMeters[0].Label}"
+                    $"三相电表：共 {project.Nodes.Count(n => n.TemplateId == "ac_meter")} 块（只读测量，无需绑定）"
                 }
             };
         }
@@ -1258,8 +1242,7 @@ namespace EssSimulator.Web.Topology
         {
             foreach (var (templateId, deviceLabel, dupCode) in new[]
             {
-                ("ac_breaker", "断路器", "EMU_BREAKER_DUPLICATE"),
-                ("ac_meter", "电表", "EMU_METER_DUPLICATE")
+                ("ac_breaker", "断路器", "EMU_BREAKER_DUPLICATE")
             })
             {
                 var bound = project.Nodes
@@ -1420,7 +1403,7 @@ namespace EssSimulator.Web.Topology
         /// <summary>
         /// EMU 分组绑定校验：已选 groupId 的设备须指向存在的分组（GROUP_UNASSIGNED），
         /// 分组所属 EMU 须有效且与设备自身 emuId 一致（GROUP_EMU_MISMATCH），
-        /// 每个分组下断路器至多 1 台（EMU_GROUP_BREAKER_DUPLICATE），电表/变压器不限台数。
+        /// 每个分组下断路器至多 1 台（EMU_GROUP_BREAKER_DUPLICATE），变压器不限台数。
         /// 无分组的工程全部规则退化通过。校验通过返回 null。
         /// </summary>
         private static TopologyValidationResult? ValidateEmuGroupBindings(
@@ -1434,7 +1417,7 @@ namespace EssSimulator.Web.Topology
                 StringComparer.Ordinal);
 
             var bound = project.Nodes
-                .Where(n => n.TemplateId is "pcs" or "ac_breaker" or "ac_meter" or "transformer"
+                .Where(n => n.TemplateId is "pcs" or "ac_breaker" or "transformer"
                     or "split_transformer")
                 .Where(n => !string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(n.Parameters, "groupId")))
                 .ToList();

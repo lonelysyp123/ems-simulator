@@ -189,6 +189,7 @@ namespace EssSimulator.Protocol.Modbus
                         RackCount = entry.RackCount,
                         PvUnitId = entry.PvUnitId,
                         InverterIndex0 = entry.InverterIndex0,
+                        MeterIndex = entry.MeterIndex,
                         Label = entry.Label,
                         DefaultPort = entry.DefaultPort,
                         DefaultSlaveId = entry.DefaultSlaveId,
@@ -365,7 +366,8 @@ namespace EssSimulator.Protocol.Modbus
                     loaded[entry.Name] = entry.Type == ProtocolDeviceType.Lc
                         ? ModbusPointMap.ForLocalControl(entry.Name, entry.LcGroupCount)
                         : new ModbusPointMap(entry.PointMapFile, entry.Name, entry.RackCount,
-                            pvDeviceIdOverride: entry.PvUnitId, inverterIndex: entry.InverterIndex0);
+                            pvDeviceIdOverride: entry.PvUnitId, inverterIndex: entry.InverterIndex0,
+                            meterRoot: entry.MeterIndex is int meterIndex ? $"meter{meterIndex}" : null);
                 }
                 catch (Exception ex)
                 {
@@ -443,6 +445,7 @@ namespace EssSimulator.Protocol.Modbus
         public int RackCount { get; set; }
         public int? PvUnitId { get; set; }
         public int? InverterIndex0 { get; set; }
+        public int? MeterIndex { get; set; }
         /// <summary>中压断路器标签。其它设备为空。</summary>
         public string Label { get; set; } = "";
         public int DefaultPort { get; set; }

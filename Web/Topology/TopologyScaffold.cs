@@ -35,7 +35,7 @@ namespace EssSimulator.Web.Topology
             var busHv = Add(project, "ac_bus", "220kV母线", cx - 50, 280,
                 new Dictionary<string, object?> { ["name"] = "220kV母线", ["nominalVoltage"] = 220000d });
             var meter = Add(project, "ac_meter", "并网点电表", cx + 200, 300,
-                new Dictionary<string, object?> { ["isPccMeter"] = true, ["ptPrimaryVoltage"] = 220000d });
+                new Dictionary<string, object?> { ["ptPrimaryVoltage"] = 220000d });
             var xfmr = Add(project, "transformer", "主变压器", cx - 10, 380,
                 new Dictionary<string, object?>
                 {

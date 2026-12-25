@@ -109,4 +109,71 @@ public class MeterBusSamplerTests
         Assert.Equal(0, unknown.LineCurrentA);
         Assert.NotEqual(after.LineVoltageV, unknown.LineVoltageV);
     }
+
+    [Fact]
+    public void PlantEngine_samples_each_topology_meter_independently_from_its_source_bus()
+    {
+        var cfg = new SimulatorConfig
+        {
+            Devices =
+            {
+                new EssUnitConfig
+                {
+                    Pcs =
+                    {
+                        new EssSimulator.Configuration.PcsDeviceConfig(),
+                        new EssSimulator.Configuration.PcsDeviceConfig()
+                    }
+                }
+            }
+        };
+        using var ess = new EnergyStorageSystem(
+            cfg,
+            new PcsPhysicalConfig { AcVoltageNominal = 690 },
+            new TransformerConfig(),
+            new UnitTransformerConfig(),
+            new LoadConfig(),
+            new PccConfig(),
+            new MeterConfig
+            {
+                PccMeter = new MeterInstanceConfig { SourceBusId = RuntimeBusIds.AfterMainBreaker },
+                Meters =
+                {
+                    new MeterInstanceConfig
+                    {
+                        NodeId = "m220", Index = 1, Name = "220kV表",
+                        SourceBusId = RuntimeBusIds.AfterMainBreaker
+                    },
+                    new MeterInstanceConfig
+                    {
+                        NodeId = "m35", Index = 2, Name = "35kV表",
+                        SourceBusId = RuntimeBusIds.Station35,
+                        Direction = MeterDirection.Reverse
+                    }
+                }
+            });
+        ess.SetMainBreakerClosed(true);
+        var step = TimeSpan.FromMilliseconds(200);
+        ess.PlantEngine.Step(DateTime.UtcNow, step, step);
+
+        Assert.Equal(2, ess.ElectricalNetwork.Meters.Count);
+        var m220 = ess.ElectricalNetwork.Meters[0];
+        var m35 = ess.ElectricalNetwork.Meters[1];
+        Assert.InRange(m220.Telemetry.Primary.LineVoltageV, 210_000, 230_000);
+        Assert.InRange(m35.Telemetry.Primary.LineVoltageV, 33_000, 37_000);
+        Assert.NotEqual(m220.Telemetry.Primary.LineVoltageV, m35.Telemetry.Primary.LineVoltageV);
+
+        var em220 = new EmData();
+        EmMapper.MapMeterToEmData(m220, em220);
+        Assert.InRange(em220.LineVoltageAB, 210_000, 230_000);
+        Assert.Equal(50, em220.Frequency, 1);
+
+        // Reverse 方向只翻转电表读数，不改变母线实际电压。
+        Assert.True(m35.Telemetry.Primary.ActivePowerKw <= 0
+            || m35.Telemetry.Primary.LineCurrentA <= 0
+            || m35.Telemetry.Primary.ReactivePowerKvar <= 0);
+        var em35 = new EmData();
+        EmMapper.MapMeterToEmData(m35, em35);
+        Assert.InRange(em35.LineVoltageAB, 33_000, 37_000);
+    }
 }

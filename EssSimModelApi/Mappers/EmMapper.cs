@@ -1,4 +1,5 @@
 using EssSimulator.EssDeviceSimModel;
+using EssSimulator.EssDeviceSimModel.Devices;
 using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.EssSimModelApi.ElectricMeter;
 
@@ -13,6 +14,24 @@ namespace EssSimulator.EssSimModelApi.Mappers
             ref double forwardKWh, ref double reverseKWh)
         {
             var meter = ess.ElectricalNetwork.PccMeter;
+            MapMeterCore(meter, emData, ess.ElectricalNetwork.SystemFrequencyHz, ref forwardKWh, ref reverseKWh);
+        }
+
+        /// <summary>
+        /// 将任意一块运行时电表快照映射到对应从站的 EmData（em.csv 点表根对象）。
+        /// 电表方向/PT/CT 已由 <see cref="MeterSimulator.SampleFrom"/> 折算到 Telemetry.Primary。
+        /// </summary>
+        public static void MapMeterToEmData(MeterSimulator meter, EmData emData)
+        {
+            double forwardKWh = 0;
+            double reverseKWh = 0;
+            double frequency = meter.Telemetry.Primary.FrequencyHz;
+            MapMeterCore(meter, emData, frequency, ref forwardKWh, ref reverseKWh);
+        }
+
+        private static void MapMeterCore(MeterSimulator meter, EmData emData, double frequencyHz,
+            ref double forwardKWh, ref double reverseKWh)
+        {
             var tel = meter.Telemetry;
             var primary = tel.Primary;
 
@@ -41,7 +60,7 @@ namespace EssSimulator.EssSimModelApi.Mappers
             emData.TotalApparentPower = (float)totalS;
             emData.PowerFactor = (float)pf;
 
-            emData.Frequency = (float)ess.ElectricalNetwork.SystemFrequencyHz;
+            emData.Frequency = (float)frequencyHz;
 
             forwardKWh = tel.ForwardActiveEnergyKwh;
             reverseKWh = tel.ReverseActiveEnergyKwh;

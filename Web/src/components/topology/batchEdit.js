@@ -2,7 +2,8 @@
 
 export const LIBRARY_STRIP_KEYS = ['emuId', 'groupId']
 
-export const ASSIGNABLE_TEMPLATES = new Set(['pcs', 'ac_breaker', 'ac_meter', 'transformer', 'split_transformer'])
+// 电表是只读测量设备，不参与 EMU/分组归属；可归属设备仅保留功率/开关/变压器类。
+export const ASSIGNABLE_TEMPLATES = new Set(['pcs', 'ac_breaker', 'transformer', 'split_transformer'])
 
 export const VIRTUAL_TEMPLATES = new Set(['emu', 'emu_group'])
 

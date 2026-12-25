@@ -261,7 +261,7 @@ namespace EssSimulator.Web.Topology
             Id = "ac_meter",
             Name = "三相电表",
             Category = "测量",
-            Description = "上方三个拐角为一次侧统一测量抽头（同时含 PT/CT）：接母线 A/B/C 即可。二次侧（PT 100V / CT 5A）由仿真固定，组态无需填写。属性「计量方向」选反向时，电流、功率、功率因数及正/反向电能累计整体取反（模拟 CT 极性接反），不改变实际潮流。",
+            Description = "只读测量设备：上方三个拐角为一次侧统一测量抽头（同时含 PT/CT），接母线 A/B/C 即可，不参与潮流与控制，无需绑定到 EMU 或分组。每块表在运行时独立采样所接母线，并生成自己的 Modbus 从站 simMeterN（默认端口从 3001 起）。二次侧（PT 100V / CT 5A）由仿真固定。属性「计量方向」选反向时，电流、功率、功率因数及正/反向电能累计整体取反（模拟 CT 极性接反），不改变实际潮流。",
             IsVoltageSource = false,
             Ports =
             {
@@ -286,18 +286,14 @@ namespace EssSimulator.Web.Topology
                         new() { Value = "Reverse", Label = "反向（电流/功率取反）" }
                     },
                     Description = "反向等价于 CT 极性接反：电流、有功/无功、功率因数及正/反向电能累计一起取反；不改变电站实际潮流"
-                },
-                new() { Key = "isPccMeter", Label = "作为并网点电表", Type = "boolean", Description = "勾选后与电站概览电表数据绑定；全工程有且仅能指定一个" },
-                new() { Key = "emuId", Label = "所属 EMU 储能单元", Type = "emu_select", Description = "可选；选择后本电表归入该 EMU 虚拟单元，作为其单元电表；每个 EMU 至多 1 台" },
-                new() { Key = "groupId", Label = "所属 EMU 分组", Type = "group_select", Description = "可选；选择后本电表归入该 EMU 分组（须先选所属 EMU），作为组级电表协议镜像；每个分组可绑定多台" }
+                }
             },
             DefaultParameters = new Dictionary<string, object?>
             {
                 ["ptPrimaryVoltage"] = 220000d,
                 ["ctPrimaryCurrent"] = 2000d,
                 ["accuracyClass"] = "0.2S",
-                ["direction"] = "Forward",
-                ["isPccMeter"] = false
+                ["direction"] = "Forward"
             }
         };
 

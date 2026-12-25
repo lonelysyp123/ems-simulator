@@ -207,7 +207,6 @@ function framesForWinding(graph, xfmr, attachments, fromNodeId, visitedBuses, vi
     const neighbors = busNode ? new Set(neighborsOf(graph.adj, busNode.id)) : new Set()
     for (const att of [...feeders, ...taps]) {
       if (neighbors.has(att.node.id)) continue
-      if (att.node.templateId === 'ac_meter' && paramStr(att.node, 'emuId')) continue
       frame.hangs.push({ node: att.node, viaBreaker: att.viaBreaker || null })
     }
     if (buses.length === 1) {
@@ -236,7 +235,6 @@ function framesForWinding(graph, xfmr, attachments, fromNodeId, visitedBuses, vi
 
   const hangs = []
   for (const att of [...feeders, ...taps]) {
-    if (att.node.templateId === 'ac_meter' && paramStr(att.node, 'emuId')) continue
     hangs.push({ node: att.node, viaBreaker: att.viaBreaker || null })
   }
   const xfmrs = []
@@ -391,8 +389,6 @@ function buildBusFrame(graph, bus, incomingXfmrId, visitedBuses, visitedXfmrs) {
       continue
     }
     if (role === 'feeder' || role === 'tap' || role === 'unknown') {
-      // 已归入 EMU 的电表在单元框内绘制，不再作为母线挂件重复入图
-      if (n.templateId === 'ac_meter' && paramStr(n, 'emuId')) continue
       hangs.push({ node: n, viaBreaker: hop.viaBreaker || null })
     }
   }
@@ -690,7 +686,6 @@ function expandFeederUnit(opts) {
       return cand[0] || null
     }
     const unitBreakerNode = pickBound('ac_breaker') || seriesBreaker
-    const unitMeterNode = pickBound('ac_meter')
     // 该断路器若为母线分段断路器（两端皆母线），已按 tieBreaker 画在母线上：
     // 单元内不再重复绘制，仅保留 unitBreakerNode 作为实时遥信的绑定关系。
     // 母线—变压器支路上的串联断同理，已按 branchBreaker 画在变压器引线。
@@ -815,7 +810,6 @@ function expandFeederUnit(opts) {
         unitBreakerNode,
         unitBreakerOnBus,
         unitBreakerOnXfmr,
-        unitMeterNode,
         brkTop,
         brkMid,
         brkBottom,
@@ -1330,8 +1324,7 @@ export function buildTopologyMainLineLayout(topology) {
           x: tapX,
           y: yEquip,
           h: METER_H,
-          label: n.label || '电表',
-          isPcc: truthy(n.parameters?.isPccMeter)
+          label: n.label || '电表'
         })
       } else if (n.templateId === 'load') {
         scene.wires.push({ x1: tapX, y1: yBus, x2: tapX, y2: yBus + LINK_STUB })
@@ -1518,7 +1511,7 @@ export function buildTopologyMainLineLayout(topology) {
     ? feederBuses.every(b => b.omit)
     : unitLayouts.length <= 1
   const firstXfmr = scene.transformers[0] || null
-  const pccMeter = scene.meters.find(m => m.isPcc) || scene.meters[0] || null
+  const pccMeter = scene.meters[0] || null
   const mainBreakerNode = stemBreakers.find(b => b.isMain)?.node
     || nodes.find(n => n.templateId === 'ac_breaker' && truthy(n.parameters?.isMainBreaker))
     || null

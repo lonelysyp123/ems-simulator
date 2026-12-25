@@ -108,6 +108,20 @@ namespace EssSimulator
                     store.Register("simEm", em);
                     _manager.RegisterDevice(em, ProtocolDeviceType.Em, "em.csv");
 
+                    // 组态全部三相现场电表：每块表一个独立只读从站 simMeterN，默认端口从 3001 起。
+                    // 点表复用 em.csv，绑定根 em.* 替换为该表专属镜像 meter{N}.*。
+                    var meterConfigs = _cfg.Meters ?? new List<EssSimulator.EssDeviceSimModel.Model.MeterInstanceConfig>();
+                    for (int i = 0; i < meterConfigs.Count; i++)
+                    {
+                        string meterName = $"simMeter{i + 1}";
+                        var meter = new ModbusSimServer(
+                            "em.csv", 0, meterName,
+                            dataExchangeOptions: _dataExchange,
+                            meterRoot: $"meter{i + 1}");
+                        store.Register(meterName, meter);
+                        _manager.RegisterDevice(meter, ProtocolDeviceType.Meter, "em.csv");
+                    }
+
                     if (_cfg.EnableSvg)
                     {
                         var svg = new ModbusSimServer("svg.csv", 0, "simSvg", dataExchangeOptions: _dataExchange);
