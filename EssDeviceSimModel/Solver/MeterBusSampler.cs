@@ -46,6 +46,12 @@ namespace EssSimulator.EssDeviceSimModel.Solver
             double systemFrequencyHz)
         {
             double v = node.LineVoltageV;
+            if (busId == RuntimeBusIds.AfterMainBreaker && network.HasMultipleStationSections)
+            {
+                var total = SeriesCurrent(network, busId, mainClosed);
+                return Quantities(v, total.LineCurrentA, total.PhaseAngleDeg,
+                    v > 1.0 ? systemFrequencyHz : 0);
+            }
             double i = node.TotalLineCurrentA;
             double phi = node.TotalPhaseAngleDeg;
             if (i < 1e-9)
@@ -86,6 +92,13 @@ namespace EssSimulator.EssDeviceSimModel.Solver
 
             if (busId == RuntimeBusIds.Station35)
             {
+                if (network.HasMultipleStationSections)
+                {
+                    var raw = network.StationSections[0].Transformer.Secondary.Output.Ac?.Internal;
+                    if (raw != null)
+                        return Quantities(raw.LineVoltageV, raw.LineCurrentA, raw.PhaseAngleDeg,
+                            raw.LineVoltageV > 1.0 ? systemFrequencyHz : 0);
+                }
                 double v = network.StationBus35LineVoltageV;
                 var cur = network.MainTransformer.Secondary.Output.Ac?.Internal
                     ?? network.Load.Port.Output.Ac?.Internal
@@ -99,6 +112,16 @@ namespace EssSimulator.EssDeviceSimModel.Solver
                 var raw = unitQty;
                 return Quantities(raw.LineVoltageV, raw.LineCurrentA, raw.PhaseAngleDeg,
                     raw.LineVoltageV > 1.0 ? systemFrequencyHz : 0);
+            }
+
+            if (RuntimeBusIds.TryParseStationSection(busId, out int section)
+                && network.HasMultipleStationSections
+                && section >= 0 && section < network.StationSections.Count)
+            {
+                var raw = network.StationSections[section].Transformer.Secondary.Output.Ac?.Internal;
+                if (raw != null)
+                    return Quantities(raw.LineVoltageV, raw.LineCurrentA, raw.PhaseAngleDeg,
+                        raw.LineVoltageV > 1.0 ? systemFrequencyHz : 0);
             }
 
             _log.Error($"[MeterBusSampler] 未知母线 Id '{busId}'（无径向图），电表采样返回零");
@@ -118,6 +141,12 @@ namespace EssSimulator.EssDeviceSimModel.Solver
 
             if (busId == RuntimeBusIds.AfterMainBreaker)
             {
+                if (network.HasMultipleStationSections)
+                {
+                    if (!mainClosed)
+                        return new AcInternalQuantities();
+                    return network.MainBreaker.Secondary.Output.Ac?.Internal ?? new AcInternalQuantities();
+                }
                 if (!mainClosed)
                     return new AcInternalQuantities();
                 return network.HasMainTransformer
@@ -126,9 +155,23 @@ namespace EssSimulator.EssDeviceSimModel.Solver
             }
 
             if (busId == RuntimeBusIds.Station35)
+            {
+                if (network.HasMultipleStationSections
+                    && network.StationSections.Count > 0)
+                    return network.StationSections[0].Transformer.Secondary.Output.Ac?.Internal
+                        ?? new AcInternalQuantities();
                 return network.MainTransformer.Secondary.Output.Ac?.Internal
                     ?? network.Load.Port.Output.Ac?.Internal
                     ?? new AcInternalQuantities();
+            }
+
+            if (RuntimeBusIds.TryParseStationSection(busId, out int section)
+                && network.HasMultipleStationSections
+                && section >= 0 && section < network.StationSections.Count)
+            {
+                return network.StationSections[section].Transformer.Secondary.Output.Ac?.Internal
+                    ?? new AcInternalQuantities();
+            }
 
             return Unit690Port(network, busId) ?? new AcInternalQuantities();
         }

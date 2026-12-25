@@ -287,4 +287,65 @@ public class MainLineEnricherTests : SimulatorHostTestBase
         Assert.InRange(m35.LineVoltageV, 33_000, 37_000);
         Assert.Equal(35_000d / Math.Sqrt(3), m35.ThreePhase.PhaseAVoltage, 1);
     }
+
+    [Fact]
+    public void Build_exposes_each_station_section_and_its_transformer_flow()
+    {
+        var cfg = new SimulatorConfig
+        {
+            Devices =
+            {
+                new EssUnitConfig
+                {
+                    Name = "Unit-I", StationSectionIndex = 0,
+                    Pcs = { new EssSimulator.Configuration.PcsDeviceConfig() },
+                    Bms = { new BmsDeviceConfig() }
+                },
+                new EssUnitConfig
+                {
+                    Name = "Unit-II", StationSectionIndex = 1,
+                    Pcs = { new EssSimulator.Configuration.PcsDeviceConfig() },
+                    Bms = { new BmsDeviceConfig() }
+                }
+            },
+            StationSections =
+            {
+                new StationSectionRuntimeConfig
+                {
+                    Index = 0, Name = "主变1", BusId = RuntimeBusIds.Station35,
+                    Transformer = new TransformerConfig()
+                },
+                new StationSectionRuntimeConfig
+                {
+                    Index = 1, Name = "主变2", BusId = RuntimeBusIds.StationSection(1),
+                    Transformer = new TransformerConfig()
+                }
+            }
+        };
+        using var ess = new EnergyStorageSystem(
+            cfg,
+            new PcsPhysicalConfig { AcVoltageNominal = 690 },
+            new TransformerConfig(),
+            new UnitTransformerConfig(),
+            new LoadConfig(),
+            new PccConfig(),
+            new MeterConfig());
+        SimulatorHost.Instance.RegisterEss(ess);
+        ess.SetMainBreakerClosed(true);
+        var step = TimeSpan.FromMilliseconds(200);
+        ess.PlantEngine.Step(DateTime.UtcNow, step, step);
+
+        var vm = MainLineEnricher.Build(new MainLineSnapshot(), channelCountOverride: 1);
+
+        Assert.Equal(2, vm.StationSections.Count);
+        Assert.Equal(new[] { "主变1", "主变2" }, vm.StationSections.Select(s => s.Name).ToArray());
+        Assert.Equal(new[] { RuntimeBusIds.Station35, RuntimeBusIds.StationSection(1) },
+            vm.StationSections.Select(s => s.BusId).ToArray());
+        Assert.Equal(new[] { 1, 2 }, vm.StationSections.Select(s => s.Index).ToArray());
+        Assert.All(vm.StationSections, s =>
+        {
+            Assert.InRange(s.BusVoltageV, 33_000, 37_000);
+            Assert.InRange(s.SecondaryVoltageV, 33_000, 37_000);
+        });
+    }
 }

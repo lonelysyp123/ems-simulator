@@ -305,6 +305,8 @@ namespace EssSimulator
                             builder.Environment.ContentRootPath, topologyOverlay.SourceProjectId);
                     opt.Meters = topologyOverlay.Meter?.Meters?.ToList()
                         ?? new List<EssSimulator.EssDeviceSimModel.Model.MeterInstanceConfig>();
+                    opt.StationSections = topologyOverlay.StationSections?.ToList()
+                        ?? new List<StationSectionRuntimeConfig>();
                 }
 
                 Mw300EssStation.ApplyRuntimePolicy(opt.StationProfileId);
@@ -347,6 +349,7 @@ namespace EssSimulator
                         // 组态负载：有功仅消耗（≤0）
                         load.ActivePowerPlan = Math.Min(0, topologyOverlay.Load.ActivePowerPlan);
                         load.ReactivePowerPlan = topologyOverlay.Load.ReactivePowerPlan;
+                        load.SourceBusId = topologyOverlay.Load.SourceBusId ?? "";
                     });
                 }
             }

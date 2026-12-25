@@ -50,14 +50,41 @@ namespace EssSimulator.EssDeviceSimModel.Solver
                 Connection = ThreePhaseConnection.Star
             };
 
+            var stationSectionDefs = ResolveStationSectionDefs(simCfg, mainTransCfg);
+            bool multiStationSections = stationSectionDefs.Count > 1;
+            var unitSectionIndices = BuildUnitSectionIndices(simCfg, unitCount, stationSectionDefs.Count);
+
             var topology = BuildTopology(
-                unitCount, pccCfg, unitTransCfg, meterCfg.PccMeter.SourceBusId, mainTransCfg.Present);
+                unitCount, pccCfg, unitTransCfg, meterCfg.PccMeter.SourceBusId, mainTransCfg.Present,
+                stationSectionDefs, unitSectionIndices);
             var dcLinks = BuildDcLinks(unitCount, pcsPerUnit);
 
             var grid = new GridSimulator("grid", gridConfig);
             var mainBreaker = new BreakerSimulator("main_breaker", breakerCfg.Main);
-            var mainTransformer = externalMainTransformer
-                ?? TransformerDeviceFactory.Create("main_transformer", mainTransDeviceCfg);
+            var sectionRuntime = new List<StationSectionRuntime>();
+            TransformerDevice mainTransformer = null!;
+            for (int s = 0; s < stationSectionDefs.Count; s++)
+            {
+                var def = stationSectionDefs[s];
+                var xfCfg = s == 0 ? mainTransDeviceCfg : TransformerDeviceFactory.CreateConfig(def.Transformer);
+                string deviceId = s == 0 ? "main_transformer" : $"station_transformer_s{s + 1}";
+                var transformer = s == 0 && externalMainTransformer != null
+                    ? externalMainTransformer
+                    : TransformerDeviceFactory.Create(deviceId, xfCfg);
+                if (s == 0)
+                    mainTransformer = transformer;
+                sectionRuntime.Add(new StationSectionRuntime
+                {
+                    Index = s,
+                    BusId = RuntimeBusIds.StationSection(s),
+                    Name = def.Name,
+                    TransformerNodeId = def.TransformerNodeId,
+                    TopologyBusId = def.TopologyBusId,
+                    Config = def.Transformer,
+                    Transformer = transformer
+                });
+            }
+
             var load = externalLoadDevice ?? new LoadDevice("load_35", loadDeviceCfg);
             var meter = externalPccMeter ?? new MeterSimulator("pcc_meter", meterCfg.PccMeter);
             var topologyMeters = new List<MeterSimulator>();
@@ -131,6 +158,10 @@ namespace EssSimulator.EssDeviceSimModel.Solver
                 Grid = grid,
                 MainBreaker = mainBreaker,
                 MainTransformer = mainTransformer,
+                StationSections = sectionRuntime,
+                UnitStationSectionIndices = unitSectionIndices,
+                PvStationSectionIndices = BuildPvSectionIndices(simCfg, stationSectionDefs.Count),
+                LoadSourceBusId = multiStationSections ? loadCfg.SourceBusId ?? "" : "",
                 Load = load,
                 PccMeter = meter,
                 Meters = topologyMeters,
@@ -155,7 +186,9 @@ namespace EssSimulator.EssDeviceSimModel.Solver
             PccConfig pccCfg,
             UnitTransformerConfig unitTransCfg,
             string? pccMeterSourceBusId,
-            bool hasMainTransformer)
+            bool hasMainTransformer,
+            IReadOnlyList<StationSectionRuntimeConfig> stationSections,
+            IReadOnlyList<int> unitSectionIndices)
         {
             var config = new ElectricalTopologyConfig
             {
@@ -209,16 +242,33 @@ namespace EssSimulator.EssDeviceSimModel.Solver
                 }
             };
 
+            for (int s = 1; s < stationSections.Count; s++)
+            {
+                double nominal = stationSections[s].Transformer.SecondaryVoltage > 1.0
+                    ? stationSections[s].Transformer.SecondaryVoltage
+                    : pccCfg.StationBusNominalLineVoltage;
+                config.Buses.Add(new BusDefinition
+                {
+                    Id = RuntimeBusIds.StationSection(s),
+                    NominalLineVoltageV = nominal,
+                    Connection = ThreePhaseConnection.Star,
+                    Description = stationSections[s].Name
+                });
+            }
+
             if (hasMainTransformer)
             {
-                config.SeriesLinks.Add(new SeriesLinkDefinition
+                for (int s = 0; s < stationSections.Count; s++)
                 {
-                    LinkId = "L_MAIN_XFMR",
-                    DeviceId = "main_transformer",
-                    DeviceKind = ElectricalDeviceKind.Transformer,
-                    UpstreamBusId = RuntimeBusIds.AfterMainBreaker,
-                    DownstreamBusId = RuntimeBusIds.Station35
-                });
+                    config.SeriesLinks.Add(new SeriesLinkDefinition
+                    {
+                        LinkId = s == 0 ? "L_MAIN_XFMR" : $"L_STATION_XFMR_{s + 1}",
+                        DeviceId = s == 0 ? "main_transformer" : $"station_transformer_s{s + 1}",
+                        DeviceKind = ElectricalDeviceKind.Transformer,
+                        UpstreamBusId = RuntimeBusIds.AfterMainBreaker,
+                        DownstreamBusId = RuntimeBusIds.StationSection(s)
+                    });
+                }
             }
 
             for (int u = 0; u < unitCount; u++)
@@ -243,7 +293,8 @@ namespace EssSimulator.EssDeviceSimModel.Solver
                     LinkId = $"L_UNIT{u}_BRK",
                     DeviceId = $"unit_breaker_u{u}",
                     DeviceKind = ElectricalDeviceKind.Breaker,
-                    UpstreamBusId = "BUS_35",
+                    UpstreamBusId = RuntimeBusIds.StationSection(
+                        u < unitSectionIndices.Count ? unitSectionIndices[u] : 0),
                     DownstreamBusId = $"BUS_35_U{u}"
                 });
 
@@ -258,6 +309,68 @@ namespace EssSimulator.EssDeviceSimModel.Solver
             }
 
             return ElectricalTopologyFactory.FromConfig(config);
+        }
+
+        private static List<StationSectionRuntimeConfig> ResolveStationSectionDefs(
+            SimulatorConfig simCfg, TransformerConfig mainTransCfg)
+        {
+            var configured = simCfg.StationSections ?? new List<StationSectionRuntimeConfig>();
+            if (configured.Count == 0)
+            {
+                return new List<StationSectionRuntimeConfig>
+                {
+                    new()
+                    {
+                        Index = 0,
+                        Name = "站用主变",
+                        BusId = RuntimeBusIds.Station35,
+                        Transformer = mainTransCfg
+                    }
+                };
+            }
+
+            var ordered = configured.OrderBy(s => s.Index).ToList();
+            var defs = new List<StationSectionRuntimeConfig>();
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                var src = ordered[i];
+                defs.Add(new StationSectionRuntimeConfig
+                {
+                    Index = i,
+                    Name = string.IsNullOrWhiteSpace(src.Name) ? $"站用分段 {i + 1}" : src.Name,
+                    TransformerNodeId = src.TransformerNodeId ?? "",
+                    TopologyBusId = src.TopologyBusId ?? "",
+                    BusId = RuntimeBusIds.StationSection(i),
+                    // 第一段始终采用主 Transformer 配置（Program 的 PostConfigure/appsettings 覆盖入口）。
+                    Transformer = i == 0 ? mainTransCfg : src.Transformer ?? new TransformerConfig()
+                });
+            }
+            return defs;
+        }
+
+        private static List<int> BuildUnitSectionIndices(
+            SimulatorConfig simCfg, int unitCount, int sectionCount)
+        {
+            var result = new List<int>();
+            for (int u = 0; u < unitCount; u++)
+            {
+                int index = simCfg.Devices != null && u < simCfg.Devices.Count
+                    ? simCfg.Devices[u].StationSectionIndex
+                    : 0;
+                result.Add(Math.Clamp(index, 0, Math.Max(0, sectionCount - 1)));
+            }
+            return result;
+        }
+
+        private static List<int> BuildPvSectionIndices(
+            SimulatorConfig simCfg, int sectionCount)
+        {
+            var result = new List<int>();
+            if (simCfg.PvUnits == null)
+                return result;
+            foreach (var pv in simCfg.PvUnits)
+                result.Add(Math.Clamp(pv.StationSectionIndex, 0, Math.Max(0, sectionCount - 1)));
+            return result;
         }
 
         private static List<DcLink> BuildDcLinks(int unitCount, IReadOnlyList<int>? pcsPerUnit)

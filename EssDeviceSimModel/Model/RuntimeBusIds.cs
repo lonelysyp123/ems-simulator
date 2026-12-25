@@ -7,6 +7,32 @@ namespace EssSimulator.EssDeviceSimModel.Model
         public const string AfterMainBreaker = "BUS_AFTER_MAIN_BRK";
         public const string Station35 = "BUS_35";
         /// <summary>
+        /// 第 <paramref name="sectionIndex"/> 段站用 35 kV 母线（0 基）。
+        /// 单主变/单母线工程仍使用 <see cref="Station35"/>；多主变分列工程从第二段起为
+        /// <c>BUS_35_S2</c>、<c>BUS_35_S3</c>…。
+        /// </summary>
+        public static string StationSection(int sectionIndex) =>
+            sectionIndex <= 0 ? Station35 : $"BUS_35_S{sectionIndex + 1}";
+
+        public static bool TryParseStationSection(string? busId, out int sectionIndex)
+        {
+            sectionIndex = 0;
+            if (string.IsNullOrWhiteSpace(busId))
+                return false;
+            if (string.Equals(busId, Station35, StringComparison.Ordinal))
+                return true;
+            const string prefix = "BUS_35_S";
+            if (!busId.StartsWith(prefix, StringComparison.Ordinal))
+                return false;
+            if (!int.TryParse(busId.AsSpan(prefix.Length), out int oneBased) || oneBased < 2)
+                return false;
+            sectionIndex = oneBased - 1;
+            return true;
+        }
+
+        public static bool IsStationSection(string? busId) =>
+            TryParseStationSection(busId, out _);
+        /// <summary>
         /// 市电侧 35 kV 等值检测母线，仅用于 STS 的 A 区（市电侧）读数与功率归属中间汇总，
         /// 不参与主变/柴发一次接线变更；主断分闸时该母线视为失电。
         /// </summary>

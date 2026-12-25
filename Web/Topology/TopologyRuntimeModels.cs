@@ -43,6 +43,8 @@ namespace EssSimulator.Web.Topology
         public List<StsBranchRuntimeConfig> StsBranches { get; set; } = new();
         public PccConfig? Pcc { get; set; }
         public TransformerConfig? Transformer { get; set; }
+        /// <summary>站用 35 kV 母线分段（每台站用主变一段；单主变兼容仅一项）。</summary>
+        public List<StationSectionRuntimeConfig> StationSections { get; set; } = new();
         public UnitTransformerConfig? UnitTransformer { get; set; }
         public MeterConfig? Meter { get; set; }
         public PcsPhysicalConfig? Pcs { get; set; }

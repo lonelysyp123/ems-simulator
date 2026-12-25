@@ -735,4 +735,85 @@ public class TopologyRuntimeConverterTests
         Assert.Equal(new[] { 2 }, unit.SplitTransformers[1].LeftEarPcsIndices);
         Assert.Equal(new[] { 3 }, unit.SplitTransformers[1].RightEarPcsIndices);
     }
+
+    [Fact]
+    public void Convert_two_station_transformers_builds_two_sections_and_maps_meters_load_and_units()
+    {
+        var project = new TopologyProject
+        {
+            Id = "two-station-xfmr",
+            Name = "双主变分列",
+            Nodes =
+            {
+                Node("g", "grid", "电网", x: 100, y: 0),
+                Node("mb", "ac_breaker", "主断路器", new Dictionary<string, object?> { ["isMainBreaker"] = true }, x: 100, y: 80),
+                Node("bus220", "ac_bus", "220kV 母线", new Dictionary<string, object?> { ["nominalVoltage"] = 220000d }, x: 100, y: 160),
+                Node("t1", "transformer", "主变1", new Dictionary<string, object?>
+                {
+                    ["primaryVoltage"] = 220000d, ["secondaryVoltage"] = 35000d, ["ratedPowerKva"] = 31500d
+                }, x: 60, y: 100),
+                Node("t2", "transformer", "主变2", new Dictionary<string, object?>
+                {
+                    ["primaryVoltage"] = 220000d, ["secondaryVoltage"] = 35000d, ["ratedPowerKva"] = 31500d
+                }, x: 240, y: 300),
+                Node("bus35a", "ac_bus", "35kV I段", new Dictionary<string, object?> { ["nominalVoltage"] = 35000d }, x: 60, y: 220),
+                Node("bus35b", "ac_bus", "35kV II段", new Dictionary<string, object?> { ["nominalVoltage"] = 35000d }, x: 240, y: 420),
+                Node("e1", "emu", "EMU-1", y: 500, x: 60),
+                Node("e2", "emu", "EMU-2", y: 500, x: 240),
+                Node("p1", "pcs", "PCS-1", new Dictionary<string, object?> { ["emuId"] = "e1" }, x: 60, y: 600),
+                Node("p2", "pcs", "PCS-2", new Dictionary<string, object?> { ["emuId"] = "e2" }, x: 240, y: 600),
+                Node("ut1", "transformer", "单元变1", new Dictionary<string, object?>
+                {
+                    ["emuId"] = "e1", ["primaryVoltage"] = 35000d, ["secondaryVoltage"] = 690d
+                }, x: 60, y: 300),
+                Node("ut2", "transformer", "单元变2", new Dictionary<string, object?>
+                {
+                    ["emuId"] = "e2", ["primaryVoltage"] = 35000d, ["secondaryVoltage"] = 690d
+                }, x: 240, y: 500),
+                Node("load", "load", "220kV 站用负载", new Dictionary<string, object?>
+                {
+                    ["activePowerKw"] = -100d, ["reactivePowerKvar"] = -20d
+                }, x: 100, y: 240),
+                Node("m220", "ac_meter", "220kV 表", new Dictionary<string, object?> { ["ptPrimaryVoltage"] = 220000d }, x: 100, y: 180),
+                Node("m35a", "ac_meter", "35kV I段表", new Dictionary<string, object?> { ["ptPrimaryVoltage"] = 35000d }, x: 60, y: 240),
+                Node("m35b", "ac_meter", "35kV II段表", new Dictionary<string, object?> { ["ptPrimaryVoltage"] = 35000d }, x: 240, y: 440)
+            },
+            Edges =
+            {
+                Edge("e1", "g", "a", "mb", "a"),
+                Edge("e2", "mb", "a2", "bus220", "a"),
+                Edge("e3", "bus220", "a2", "t1", "pri_a"),
+                Edge("e4", "bus220", "b2", "t2", "pri_a"),
+                Edge("e5", "t1", "sec_a", "bus35a", "a"),
+                Edge("e6", "t2", "sec_a", "bus35b", "a"),
+                Edge("e7", "bus35a", "a2", "ut1", "pri_a"),
+                Edge("e8", "ut1", "sec_a", "p1", "ac_a"),
+                Edge("e9", "bus35b", "a2", "ut2", "pri_a"),
+                Edge("e10", "ut2", "sec_a", "p2", "ac_a"),
+                Edge("e11", "bus220", "c2", "load", "a"),
+                Edge("e12", "bus220", "a2", "m220", "pt_a"),
+                Edge("e13", "bus35a", "a2", "m35a", "pt_a"),
+                Edge("e14", "bus35b", "a2", "m35b", "pt_a")
+            }
+        };
+
+        var (overlay, validation) = TopologyRuntimeConverter.Convert(project);
+
+        Assert.True(validation.Ok, validation.Message);
+        Assert.NotNull(overlay);
+        Assert.Equal(2, overlay!.StationSections.Count);
+        Assert.Equal(new[] { RuntimeBusIds.Station35, RuntimeBusIds.StationSection(1) },
+            overlay.StationSections.Select(s => s.BusId).ToArray());
+        Assert.Equal(new[] { "t1", "t2" }, overlay.StationSections.Select(s => s.TransformerNodeId).ToArray());
+        Assert.Equal(35000, overlay.StationSections[0].Transformer.SecondaryVoltage);
+        Assert.Equal(35000, overlay.StationSections[1].Transformer.SecondaryVoltage);
+
+        Assert.Equal(new[] { 0, 1 }, overlay.EssUnits.Select(u => u.StationSectionIndex).ToArray());
+        Assert.Equal("BUS_AFTER_MAIN_BRK", overlay.Load!.SourceBusId);
+
+        var meters = overlay.Meter!.Meters.ToDictionary(m => m.NodeId);
+        Assert.Equal(RuntimeBusIds.AfterMainBreaker, meters["m220"].SourceBusId);
+        Assert.Equal(RuntimeBusIds.Station35, meters["m35a"].SourceBusId);
+        Assert.Equal(RuntimeBusIds.StationSection(1), meters["m35b"].SourceBusId);
+    }
 }

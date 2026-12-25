@@ -128,6 +128,7 @@ namespace EssSimulator.Web.Topology
                         DieselGenerator = overlay.DieselGenerator,
                         StsBranches = overlay.StsBranches,
                         Meter = overlay.Meter,
+                        StationSections = overlay.StationSections,
                         EnableSvg = overlay.EnableSvg,
                         SvgRatedCapacityKvar = overlay.SvgRatedCapacityKvar,
                         Notes = overlay.Notes

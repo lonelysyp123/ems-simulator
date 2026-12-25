@@ -176,4 +176,132 @@ public class MeterBusSamplerTests
         EmMapper.MapMeterToEmData(m35, em35);
         Assert.InRange(em35.LineVoltageAB, 33_000, 37_000);
     }
+
+    private static EnergyStorageSystem CreateTwoSectionEss(LoadConfig load)
+    {
+        var cfg = new SimulatorConfig
+        {
+            Devices =
+            {
+                new EssUnitConfig
+                {
+                    Name = "Unit-I",
+                    StationSectionIndex = 0,
+                    Pcs = { new EssSimulator.Configuration.PcsDeviceConfig() },
+                    Bms = { new BmsDeviceConfig() }
+                },
+                new EssUnitConfig
+                {
+                    Name = "Unit-II",
+                    StationSectionIndex = 1,
+                    Pcs = { new EssSimulator.Configuration.PcsDeviceConfig() },
+                    Bms = { new BmsDeviceConfig() }
+                }
+            },
+            StationSections =
+            {
+                new StationSectionRuntimeConfig
+                {
+                    Index = 0, Name = "I段", BusId = RuntimeBusIds.Station35,
+                    Transformer = new TransformerConfig()
+                },
+                new StationSectionRuntimeConfig
+                {
+                    Index = 1, Name = "II段", BusId = RuntimeBusIds.StationSection(1),
+                    Transformer = new TransformerConfig()
+                }
+            }
+        };
+        return new EnergyStorageSystem(
+            cfg,
+            new PcsPhysicalConfig { AcVoltageNominal = 690 },
+            new TransformerConfig(),
+            new UnitTransformerConfig(),
+            load,
+            new PccConfig(),
+            new MeterConfig
+            {
+                PccMeter = new MeterInstanceConfig { SourceBusId = RuntimeBusIds.AfterMainBreaker },
+                Meters =
+                {
+                    new MeterInstanceConfig { NodeId = "m220", Index = 1, Name = "220kV表", SourceBusId = RuntimeBusIds.AfterMainBreaker },
+                    new MeterInstanceConfig { NodeId = "m35a", Index = 2, Name = "35kV I段表", SourceBusId = RuntimeBusIds.Station35 },
+                    new MeterInstanceConfig { NodeId = "m35b", Index = 3, Name = "35kV II段表", SourceBusId = RuntimeBusIds.StationSection(1) }
+                }
+            });
+    }
+
+    [Fact]
+    public void Multi_section_load_on_after_breaker_is_seen_by_pcc_meter_but_not_section_meters()
+    {
+        using var ess = CreateTwoSectionEss(new LoadConfig
+        {
+            ActivePowerPlan = -100,
+            ReactivePowerPlan = -20,
+            SourceBusId = RuntimeBusIds.AfterMainBreaker
+        });
+        ess.SetMainBreakerClosed(true);
+        var step = TimeSpan.FromMilliseconds(200);
+        var time = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (int i = 0; i < 5; i++)
+        {
+            time = time.Add(step);
+            ess.PlantEngine.Step(time, step, step);
+        }
+
+        var m220 = ess.ElectricalNetwork.Meters[0].Telemetry.Primary;
+        var mSec0 = ess.ElectricalNetwork.Meters[1].Telemetry.Primary;
+        var mSec1 = ess.ElectricalNetwork.Meters[2].Telemetry.Primary;
+        Assert.InRange(m220.LineVoltageV, 210_000, 230_000);
+        Assert.InRange(Math.Abs(m220.ActivePowerKw), 95, 110);
+        Assert.InRange(mSec0.LineVoltageV, 33_000, 37_000);
+        Assert.InRange(mSec1.LineVoltageV, 33_000, 37_000);
+        Assert.InRange(Math.Abs(mSec0.ActivePowerKw), 0, 1);
+        Assert.InRange(Math.Abs(mSec1.ActivePowerKw), 0, 1);
+        Assert.InRange(Math.Abs(mSec0.LineCurrentA), 0, 0.05);
+        Assert.InRange(Math.Abs(mSec1.LineCurrentA), 0, 0.05);
+    }
+
+    [Fact]
+    public void Multi_section_meters_report_each_transformers_downstream_pcs_power()
+    {
+        using var ess = CreateTwoSectionEss(new LoadConfig());
+        ess.SetMainBreakerClosed(true);
+        for (int i = 0; i < 2; i++)
+            ess.SetBmsPcsLinked(i, true);
+
+        var step = TimeSpan.FromMilliseconds(200);
+        var time = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        time = time.Add(step);
+        ess.PlantEngine.Step(time, step, step);
+
+        var pcs0 = ess._pcsList[0];
+        pcs0.SyncExternalRunCommand(true);
+        pcs0.UpdateGridState(690, 50, true);
+        pcs0.TransitionToMode(OperationMode.Normal);
+        pcs0.TransitionToGMode(GridMode.GridConnected);
+        pcs0.SetPowerCommand(100, 0);
+        for (int i = 0; i < 40; i++)
+        {
+            time = time.Add(step);
+            ess.PlantEngine.Step(time, step, step);
+        }
+
+        var network = ess.ElectricalNetwork;
+        Assert.Equal(2, network.StationSections.Count);
+        Assert.Equal(new[] { 0, 1 }, network.UnitStationSectionIndices.ToArray());
+        var m220 = network.Meters[0].Telemetry.Primary;
+        var mSec0 = network.Meters[1].Telemetry.Primary;
+        var mSec1 = network.Meters[2].Telemetry.Primary;
+
+        Assert.True(Math.Abs(mSec0.ActivePowerKw) > 50,
+            $"I段表应测得本段 PCS 功率，实际 {mSec0.ActivePowerKw:F3} kW");
+        Assert.InRange(Math.Abs(mSec1.ActivePowerKw), 0, 1);
+        Assert.True(Math.Abs(mSec0.LineCurrentA) > 1,
+            $"I段表电流应非零，实际 {mSec0.LineCurrentA:F4} A");
+        Assert.InRange(Math.Abs(mSec1.LineCurrentA), 0, 0.05);
+        Assert.True(Math.Abs(mSec0.ActivePowerKw - mSec1.ActivePowerKw) > 50);
+        Assert.InRange(m220.ActivePowerKw, -110, 110);
+        Assert.True(Math.Abs(m220.ActivePowerKw) > 50);
+    }
 }

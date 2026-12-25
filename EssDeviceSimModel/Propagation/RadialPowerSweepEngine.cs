@@ -80,7 +80,13 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         /// <summary>① 叶子设备上报 P/Q 意图（不依赖电压源指定电流）。</summary>
         private void Phase1CollectLeafPower(DeviceStepContext context)
         {
-            _graph.Bus35.ResetPowerAggregation();
+            foreach (var stationBus in _graph.StationSectionBuses)
+                stationBus.ResetPowerAggregation();
+            if (_graph.HasMultipleStationSections)
+            {
+                _graph.BusAfterMainBreaker.ResetPowerAggregation();
+                _graph.BusGrid.ResetPowerAggregation();
+            }
             _graph.Bus35Mains.ResetPowerAggregation();
             foreach (var bus690 in _graph.AllUnit690Buses)
                 bus690.ResetPowerAggregation();
@@ -89,7 +95,28 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         /// <summary>② 690V 汇总 → 35kV 全站 P/Q。</summary>
         private void Phase2AggregatePowerBottomUp(DeviceStepContext context)
         {
-            _graph.Bus35.CollectFromContributors(context);
+            if (!_graph.HasMultipleStationSections)
+            {
+                _graph.Bus35.CollectFromContributors(context);
+                // 市电侧 35 kV 等值点只承接 STS A 区受保护负载，并汇入站用 35 kV 功率账本。
+                _graph.Bus35Mains.CollectFromContributors(context);
+                _graph.Bus35.AddPower(
+                    _graph.Bus35Mains.TotalActivePowerKw,
+                    _graph.Bus35Mains.TotalReactivePowerKvar);
+
+                foreach (var bus690 in _graph.AllUnit690Buses)
+                {
+                    bus690.CollectFromContributors(context);
+                    _graph.Bus35.AddPower(bus690.TotalActivePowerKw, bus690.TotalReactivePowerKvar);
+                }
+                return;
+            }
+
+            // 多段：每段站用母线只汇总本段直接贡献者（负载/光伏等）与本段下属单元 690V 支路。
+            foreach (var stationBus in _graph.StationSectionBuses)
+                stationBus.CollectFromContributors(context);
+            _graph.BusAfterMainBreaker.CollectFromContributors(context);
+            _graph.BusGrid.CollectFromContributors(context);
             // 市电侧 35 kV 等值点只承接 STS A 区受保护负载，并汇入站用 35 kV 功率账本。
             _graph.Bus35Mains.CollectFromContributors(context);
             _graph.Bus35.AddPower(
@@ -99,7 +126,11 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             foreach (var bus690 in _graph.AllUnit690Buses)
             {
                 bus690.CollectFromContributors(context);
-                _graph.Bus35.AddPower(bus690.TotalActivePowerKw, bus690.TotalReactivePowerKvar);
+                int ownerUnit = RuntimeBusIds.TryParseUnit690Ear(bus690.BusId, out int earUnit, out _, out _)
+                    ? earUnit
+                    : RuntimeBusIds.TryParseUnit690(bus690.BusId, out int plainUnit) ? plainUnit : 0;
+                _graph.StationBusForUnit(ownerUnit).AddPower(
+                    bus690.TotalActivePowerKw, bus690.TotalReactivePowerKvar);
             }
         }
 
@@ -109,13 +140,25 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             TimeSpan step,
             double? totalReactiveKvarOverride = null)
         {
-            double totalQ = totalReactiveKvarOverride ?? _graph.Bus35.TotalReactivePowerKvar;
+            double totalQ = totalReactiveKvarOverride ?? (_graph.HasMultipleStationSections
+                ? TotalStationReactivePowerKvar()
+                : _graph.Bus35.TotalReactivePowerKvar);
             _network.Grid.SetAggregatedReactivePowerKvar(totalQ);
             _grid.Activate(context, step);
 
             _graph.BusGrid.LineVoltageV = _network.Grid.Port.Output.Ac?.Internal.LineVoltageV ?? 0;
             SystemFrequencyResolver.Refresh(_network, context, _ess.DieselGenerator);
             _graph.BusGrid.FrequencyHz = _network.SystemFrequencyHz;
+        }
+
+        private double TotalStationReactivePowerKvar()
+        {
+            double totalQ = 0;
+            foreach (var stationBus in _graph.StationSectionBuses)
+                totalQ += stationBus.TotalReactivePowerKvar;
+            totalQ += _graph.BusAfterMainBreaker.TotalReactivePowerKvar;
+            totalQ += _graph.BusGrid.TotalReactivePowerKvar;
+            return totalQ;
         }
 
         /// <summary>④ 电压自上而下：经 Coupler 链 Grid → 主断 → 主变 → 35kV → 单元 → 690V。</summary>
@@ -142,6 +185,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 }
 
                 _graph.PropagateVoltageIsland(sweep, islandV);
+                if (_graph.HasMultipleStationSections)
+                    _network.StationBus35LineVoltageV = islandV;
                 _lastBus35LineVoltageV = islandV;
                 return;
             }
@@ -152,6 +197,12 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 v220, _pccCfg.NominalLineVoltage, _pccCfg.StationBusNominalLineVoltage);
 
             _graph.PropagateVoltageFromGrid(sweep);
+            if (_graph.HasMultipleStationSections)
+            {
+                var energized = _graph.StationSectionBuses.Where(b => b.LineVoltageV > 1.0).ToList();
+                if (energized.Count > 0)
+                    _network.StationBus35LineVoltageV = energized.Average(b => b.LineVoltageV);
+            }
             _lastBus35LineVoltageV = _graph.Bus35.LineVoltageV;
         }
 
@@ -171,10 +222,10 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         /// <summary>⑤ 在已知母线电压下由 P/Q 算电流，驱动各设备 Step。</summary>
         private void Phase5AssignCurrentsAndStepDevices(DeviceStepContext context, TimeSpan step)
         {
-            double bus35V = _graph.Bus35.LineVoltageV;
+            double loadBusV = _graph.LoadStationBus.LineVoltageV;
 
             PropagationPortBinding.SetAcVoltageInput(
-                _network.Load.Port, bus35V, ThreePhaseConnection.Star);
+                _network.Load.Port, loadBusV, ThreePhaseConnection.Star);
             _network.Load.Step(context, step);
 
             for (int u = 0; u < _graph.UnitBuses690.Count; u++)
@@ -232,15 +283,29 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 return;
 
             var sweep = BuildSweepContext(context, step);
-            double bus35V = _graph.Bus35.LineVoltageV;
-            var stationCurrent = _graph.ResolveStationSecondaryCurrent(sweep);
-
-            PropagationPortBinding.SetAcVoltageInput(
-                _network.MainTransformer.Primary,
-                _graph.BusAfterMainBreaker.LineVoltageV,
-                ThreePhaseConnection.Star);
-            PropagationPortBinding.SetAcQuantitiesInput(_network.MainTransformer.Secondary, stationCurrent);
-            _network.MainTransformer.Step(context, step);
+            if (!_graph.HasMultipleStationSections)
+            {
+                var stationCurrent = _graph.ResolveStationSecondaryCurrent(sweep);
+                PropagationPortBinding.SetAcVoltageInput(
+                    _network.MainTransformer.Primary,
+                    _graph.BusAfterMainBreaker.LineVoltageV,
+                    ThreePhaseConnection.Star);
+                PropagationPortBinding.SetAcQuantitiesInput(_network.MainTransformer.Secondary, stationCurrent);
+                _network.MainTransformer.Step(context, step);
+            }
+            else
+            {
+                foreach (var section in _graph.StationSections)
+                {
+                    var sectionCurrent = _graph.ResolveStationSectionSecondaryCurrent(section.Index, sweep);
+                    PropagationPortBinding.SetAcVoltageInput(
+                        section.Transformer.Primary,
+                        _graph.BusAfterMainBreaker.LineVoltageV,
+                        ThreePhaseConnection.Star);
+                    PropagationPortBinding.SetAcQuantitiesInput(section.Transformer.Secondary, sectionCurrent);
+                    section.Transformer.Step(context, step);
+                }
+            }
 
             for (int u = 0; u < _graph.UnitBuses690.Count; u++)
             {
@@ -249,6 +314,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
 
                 bool unitClosed = _network.UnitBreakers[u].SwitchState.IsClosed
                     && !_network.UnitBreakers[u].SwitchState.IsTripped;
+                double unitBusV = _graph.StationBusForUnit(u).LineVoltageV;
                 var duals = _network.DualEarsOfUnit(u);
                 if (duals.Count > 0)
                 {
@@ -257,18 +323,18 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                         var dual = duals[t];
                         var left = _graph.FindBus(RuntimeBusIds.Unit690Ear(u, t, right: false));
                         var right = _graph.FindBus(RuntimeBusIds.Unit690Ear(u, t, right: true));
-                        var leftCurrent = unitClosed && bus35V > 1.0 && left != null
+                        var leftCurrent = unitClosed && unitBusV > 1.0 && left != null
                             ? AcQuantityConverter.FromLineVoltageAndPower(
                                 left.LineVoltageV, left.TotalActivePowerKw, left.TotalReactivePowerKvar,
                                 ThreePhaseConnection.Star, _network.SystemFrequencyHz)
                             : new AcInternalQuantities();
-                        var rightCurrent = unitClosed && bus35V > 1.0 && right != null
+                        var rightCurrent = unitClosed && unitBusV > 1.0 && right != null
                             ? AcQuantityConverter.FromLineVoltageAndPower(
                                 right.LineVoltageV, right.TotalActivePowerKw, right.TotalReactivePowerKvar,
                                 ThreePhaseConnection.Star, _network.SystemFrequencyHz)
                             : new AcInternalQuantities();
 
-                        PropagationPortBinding.SetAcVoltageInput(dual.Primary, unitClosed ? bus35V : 0, ThreePhaseConnection.Star);
+                        PropagationPortBinding.SetAcVoltageInput(dual.Primary, unitClosed ? unitBusV : 0, ThreePhaseConnection.Star);
                         PropagationPortBinding.SetAcQuantitiesInput(dual.SecondaryLeft, leftCurrent);
                         PropagationPortBinding.SetAcQuantitiesInput(dual.SecondaryRight, rightCurrent);
                         dual.Step(context, step);
@@ -281,7 +347,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                     continue;
 
                 var bus690 = _graph.UnitBuses690[u];
-                var unitCurrent = unitClosed && bus35V > 1.0
+                var unitCurrent = unitClosed && unitBusV > 1.0
                     && (bus690.TotalLineCurrentA > 1e-6 || Math.Abs(bus690.TotalPhaseAngleDeg) > 1e-6)
                     ? AcQuantityConverter.FromLineVoltageAndPower(
                         bus690.LineVoltageV,
@@ -291,14 +357,14 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                         _network.SystemFrequencyHz)
                     : new AcInternalQuantities
                     {
-                        LineVoltageV = unitClosed && bus35V > 1.0 && bus690.LineVoltageV > 1.0
+                        LineVoltageV = unitClosed && unitBusV > 1.0 && bus690.LineVoltageV > 1.0
                             ? bus690.LineVoltageV
                             : 0
                     };
 
                 PropagationPortBinding.SetAcVoltageInput(
                     _network.UnitTransformers[u].Primary,
-                    unitClosed ? bus35V : 0,
+                    unitClosed ? unitBusV : 0,
                     ThreePhaseConnection.Star);
                 PropagationPortBinding.SetAcQuantitiesInput(_network.UnitTransformers[u].Secondary, unitCurrent);
                 _network.UnitTransformers[u].Step(context, step);
@@ -376,12 +442,28 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 PhaseAngleDeg = _graph.BusAfterMainBreaker.TotalPhaseAngleDeg,
                 FrequencyHz = _graph.BusAfterMainBreaker.FrequencyHz
             });
-            SetBusQuantity(RuntimeBusIds.Station35, new AcInternalQuantities
+            if (!_graph.HasMultipleStationSections)
             {
-                Connection = ThreePhaseConnection.Star,
-                LineVoltageV = _graph.Bus35.LineVoltageV,
-                FrequencyHz = _network.SystemFrequencyHz
-            });
+                SetBusQuantity(RuntimeBusIds.Station35, new AcInternalQuantities
+                {
+                    Connection = ThreePhaseConnection.Star,
+                    LineVoltageV = _graph.Bus35.LineVoltageV,
+                    FrequencyHz = _network.SystemFrequencyHz
+                });
+                return;
+            }
+
+            foreach (var sectionBus in _graph.StationSectionBuses)
+            {
+                SetBusQuantity(sectionBus.BusId, new AcInternalQuantities
+                {
+                    Connection = ThreePhaseConnection.Star,
+                    LineVoltageV = sectionBus.LineVoltageV,
+                    LineCurrentA = sectionBus.TotalLineCurrentA,
+                    PhaseAngleDeg = sectionBus.TotalPhaseAngleDeg,
+                    FrequencyHz = sectionBus.LineVoltageV > 1.0 ? _network.SystemFrequencyHz : 0
+                });
+            }
         }
 
         private void SetBusQuantity(string busId, AcInternalQuantities qty)
@@ -455,20 +537,41 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             double afterMainBreakerV,
             double frequencyHz)
         {
-            var xf = _network.MainTransformer;
-            var secQty = island35V > 1.0
-                ? AcQuantityConverter.FromLineVoltageAndPower(
-                    island35V,
-                    _graph.Bus35.TotalActivePowerKw,
-                    _graph.Bus35.TotalReactivePowerKvar,
-                    ThreePhaseConnection.Star,
-                    frequencyHz)
-                : new AcInternalQuantities { Connection = ThreePhaseConnection.Star };
+            if (!_graph.HasMultipleStationSections)
+            {
+                var xf = _network.MainTransformer;
+                var secQty = island35V > 1.0
+                    ? AcQuantityConverter.FromLineVoltageAndPower(
+                        island35V,
+                        _graph.Bus35.TotalActivePowerKw,
+                        _graph.Bus35.TotalReactivePowerKvar,
+                        ThreePhaseConnection.Star,
+                        frequencyHz)
+                    : new AcInternalQuantities { Connection = ThreePhaseConnection.Star };
 
-            PropagationPortBinding.SetAcVoltageInput(
-                xf.Primary, afterMainBreakerV, ThreePhaseConnection.Star, frequencyHz);
-            PropagationPortBinding.SetAcQuantitiesInput(xf.Secondary, secQty);
-            xf.Step(context, step);
+                PropagationPortBinding.SetAcVoltageInput(
+                    xf.Primary, afterMainBreakerV, ThreePhaseConnection.Star, frequencyHz);
+                PropagationPortBinding.SetAcQuantitiesInput(xf.Secondary, secQty);
+                xf.Step(context, step);
+                return;
+            }
+
+            foreach (var section in _graph.StationSections)
+            {
+                var bus = _graph.StationBusForSection(section.Index);
+                var secQty = island35V > 1.0
+                    ? AcQuantityConverter.FromLineVoltageAndPower(
+                        island35V,
+                        bus.TotalActivePowerKw,
+                        bus.TotalReactivePowerKvar,
+                        ThreePhaseConnection.Star,
+                        frequencyHz)
+                    : new AcInternalQuantities { Connection = ThreePhaseConnection.Star };
+                PropagationPortBinding.SetAcVoltageInput(
+                    section.Transformer.Primary, afterMainBreakerV, ThreePhaseConnection.Star, frequencyHz);
+                PropagationPortBinding.SetAcQuantitiesInput(section.Transformer.Secondary, secQty);
+                section.Transformer.Step(context, step);
+            }
         }
 
         private DeviceStepContext BuildContext(DateTime simTime, TimeSpan step) =>
