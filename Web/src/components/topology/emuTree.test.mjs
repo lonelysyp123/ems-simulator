@@ -41,7 +41,7 @@ describe('buildEmuTree', () => {
     assert.deepEqual(emu.groups.map(g => [g.id, g.pcsCount]), [['g1', 2], ['g2', 1]])
     const byRole = Object.fromEntries(emu.bindings.map(b => [b.role, b.label]))
     assert.equal(byRole['断路器'], 'CB-1')
-    assert.equal(byRole['电表'], 'M-1')
+    assert.equal(byRole['电表'], undefined, '电表是独立测量设备，不再作为 EMU 绑定角色')
     assert.equal(byRole['变压器'], 'T-1')
     assert.equal(byRole['双耳变压器'], '双耳1')
   })
@@ -75,12 +75,12 @@ describe('buildEmuTree', () => {
 describe('highlightIdsForSelection', () => {
   it('highlights every assignable device of the selected EMU', () => {
     const ids = highlightIdsForSelection(plant(), 'e1')
-    assert.deepEqual(ids.sort(), ['cb1', 'm1', 'p1', 'p2', 'p3', 's1', 't1'])
+    assert.deepEqual(ids.sort(), ['cb1', 'p1', 'p2', 'p3', 's1', 't1'])
   })
 
   it('highlights only devices of the selected group', () => {
     const ids = highlightIdsForSelection(plant(), 'g1')
-    assert.deepEqual(ids.sort(), ['m1', 'p1', 'p2'])
+    assert.deepEqual(ids.sort(), ['p1', 'p2'])
   })
 
   it('returns empty for a normal canvas node or missing id', () => {

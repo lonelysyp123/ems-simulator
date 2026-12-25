@@ -133,14 +133,15 @@
             </g>
 
             <g v-for="m in layout.meters" :key="`meter-${m.id}`">
+              <title>{{ meterTooltip(m) }}</title>
               <rect :x="m.x - 32" :y="m.y" width="64" :height="m.h" rx="4" class="meter-box" />
               <text :x="m.x" :y="m.y + 18" text-anchor="middle" class="label-text">{{ m.label }}</text>
               <text :x="m.x" :y="m.y + 34" text-anchor="middle" class="value-text">PT/CT</text>
               <text :x="m.x" :y="m.y + 48" text-anchor="middle" class="value-text">
-                P {{ fmtKw(m.isPcc ? snap.meterPrimary?.activePowerKw : null) }}
+                P {{ fmtKw(meterLive(m)?.activePowerKw) }}
               </text>
               <text :x="m.x" :y="m.y + 62" text-anchor="middle" class="value-text">
-                Q {{ fmtKvar(m.isPcc ? snap.meterPrimary?.reactivePowerKvar : null) }}
+                Q {{ fmtKvar(meterLive(m)?.reactivePowerKvar) }}
               </text>
             </g>
 
@@ -553,6 +554,17 @@ function fmtVolt(v) {
 function fmtHz(v) { return v == null ? '—' : `${Number(v).toFixed(2)} Hz` }
 function fmtKw(v) { return v == null ? '—' : `${Number(v).toFixed(1)} kW` }
 function fmtKvar(v) { return v == null ? '—' : `${Number(v).toFixed(1)} kvar` }
+function meterLive(m) {
+  const list = props.snap?.meters || []
+  if (!m) return null
+  return list.find(x => x.nodeId === m.id) || null
+}
+function meterTooltip(m) {
+  const live = meterLive(m)
+  const name = live?.name || m?.label || '电表'
+  if (!live) return `${name} · 尚无采样数据`
+  return `${name} · 取样 ${live.sourceBusId || '—'} · 线电压 ${fmtVolt(live.lineVoltageV)} · 电流 ${Number(live.lineCurrentA || 0).toFixed(1)} A · P ${fmtKw(live.activePowerKw)} · Q ${fmtKvar(live.reactivePowerKvar)} · PF ${Number(live.powerFactor || 0).toFixed(3)} · ${fmtHz(live.frequencyHz)}`
+}
 const DG_STATE_LABELS = ['停机', '启动中', '待并网', '并网发电', '减载停机', '冷却中', '故障锁存', '孤岛建压', '孤岛带载']
 function dieselStatusText() {
   const dg = props.snap?.dieselGenerator

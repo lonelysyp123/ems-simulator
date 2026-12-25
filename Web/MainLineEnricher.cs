@@ -75,6 +75,7 @@ namespace EssSimulator.Web
                 BlackStartSummary = GuiStatusFormatters.BuildBlackStartSwitchSummary(0, channelCount),
                 MainBreakerLabel = FormatBreaker(snap.MainBreakerClosed, snap.MainBreakerTripped),
                 Units = snap.Units.Select(u => EnrichUnit(u, channelCount, simCfg)).ToList(),
+                Meters = ReadMeters(),
                 PvUnits = ReadPvUnits(),
                 DieselGenerator = SimulatorHost.Instance.TryGetEss()?.DieselGenerator?.GetSnapshot(),
                 MvBreakerClosed = MvBreakerProtocolState.Copy()
@@ -175,6 +176,51 @@ namespace EssSimulator.Web
             vm.UnitTransformerOilTemperatureC = GuiSimDataAccess.SafeGetDouble($"{emu}.Transformers[0].OilTemperatureC");
             vm.UnitTransformerActivePowerKw = GuiSimDataAccess.SafeGetDouble($"{emu}.Transformers[0].ActivePowerKw");
             vm.UnitTransformerReactivePowerKvar = GuiSimDataAccess.SafeGetDouble($"{emu}.Transformers[0].ReactivePowerKvar");
+        }
+
+        /// <summary>
+        /// 组态全部三相电表的实时快照：每块表按节点 Id 对应主接线上的表计挂点，
+        /// 直接读取独立 MeterSimulator 的采样结果（已在 MeterSimulator 内应用方向/PT/CT）。
+        /// </summary>
+        private static List<MainLineMeterViewModel> ReadMeters()
+        {
+            var list = new List<MainLineMeterViewModel>();
+            var ess = SimulatorHost.Instance.TryGetEss();
+            if (ess == null)
+                return list;
+            foreach (var meter in ess.ElectricalNetwork.Meters)
+            {
+                var cfg = meter.Config;
+                var p = meter.Telemetry.Primary;
+                double phaseV = Math.Max(0, p.LineVoltageV) / Math.Sqrt(3.0);
+                list.Add(new MainLineMeterViewModel
+                {
+                    NodeId = cfg.NodeId ?? "",
+                    Index = cfg.Index,
+                    Name = string.IsNullOrWhiteSpace(cfg.Name) ? (cfg.NodeId ?? $"电表{cfg.Index}") : cfg.Name!,
+                    SourceBusId = cfg.SourceBusId,
+                    SourceTopologyBusId = cfg.SourceTopologyBusId,
+                    Direction = cfg.Direction,
+                    AccuracyClass = cfg.AccuracyClass,
+                    PtPrimaryVoltageV = cfg.Pt.PrimaryLineVoltageV,
+                    CtPrimaryCurrentA = cfg.Ct.PrimaryCurrentA,
+                    LineVoltageV = p.LineVoltageV,
+                    LineCurrentA = p.LineCurrentA,
+                    PhaseAngleDeg = p.PhaseAngleDeg,
+                    FrequencyHz = p.FrequencyHz,
+                    ActivePowerKw = p.ActivePowerKw,
+                    ReactivePowerKvar = p.ReactivePowerKvar,
+                    ApparentPowerKva = p.ApparentPowerKva,
+                    PowerFactor = p.PowerFactor,
+                    ForwardActiveEnergyKwh = meter.Telemetry.ForwardActiveEnergyKwh,
+                    ReverseActiveEnergyKwh = meter.Telemetry.ReverseActiveEnergyKwh,
+                    ThreePhase = new MeterThreePhaseSnapshot(
+                        p.LineVoltageV, p.LineVoltageV, p.LineVoltageV,
+                        p.LineCurrentA, p.LineCurrentA, p.LineCurrentA,
+                        phaseV, phaseV, phaseV)
+                });
+            }
+            return list;
         }
 
         private static MainLineChannelViewModel BuildChannel(
@@ -400,6 +446,8 @@ namespace EssSimulator.Web
         public MeterThreePhaseSnapshot MeterThreePhase { get; set; }
         public string BlackStartSummary { get; set; } = "";
         public List<MainLineUnitViewModel> Units { get; set; } = new();
+        /// <summary>组态三相电表逐表实时数据（按 simMeter 序号）。</summary>
+        public List<MainLineMeterViewModel> Meters { get; set; } = new();
         public List<MainLinePvUnitViewModel> PvUnits { get; set; } = new();
         /// <summary>单台并网柴发快照；工程未配置时为 null。</summary>
         public DieselGeneratorSnapshot? DieselGenerator { get; set; }
@@ -443,6 +491,30 @@ namespace EssSimulator.Web
         public double UnitTransformerOilTemperatureC { get; set; }
         public double UnitTransformerActivePowerKw { get; set; }
         public double UnitTransformerReactivePowerKvar { get; set; }
+    }
+
+    public sealed class MainLineMeterViewModel
+    {
+        public string NodeId { get; set; } = "";
+        public int Index { get; set; }
+        public string Name { get; set; } = "";
+        public string? SourceBusId { get; set; }
+        public string? SourceTopologyBusId { get; set; }
+        public MeterDirection Direction { get; set; }
+        public string AccuracyClass { get; set; } = "";
+        public double PtPrimaryVoltageV { get; set; }
+        public double CtPrimaryCurrentA { get; set; }
+        public double LineVoltageV { get; set; }
+        public double LineCurrentA { get; set; }
+        public double PhaseAngleDeg { get; set; }
+        public double FrequencyHz { get; set; }
+        public double ActivePowerKw { get; set; }
+        public double ReactivePowerKvar { get; set; }
+        public double ApparentPowerKva { get; set; }
+        public double PowerFactor { get; set; }
+        public double ForwardActiveEnergyKwh { get; set; }
+        public double ReverseActiveEnergyKwh { get; set; }
+        public MeterThreePhaseSnapshot ThreePhase { get; set; }
     }
 
     public sealed class MainLineChannelViewModel

@@ -16,6 +16,11 @@ public class TopologyScaffoldTests
         Assert.Contains(direction.Options!, o => o.Value == "Forward");
         Assert.Contains(direction.Options!, o => o.Value == "Reverse");
         Assert.Equal("Forward", template.DefaultParameters["direction"]);
+        // 电表为只读测量设备：配置界面不再暴露任何绑定字段。
+        Assert.DoesNotContain(template.Parameters, p => p.Key is "isPccMeter" or "emuId" or "groupId");
+        Assert.DoesNotContain("isPccMeter", template.DefaultParameters.Keys);
+        Assert.DoesNotContain("emuId", template.DefaultParameters.Keys);
+        Assert.DoesNotContain("groupId", template.DefaultParameters.Keys);
     }
 
     [Fact]
@@ -39,8 +44,9 @@ public class TopologyScaffoldTests
         Assert.Contains(p.Nodes, n => n.TemplateId == "load");
         Assert.Contains(p.Nodes, n => n.TemplateId == "ac_breaker" &&
                                       TopologyParamHelper.GetBool(n.Parameters, "isMainBreaker"));
-        Assert.Contains(p.Nodes, n => n.TemplateId == "ac_meter" &&
-                                      TopologyParamHelper.GetBool(n.Parameters, "isPccMeter"));
+        Assert.Contains(p.Nodes, n => n.TemplateId == "ac_meter");
+        Assert.DoesNotContain(p.Nodes.Where(n => n.TemplateId == "ac_meter"),
+            n => n.Parameters.ContainsKey("isPccMeter") || n.Parameters.ContainsKey("emuId") || n.Parameters.ContainsKey("groupId"));
 
         var validation = TopologyValidator.ValidateProjectForSave(p);
         Assert.True(validation.Ok, validation.Message + " / " + string.Join("; ", validation.Details));

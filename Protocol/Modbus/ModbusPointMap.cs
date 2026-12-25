@@ -37,7 +37,8 @@ namespace EssSimulator.Protocol.Modbus
             string serverName,
             int? emuDeviceIdOverride = null,
             int? pvDeviceIdOverride = null,
-            int? inverterIndex = null)
+            int? inverterIndex = null,
+            string? meterRoot = null)
         {
             var arr = entries?.ToArray() ?? Array.Empty<MapEntry>();
             ApplyDeviceIdSubstitution(
@@ -47,7 +48,8 @@ namespace EssSimulator.Protocol.Modbus
                 emuDeviceIdOverride,
                 pcsIndex: 0,
                 pvDeviceIdOverride,
-                inverterIndex);
+                inverterIndex,
+                meterRoot);
             IndexBankEntries(arr);
             RawMaps.Add(arr);
         }
@@ -106,7 +108,8 @@ namespace EssSimulator.Protocol.Modbus
             int lcGroupCount = 2,
             int pcsIndex = 0,
             int? pvDeviceIdOverride = null,
-            int? inverterIndex = null)
+            int? inverterIndex = null,
+            string? meterRoot = null)
         {
             var resolvedPath = PointMapPathResolver.Resolve(mapFilePath);
             var entries = LoadBankEntries(resolvedPath, lcGroupCount);
@@ -118,7 +121,8 @@ namespace EssSimulator.Protocol.Modbus
                 emuDeviceIdOverride,
                 pcsIndex,
                 pvDeviceIdOverride,
-                inverterIndex);
+                inverterIndex,
+                meterRoot);
 
             IndexBankEntries(entries);
             RawMaps.Add(entries);
@@ -205,7 +209,8 @@ namespace EssSimulator.Protocol.Modbus
             int? emuDeviceIdOverride = null,
             int pcsIndex = 0,
             int? pvDeviceIdOverride = null,
-            int? inverterIndex = null)
+            int? inverterIndex = null,
+            string? meterRoot = null)
         {
             if (pvDeviceIdOverride is <= 0)
                 throw new ArgumentOutOfRangeException(nameof(pvDeviceIdOverride), "光伏单元编号必须大于 0");
@@ -222,6 +227,17 @@ namespace EssSimulator.Protocol.Modbus
                     e.ModelSim = e.ModelSim?.Replace("pvDeviceId", $"pv{pvId}", StringComparison.Ordinal);
                 if (inverterIndex is int invIndex)
                     e.ModelSim = e.ModelSim?.Replace("inverterIndex", invIndex.ToString(), StringComparison.Ordinal);
+            }
+
+            // 每块现场电表独立的 EmData 镜像：把 em.csv 中的 em.* 根绑定替换为 meter{序号}.*。
+            // 旧 simEm / 默认 PCC 不传 meterRoot，继续绑定全局 em。
+            if (!string.IsNullOrWhiteSpace(meterRoot))
+            {
+                foreach (var e in entries)
+                {
+                    if (e.ModelSim != null)
+                        e.ModelSim = e.ModelSim.Replace("=em.", $"={meterRoot}.", StringComparison.Ordinal);
+                }
             }
 
             if (!int.TryParse(new string(name.Where(char.IsDigit).ToArray()), out int deviceId))

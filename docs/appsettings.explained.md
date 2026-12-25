@@ -54,6 +54,7 @@
   - `BaseMvModbusPort = 2301`，`MvPortStep = 1`（中压断路器，组态里有几台三相断路器就有几路 `simMvN`）
   - `BaseDgModbusPort = 2401`，`DgPortStep = 1`（单台并网柴发 `simDg1`；仅配置 `DieselGenerator` 或组态有柴发节点时创建）
   - `BaseStsModbusPort = 2501`，`StsPortStep = 1`（每台 `StsBranches` 支路一路 `simStsN`，点表 `sts.csv`；`esscmd sts` 与 `/api/sts` 同一套门面）
+  - `BaseMeterModbusPort = 3001`，`MeterPortStep = 1`（组态每块三相电表一路 `simMeterN`，只读 `em.csv`；`simEm` 1500 为自动并网点兼容口）
 - **`EssUnits`**
   - 共 **8** 个 Unit（Unit-1 ~ Unit-8），每单元 2 路 PCS + 2 路 BMS
   - BMS 拓扑一致：`ClusterCount=12`、`PackCount=4`、`CellSeriesCount=104`、`CellParallelCount=1`
@@ -147,7 +148,12 @@
   - 点表：`yc75` 同步状态（0关闭/1未锁定/2捕获/3锁定/4守时），`yc76` 偏差 ns，`yc77` 路径时延 ns，`yc78` 时间品质 ns，`yc79` 对时异常。
 
 - `Simulator.Protocol.EmModbusPort`（int）
-  - **作用**：并网电表（`simEm`）Modbus TCP 端口。
+  - **作用**：自动并网点电表兼容口（`simEm`）Modbus TCP 端口。组态新电表统一走 `simMeterN`。
+
+- `Simulator.Protocol.BaseMeterModbusPort` / `MeterPortStep`（int，默认 `3001` / `1`）
+  - **作用**：组态全部三相现场电表（`simMeterN`）的起始端口与步长。第 N 块表端口 =
+    `BaseMeterModbusPort + (N-1) × MeterPortStep`，按画布 `(Y, X, Id)` 排序编号，点表 `em.csv`（只读）。
+    每块表各自绑定 `meterN` 镜像；默认 3001 起与其它设备默认端口、HTTP 5050、MMS 8102 不冲突。
 
 - `Simulator.Protocol.EnableLocalControl`（bool，默认 `false`）
   - **作用**：是否启用 LocalControl 聚合 Modbus 服务（每路聚合多个 EMU/PCS）。

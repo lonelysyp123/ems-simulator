@@ -15,6 +15,8 @@ namespace EssSimulator.EssDeviceSimModel.Solver
         public TransformerDevice MainTransformer { get; init; } = null!;
         public LoadDevice Load { get; init; } = null!;
         public MeterSimulator PccMeter { get; init; } = null!;
+        /// <summary>组态三相电表运行时实例（只读测量，不参与潮流/电压传播）；按 simMeter 序号排列。</summary>
+        public IReadOnlyList<MeterSimulator> Meters { get; init; } = Array.Empty<MeterSimulator>();
         public IReadOnlyList<BreakerSimulator> UnitBreakers { get; init; } = Array.Empty<BreakerSimulator>();
         public IReadOnlyList<TransformerDevice> UnitTransformers { get; init; } = Array.Empty<TransformerDevice>();
         /// <summary>与单元对齐；每单元 0～2 台双耳箱变（空列表表示走两绕组单元变）。</summary>

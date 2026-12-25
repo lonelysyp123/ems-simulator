@@ -23,7 +23,7 @@ IHost BackgroundServices
    └── LogHubDispatcher       log4net 日志 → SignalR 推送
    │
    ▼
-Modbus TCP（simEm / simBms{N} / simEmu{N} / simPv{N} / simPvMeter{N}）  ← EMS/测试工具接入
+Modbus TCP（simEm / simMeter{N} / simBms{N} / simEmu{N} / simPv{N} / simPvMeter{N}）  ← EMS/测试工具接入
 IEC 61850 MMS（默认 8102 起）+ L2 GOOSE 订阅 ← IEDScout 等
 ```
 

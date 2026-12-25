@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using EssSimulator.Configuration;
 
 namespace EssSimulator.EssDeviceSimModel.Model
@@ -25,6 +26,12 @@ namespace EssSimulator.EssDeviceSimModel.Model
 
     public sealed class MeterInstanceConfig
     {
+        /// <summary>组态电表节点 Id；appsettings 默认/旧配置可为空。</summary>
+        public string? NodeId { get; set; }
+        /// <summary>运行时电表序号（1 基），对应 simMeter{Index} 与 meter{Index} 镜像。</summary>
+        public int Index { get; set; }
+        /// <summary>显示名（组态电表节点名称）。</summary>
+        public string? Name { get; set; }
         public string? MountDescription { get; set; }
         public PtConfig Pt { get; set; } = new();
         public CtConfig Ct { get; set; } = new();
@@ -41,6 +48,8 @@ namespace EssSimulator.EssDeviceSimModel.Model
         /// 空则按默认并网点抽头（主断下游）。
         /// </summary>
         public string? SourceBusId { get; set; }
+        /// <summary>组态中连接的 AC 母线节点 Id（仅诊断/展示用）。</summary>
+        public string? SourceTopologyBusId { get; set; }
     }
 
     public sealed class MeterConfig
@@ -48,5 +57,11 @@ namespace EssSimulator.EssDeviceSimModel.Model
         public const string Section = "Meter";
 
         public MeterInstanceConfig PccMeter { get; set; } = new();
+
+        /// <summary>
+        /// 组态中的全部三相电表（只读测量设备，互不绑定）。
+        /// 与 PccMeter 独立：PccMeter 由并网点位置自动推导或 appsettings 默认提供。
+        /// </summary>
+        public List<MeterInstanceConfig> Meters { get; set; } = new();
     }
 }

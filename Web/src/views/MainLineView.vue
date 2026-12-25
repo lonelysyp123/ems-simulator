@@ -270,9 +270,11 @@
       </template>
 
       <template v-if="hasMeterRows">
-        <p class="section-title">单元电表明细</p>
+        <p class="section-title">电表明细</p>
         <el-table :data="meterRows" size="small" border stripe>
-          <el-table-column prop="unit" label="UNIT" width="88" fixed />
+          <el-table-column prop="name" label="电表" width="130" fixed />
+          <el-table-column prop="bus" label="取样母线" min-width="140" />
+          <el-table-column prop="ratio" label="PT / CT" min-width="150" />
           <el-table-column prop="voltages" label="线电压" min-width="220" />
           <el-table-column prop="currents" label="相电流" min-width="200" />
           <el-table-column prop="power" label="功率" min-width="220" />
@@ -460,15 +462,29 @@ const breakerRows = computed(() => (snap.value.units || [])
   })))
 const hasBreakerRows = computed(() => breakerRows.value.length > 0)
 
-const meterRows = computed(() => (snap.value.units || [])
+const topologyMeterRows = computed(() => (snap.value.meters || []).map((m, idx) => ({
+  name: m.name || `电表 ${m.index || idx + 1}`,
+  bus: m.sourceBusId || '—',
+  ratio: `${fmtVolt(m.ptPrimaryVoltageV)} / ${Number(m.ctPrimaryCurrentA || 0).toFixed(0)} A`,
+  voltages: fmtLineVoltages(m.threePhase),
+  currents: fmtPhaseCurrents(m.threePhase),
+  power: `P ${fmtKw(m.activePowerKw)}  Q ${fmtKvar(m.reactivePowerKvar)}  PF ${fmtPf(m.powerFactor)}`,
+  freq: fmtHz(m.frequencyHz)
+})))
+// 兼容 appsettings 旧配置（无组态 overlay、无 simMeterN）：仍显示旧单元表镜像。
+const legacyUnitMeterRows = computed(() => (snap.value.units || [])
   .filter(u => u.hasUnitMeter !== false)
   .map(u => ({
-    unit: unitLabel(u),
+    name: `单元 ${u.unitNumber} 电表`,
+    bus: '—',
+    ratio: '—',
     voltages: fmtLineVoltages(u.unitMeterThreePhase),
     currents: fmtPhaseCurrents(u.unitMeterThreePhase),
     power: `P ${fmtKw(u.unitMeterActivePowerKw)}  Q ${fmtKvar(u.unitMeterReactivePowerKvar)}  PF ${fmtPf(u.unitMeterPowerFactor)}`,
     freq: fmtHz(u.unitMeterFrequencyHz)
   })))
+const meterRows = computed(() =>
+  topologyMeterRows.value.length ? topologyMeterRows.value : legacyUnitMeterRows.value)
 const hasMeterRows = computed(() => meterRows.value.length > 0)
 
 const breakerLabel = computed(() =>

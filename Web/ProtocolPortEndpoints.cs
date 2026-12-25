@@ -184,6 +184,7 @@ namespace EssSimulator.Web
                     RackCount = d.RackCount,
                     PvUnitId = d.PvUnitId,
                     InverterIndex0 = d.InverterIndex0,
+                    MeterIndex = d.MeterIndex,
                     DefaultPort = d.DefaultPort,
                     DefaultSlaveId = d.DefaultSlaveId,
                     Port = d.Port,

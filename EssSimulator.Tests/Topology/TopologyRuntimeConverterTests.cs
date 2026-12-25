@@ -100,7 +100,7 @@ public class TopologyRuntimeConverterTests
     }
 
     [Fact]
-    public void Convert_records_unit_breaker_and_meter_binding()
+    public void Convert_records_unit_breaker_and_ignores_legacy_meter_binding()
     {
         var project = new TopologyProject
         {
@@ -126,8 +126,8 @@ public class TopologyRuntimeConverterTests
         var u1 = overlay.EssUnits[0];
         Assert.True(u1.HasUnitBreaker);
         Assert.Equal("单元断", u1.UnitBreakerName);
-        Assert.True(u1.HasUnitMeter);
-        Assert.Equal("单元电表", u1.UnitMeterName);
+        Assert.False(u1.HasUnitMeter);
+        Assert.Null(u1.UnitMeterName);
 
         // 未绑定设备的单元：Has*=false、名称为 null
         var u2 = overlay.EssUnits[1];
@@ -136,67 +136,76 @@ public class TopologyRuntimeConverterTests
         Assert.False(u2.HasUnitMeter);
         Assert.Null(u2.UnitMeterName);
 
-        Assert.Contains(overlay.Notes, n => n.Contains("单元断") && n.Contains("单元电表"));
+        // 旧 emuId 绑定不再产生单元表；且该表未接母线，不进入运行时。
+        Assert.Empty(overlay.Meter!.Meters);
+        Assert.Contains(overlay.Notes, n => n.Contains("单元电表") is false && n.Contains("单元断"));
+        Assert.Contains(overlay.Notes, n => n.Contains("单元电表") || n.Contains("未接入可解析的 AC 母线"));
     }
 
     [Fact]
-    public void Convert_maps_meter_direction_for_pcc_unit_and_group_meters()
+    public void Convert_maps_direction_and_collects_all_connected_meters()
     {
-        var project = new TopologyProject
-        {
-            Id = "p-direction",
-            Name = "方向测试",
-            Nodes =
+        var project = TopologyScaffold.BuildRadial(1, name: "多表方向");
+        var pcc = project.Nodes.Single(n => n.TemplateId == "ac_meter");
+        pcc.Parameters["direction"] = "Reverse";
+        pcc.Parameters["isPccMeter"] = true; // 旧字段，应被忽略
+
+        var bus35 = project.Nodes.First(n =>
+            n.TemplateId == "ac_bus" && TopologyParamHelper.GetDouble(n.Parameters, "nominalVoltage") == 35000d);
+        var branchMeter = Node("m35", "ac_meter", "35kV表",
+            new Dictionary<string, object?>
             {
-                Node("g1", "grid", "电网"),
-                Node("e1", "emu", "EMU-1", y: 600),
-                Node("grpA", "emu_group", "分组A", new Dictionary<string, object?> { ["emuId"] = "e1" }, y: 700),
-                Node("p1", "pcs", "PCS-1A",
-                    new Dictionary<string, object?> { ["emuId"] = "e1", ["groupId"] = "grpA" }, x: 100, y: 720),
-                Node("mPcc", "ac_meter", "PCC表",
-                    new Dictionary<string, object?> { ["isPccMeter"] = true, ["direction"] = "Reverse" }),
-                Node("mUnit", "ac_meter", "单元表",
-                    new Dictionary<string, object?> { ["emuId"] = "e1", ["direction"] = "Reverse" }),
-                Node("mGroup", "ac_meter", "组表",
-                    new Dictionary<string, object?> { ["emuId"] = "e1", ["groupId"] = "grpA", ["direction"] = "Reverse" })
-            }
-        };
+                ["ptPrimaryVoltage"] = 35000d,
+                ["ctPrimaryCurrent"] = 2000d,
+                ["direction"] = "Reverse",
+                ["emuId"] = "legacy-emu",
+                ["groupId"] = "legacy-group",
+                ["isPccMeter"] = true
+            }, x: 500, y: 620);
+        project.Nodes.Add(branchMeter);
+        foreach (var phase in new[] { "a", "b", "c" })
+        {
+            project.Edges.Add(Edge($"m35-{phase}", "m35", $"pt_{phase}", bus35.Id, $"{phase}2"));
+        }
 
         var (overlay, validation) = TopologyRuntimeConverter.Convert(project);
 
         Assert.True(validation.Ok, validation.Message);
         Assert.NotNull(overlay);
-        Assert.Equal(MeterDirection.Reverse, overlay!.Meter!.PccMeter.Direction);
+        var meters = overlay!.Meter!.Meters;
+        Assert.Equal(2, meters.Count);
+        Assert.Equal(new[] { 1, 2 }, meters.Select(m => m.Index).ToArray());
+        Assert.Equal(pcc.Id, meters[0].NodeId);
+        Assert.Equal("m35", meters[1].NodeId);
+        Assert.Equal(RuntimeBusIds.AfterMainBreaker, meters[0].SourceBusId);
+        Assert.Equal(RuntimeBusIds.Station35, meters[1].SourceBusId);
+        Assert.Equal(bus35.Id, meters[1].SourceTopologyBusId);
+        Assert.Equal(35000d, meters[1].Pt.PrimaryLineVoltageV);
+        Assert.All(meters, m => Assert.Equal(MeterDirection.Reverse, m.Direction));
+
+        // 自动并网点只按接线位置判定：忽略接在 35kV 表上的旧 isPccMeter/emuId/groupId。
+        Assert.Equal(pcc.Id, overlay.Meter.PccMeter.NodeId);
+        Assert.Equal(RuntimeBusIds.AfterMainBreaker, overlay.Meter.PccMeter.SourceBusId);
 
         var unit = Assert.Single(overlay.EssUnits);
-        Assert.Equal(MeterDirection.Reverse, unit.UnitMeterDirection);
-
-        var group = Assert.Single(unit.Groups);
-        Assert.Equal(new[] { MeterDirection.Reverse }, group.MeterDirections);
+        Assert.False(unit.HasUnitMeter);
+        Assert.Null(unit.UnitMeterName);
+        Assert.Empty(unit.Groups.SelectMany(g => g.MeterNames));
     }
 
     [Fact]
     public void Convert_defaults_meter_direction_to_forward_when_parameter_missing()
     {
-        var project = new TopologyProject
-        {
-            Id = "p-direction-default",
-            Name = "缺省方向",
-            Nodes =
-            {
-                Node("g1", "grid", "电网"),
-                Node("e1", "emu", "EMU-1", y: 600),
-                Node("p1", "pcs", "PCS-1A", new Dictionary<string, object?> { ["emuId"] = "e1" }, x: 100, y: 720),
-                Node("mPcc", "ac_meter", "PCC表", new Dictionary<string, object?> { ["isPccMeter"] = true })
-            }
-        };
+        var project = TopologyScaffold.BuildRadial(1, name: "缺省方向");
+        var meter = project.Nodes.Single(n => n.TemplateId == "ac_meter");
         // 模拟旧工程：保存时没有 direction 字段
-        project.Nodes.Single(n => n.Id == "mPcc").Parameters.Remove("direction");
+        meter.Parameters.Remove("direction");
 
         var (overlay, validation) = TopologyRuntimeConverter.Convert(project);
 
         Assert.True(validation.Ok, validation.Message);
         Assert.Equal(MeterDirection.Forward, overlay!.Meter!.PccMeter.Direction);
+        Assert.Equal(MeterDirection.Forward, Assert.Single(overlay.Meter.Meters).Direction);
     }
 
     /// <summary>EMU 内含 emu_group 节点：按 groupId 归集 PCS/断路器/电表生成 unit.Groups；组级绑定不占 EMU 级槽位。</summary>
@@ -236,9 +245,9 @@ public class TopologyRuntimeConverterTests
         Assert.Empty(u1.Pcs);
         Assert.Equal(3, u1.PcsCount);
 
-        // 组级断路器/电表写入组配置，不占 EMU 级槽位；同组电表允许多台
+        // 组级断路器写入组配置；电表已解耦为独立表计，不再产生组表镜像。
         Assert.Equal("组断A", u1.Groups[0].BreakerName);
-        Assert.Equal(new[] { "组表A", "组表A2" }, u1.Groups[0].MeterNames.ToArray());
+        Assert.Empty(u1.Groups[0].MeterNames);
         Assert.Null(u1.Groups[1].BreakerName);
         Assert.Empty(u1.Groups[1].MeterNames);
         Assert.False(u1.HasUnitBreaker);
@@ -593,8 +602,11 @@ public class TopologyRuntimeConverterTests
         Assert.True(validation.Ok, validation.Message);
         Assert.NotNull(overlay!.Meter);
         Assert.Equal(RuntimeBusIds.AfterMainBreaker, overlay.Meter!.PccMeter.SourceBusId);
+        var onlyMeter = Assert.Single(overlay.Meter.Meters);
+        Assert.Equal(RuntimeBusIds.AfterMainBreaker, onlyMeter.SourceBusId);
+        Assert.Equal(onlyMeter.NodeId, overlay.Meter.PccMeter.NodeId);
         Assert.True(overlay.Transformer!.Present);
-        Assert.Contains(overlay.Notes, n => n.Contains("电表抽头") && n.Contains(RuntimeBusIds.AfterMainBreaker));
+        Assert.Contains(overlay.Notes, n => n.Contains("电表「") && n.Contains(RuntimeBusIds.AfterMainBreaker));
     }
 
     [Fact]

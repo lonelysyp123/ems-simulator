@@ -351,8 +351,7 @@ function voltageHint(node) {
     return `${role}${closed ? '合' : '分'} · ${formatVoltage(p.ratedVoltage)}`
   }
   if (node.templateId === 'ac_meter') {
-    const role = p.isPccMeter === true || p.isPccMeter === 'true' ? '并网点 · ' : ''
-    return `${role}PT/CT ${formatVoltage(p.ptPrimaryVoltage)} / ${Number(p.ctPrimaryCurrent || 0).toFixed(0)}A`
+    return `PT/CT ${formatVoltage(p.ptPrimaryVoltage)} / ${Number(p.ctPrimaryCurrent || 0).toFixed(0)}A`
   }
   if (node.templateId === 'load') {
     const pKw = Number(p.activePowerKw || 0)
