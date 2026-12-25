@@ -132,27 +132,49 @@ namespace EssSimulator.Web.Topology
                 overlay.Notes.Add($"电网 → Pcc {overlay.Pcc.NominalLineVoltage / 1000:0.#} kV");
             }
 
-            var mainXfmr = project.Nodes
-                .Where(n => n.TemplateId == "transformer"
-                    && string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(n.Parameters, "emuId"))
-                    && string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(n.Parameters, "pvuId")))
-                .OrderByDescending(n => TopologyParamHelper.GetDouble(n.Parameters, "primaryVoltage", 0))
-                .FirstOrDefault();
-            if (mainXfmr != null)
+            var electricalMapping = TopologyElectricalMapper.Map(project);
+            var stationXfmrs = TopologyElectricalMapper.OrderedStationTransformers(project);
+            var stationSections = new List<StationSectionRuntimeConfig>();
+            for (int i = 0; i < stationXfmrs.Count; i++)
             {
-                overlay.Transformer = new TransformerConfig
+                var xfmrNode = stationXfmrs[i];
+                var topologyBus = project.Nodes
+                    .Where(n => n.TemplateId == "ac_bus")
+                    .OrderBy(n => n.Y).ThenBy(n => n.X).ThenBy(n => n.Id, StringComparer.Ordinal)
+                    .FirstOrDefault(n => electricalMapping.BusSectionIndices.TryGetValue(n.Id, out int section)
+                        && section == i);
+                stationSections.Add(new StationSectionRuntimeConfig
                 {
-                    Present = true,
-                    PrimaryVoltage = TopologyParamHelper.GetDouble(mainXfmr.Parameters, "primaryVoltage", 220000),
-                    SecondaryVoltage = TopologyParamHelper.GetDouble(mainXfmr.Parameters, "secondaryVoltage", 35000),
-                    RatedPower = TopologyParamHelper.GetDouble(mainXfmr.Parameters, "ratedPowerKva", 31500),
-                    ImpedancePercent = TopologyParamHelper.GetDouble(mainXfmr.Parameters, "impedancePercent", 4),
-                    NoLoadLoss = TopologyParamHelper.GetDouble(mainXfmr.Parameters, "noLoadLossW", 100),
-                    LoadLoss = TopologyParamHelper.GetDouble(mainXfmr.Parameters, "loadLossW", 200)
-                };
+                    Index = i,
+                    Name = NodeDisplayName(xfmrNode) ?? $"主变{i + 1}",
+                    TransformerNodeId = xfmrNode.Id,
+                    TopologyBusId = topologyBus?.Id ?? "",
+                    BusId = RuntimeBusIds.StationSection(i),
+                    Transformer = BuildStationTransformerConfig(xfmrNode)
+                });
+            }
+            overlay.StationSections = stationSections;
+
+            if (stationSections.Count > 0)
+            {
+                var firstSection = stationSections[0];
+                overlay.Transformer = firstSection.Transformer;
                 if (overlay.Pcc != null)
                     overlay.Pcc.StationBusNominalLineVoltage = overlay.Transformer.SecondaryVoltage;
-                overlay.Notes.Add($"主变 → {overlay.Transformer.PrimaryVoltage / 1000:0.#}/{overlay.Transformer.SecondaryVoltage / 1000:0.#} kV");
+                if (stationSections.Count == 1)
+                {
+                    overlay.Notes.Add($"主变 → {overlay.Transformer.PrimaryVoltage / 1000:0.#}/{overlay.Transformer.SecondaryVoltage / 1000:0.#} kV");
+                }
+                else
+                {
+                    overlay.Notes.Add($"主变 → {overlay.Transformer.PrimaryVoltage / 1000:0.#}/{overlay.Transformer.SecondaryVoltage / 1000:0.#} kV（{stationSections.Count} 台分列运行）");
+                    foreach (var section in stationSections)
+                    {
+                        overlay.Notes.Add(
+                            $"35 kV 第 {section.Index + 1} 段 → {section.BusId} · {section.Name}"
+                            + $"（{section.Transformer.PrimaryVoltage / 1000:0.#}/{section.Transformer.SecondaryVoltage / 1000:0.#} kV）");
+                    }
+                }
             }
             else
             {
@@ -355,10 +377,15 @@ namespace EssSimulator.Web.Topology
                 ? 0
                 : TopologyParamHelper.GetDouble(loadNode.Parameters, "reactivePowerKvar", 0);
             if (loadP > 0) loadP = 0; // 禁止向电网释放有功
+            string loadSourceBusId = loadNode == null
+                ? ""
+                : TopologyElectricalMapper.ResolveNodeConnectedRuntimeBusId(project, electricalMapping, loadNode) ?? "";
             overlay.Load = new LoadConfig
             {
                 ActivePowerPlan = loadP,
-                ReactivePowerPlan = loadQ
+                ReactivePowerPlan = loadQ,
+                // 多段组态按实际连接的 220 kV/35 kV 母线归集；单段保持旧行为（挂第一段 35 kV）。
+                SourceBusId = stationSections.Count > 1 ? loadSourceBusId : ""
             };
             overlay.Notes.Add(loadNode == null
                 ? "负载：组态无负载节点，初始化 P/Q = 0 / 0"
@@ -379,6 +406,9 @@ namespace EssSimulator.Web.Topology
             {
                 pvIndex++;
                 var unit = ToPvBranchUnit(project, group, pvIndex);
+                unit.StationSectionIndex = TopologyElectricalMapper.ResolveStationSection(
+                    project, electricalMapping,
+                    new[] { group.Unit.Id }.Concat(group.Branches.Select(b => b.Id)));
                 overlay.PvUnits.Add(unit);
                 overlay.Notes.Add($"{unit.Name}: 光伏PCS×{unit.InverterCount}（{unit.InverterRatedPowerKw:0.#} kW）");
             }
@@ -386,6 +416,8 @@ namespace EssSimulator.Web.Topology
             {
                 pvIndex++;
                 var unit = ToPvUnit(node, pvIndex);
+                unit.StationSectionIndex = TopologyElectricalMapper.ResolveStationSection(
+                    project, electricalMapping, new[] { node.Id });
                 overlay.PvUnits.Add(unit);
                 overlay.Notes.Add($"{unit.Name}: 逆变器×{unit.InverterCount}（{unit.InverterRatedPowerKw:0.#} kW）");
             }
@@ -399,7 +431,8 @@ namespace EssSimulator.Web.Topology
                 var emu = group.Emu;
                 var unit = new EssUnitConfig
                 {
-                    Name = string.IsNullOrWhiteSpace(emu.Label) ? $"Unit-{unitIndex}" : emu.Label
+                    Name = string.IsNullOrWhiteSpace(emu.Label) ? $"Unit-{unitIndex}" : emu.Label,
+                    StationSectionIndex = TopologyElectricalMapper.ResolveEmuStationSection(project, electricalMapping, emu.Id)
                 };
 
                 // 单元断路器仍按 emuId 归入本单元（排除组级绑定；至多 1 台，保存校验已保证）。
@@ -513,7 +546,8 @@ namespace EssSimulator.Web.Topology
                     ? $" · 分组×{unit.Groups.Count}（{string.Join("、", unit.Groups.Select(g => $"{g.Name}: 支路×{g.PcsCount}"))}）"
                     : string.Empty;
                 overlay.Notes.Add($"{unit.Name}: 支路×{unit.Pcs.Count + unit.Groups.Sum(g => g.Pcs.Count)} · BMS×{linkedBms}（每条支路对齐 1 路 BMS，未连线时用默认补齐）"
-                    + $" · 单元断路器：{unit.UnitBreakerName ?? "未绑定"}{groupSummary}");
+                    + $" · 单元断路器：{unit.UnitBreakerName ?? "未绑定"}{groupSummary}"
+                    + (stationSections.Count > 1 ? $" · 站用分段 {unit.StationSectionIndex + 1}" : ""));
             }
 
             // 无 PCS 归入的 EMU 节点不生成单元，仅提示
@@ -928,6 +962,21 @@ namespace EssSimulator.Web.Topology
                 ModuleModel = TopologyParamHelper.GetString(p, "moduleModel", "TSM-NEG21C.20Q"),
                 GroundAlbedo = Math.Clamp(TopologyParamHelper.GetDouble(p, "groundAlbedo", 0), 0, 1),
                 OperatingYears = Math.Max(0, TopologyParamHelper.GetDouble(p, "operatingYears", 0))
+            };
+        }
+
+        private static TransformerConfig BuildStationTransformerConfig(TopologyNode xfmrNode)
+        {
+            var p = xfmrNode.Parameters;
+            return new TransformerConfig
+            {
+                Present = true,
+                PrimaryVoltage = TopologyParamHelper.GetDouble(p, "primaryVoltage", 220000),
+                SecondaryVoltage = TopologyParamHelper.GetDouble(p, "secondaryVoltage", 35000),
+                RatedPower = TopologyParamHelper.GetDouble(p, "ratedPowerKva", 31500),
+                ImpedancePercent = TopologyParamHelper.GetDouble(p, "impedancePercent", 4),
+                NoLoadLoss = TopologyParamHelper.GetDouble(p, "noLoadLossW", 100),
+                LoadLoss = TopologyParamHelper.GetDouble(p, "loadLossW", 200)
             };
         }
 

@@ -269,6 +269,18 @@
         </el-table>
       </template>
 
+      <template v-if="hasStationSectionRows">
+        <p class="section-title">站用分段潮流</p>
+        <el-table :data="stationSectionRows" size="small" border stripe>
+          <el-table-column prop="name" label="分段 / 主变" min-width="170" />
+          <el-table-column prop="bus" label="运行时母线" min-width="130" />
+          <el-table-column prop="voltage" label="母线电压" width="110" />
+          <el-table-column prop="current" label="主变二次电流" width="150" />
+          <el-table-column prop="power" label="主变二次功率" min-width="220" />
+          <el-table-column prop="pf" label="功率因数" width="90" />
+        </el-table>
+      </template>
+
       <template v-if="hasMeterRows">
         <p class="section-title">电表明细</p>
         <el-table :data="meterRows" size="small" border stripe>
@@ -471,6 +483,15 @@ const topologyMeterRows = computed(() => (snap.value.meters || []).map((m, idx) 
   power: `P ${fmtKw(m.activePowerKw)}  Q ${fmtKvar(m.reactivePowerKvar)}  PF ${fmtPf(m.powerFactor)}`,
   freq: fmtHz(m.frequencyHz)
 })))
+const stationSectionRows = computed(() => (snap.value.stationSections || []).map(s => ({
+  name: `第 ${s.index} 段${s.name ? ` · ${s.name}` : ''}`,
+  bus: s.busId || '—',
+  voltage: fmtVolt(s.busVoltageV || s.secondaryVoltageV),
+  current: `${Number(s.secondaryCurrentA || 0).toFixed(1)} A`,
+  power: `P ${fmtKw(s.activePowerKw)}  Q ${fmtKvar(s.reactivePowerKvar)}`,
+  pf: fmtPf(s.powerFactor)
+})))
+const hasStationSectionRows = computed(() => stationSectionRows.value.length > 1)
 // 兼容 appsettings 旧配置（无组态 overlay、无 simMeterN）：仍显示旧单元表镜像。
 const legacyUnitMeterRows = computed(() => (snap.value.units || [])
   .filter(u => u.hasUnitMeter !== false)

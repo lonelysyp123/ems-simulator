@@ -1,4 +1,5 @@
 using EssSimulator.Configuration;
+using EssSimulator.EssDeviceSimModel.Model;
 
 namespace EssSimulator.EssDeviceSimModel.Solver
 {
@@ -38,13 +39,27 @@ namespace EssSimulator.EssDeviceSimModel.Solver
             PcsPhysicalConfig pcsCfg)
         {
             ess.ApplyNetworkGridVoltages(network.PccLineVoltageV, network.StationBus35LineVoltageV);
-            ess._loadDevice.ComputeLoadCurrentA(network.StationBus35LineVoltageV, simTime);
+            ess._loadDevice.ComputeLoadCurrentA(ResolveLoadBusVoltage(network), simTime);
 
             bool mainClosed = network.MainBreaker.SwitchState.IsClosed
                 && !network.MainBreaker.SwitchState.IsTripped;
 
             ApplyMainTransformerFromNetwork(network, ess, simTime, step, mainClosed);
             ApplyUnitBranchesFromNetwork(network, ess, pcsCfg, mainClosed);
+        }
+
+        private static double ResolveLoadBusVoltage(ElectricalNetwork network)
+        {
+            if (network.LoadOnAfterMainBreaker)
+                return network.MainBreaker.Secondary.Output.Ac?.Internal.LineVoltageV ?? network.PccLineVoltageV;
+            if (network.HasMultipleStationSections
+                && RuntimeBusIds.TryParseStationSection(network.LoadSourceBusId, out int section)
+                && section > 0 && section < network.StationSections.Count)
+            {
+                return network.StationSections[section].Transformer.Secondary.Output.Ac?.Internal.LineVoltageV
+                    ?? network.StationBus35LineVoltageV;
+            }
+            return network.StationBus35LineVoltageV;
         }
 
         private static void ApplyMainTransformerFromNetwork(
@@ -63,7 +78,7 @@ namespace EssSimulator.EssDeviceSimModel.Solver
 
             if (mainClosed)
             {
-                if (network.HasMainTransformer)
+                if (network.HasMainTransformer && !network.HasMultipleStationSections)
                     ess._mainTransformer.OverrideSecondaryVoltage(network.StationBus35LineVoltageV);
                 return;
             }
