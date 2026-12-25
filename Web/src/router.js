@@ -5,8 +5,6 @@ const routes = [
   { path: '/', redirect: '/mainline' },
   { path: '/mainline', name: 'mainline', component: () => import('./views/MainLineView.vue'), meta: { title: '电站概览' } },
   { path: '/mainline-3d', name: 'mainline-3d', component: () => import('./views/MainLine3dView.vue'), meta: { title: '数字孪生' } },
-  { path: '/diesel-generator', name: 'diesel-generator', component: () => import('./views/DieselGeneratorView.vue'), meta: { title: '柴发机组' } },
-  { path: '/sts', name: 'sts', component: () => import('./views/StsView.vue'), meta: { title: 'STS 静态转换开关' } },
   { path: '/topology', name: 'topology', component: () => import('./views/TopologyView.vue'), meta: { title: '组态编辑' } },
   { path: '/projects', name: 'projects', component: () => import('./views/ProjectHubView.vue'), meta: { title: '工程配置' } },
   { path: '/system', redirect: '/projects' },
