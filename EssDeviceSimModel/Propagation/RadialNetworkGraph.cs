@@ -17,6 +17,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         private readonly List<IBusCoupler> _couplers = new();
         private readonly List<StsProtectedLoadBranch> _stsBranches = new();
         private readonly List<IslandLoadBranch> _islandLoads = new();
+        private readonly List<StationSectionRuntime> _stationSections;
 
         public RadialNetworkGraph(
             ElectricalNetwork network,
@@ -33,7 +34,27 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
 
             BusGrid = BusRegistry.Add(RuntimeBusIds.Grid, "并网点电网母线", pccCfg.NominalLineVoltage, RuntimeBusRole.Grid);
             BusAfterMainBreaker = BusRegistry.Add(RuntimeBusIds.AfterMainBreaker, "主断后 PCC 二次母线", pccCfg.NominalLineVoltage, RuntimeBusRole.PccSecondary);
-            Bus35 = BusRegistry.Add(RuntimeBusIds.Station35, "站用母线", pccCfg.StationBusNominalLineVoltage, RuntimeBusRole.Station);
+
+            _stationSections = BuildStationSections(network);
+            var sectionBuses = new List<ElectricalBusNode>();
+            for (int s = 0; s < _stationSections.Count; s++)
+            {
+                var section = _stationSections[s];
+                string busId = RuntimeBusIds.StationSection(s);
+                double nominalV = s == 0
+                    ? pccCfg.StationBusNominalLineVoltage
+                    : section.Config.SecondaryVoltage > 1.0
+                        ? section.Config.SecondaryVoltage
+                        : pccCfg.StationBusNominalLineVoltage;
+                string display = _stationSections.Count == 1
+                    ? "站用母线"
+                    : $"35 kV 第 {s + 1} 段母线（{section.Name}）";
+                sectionBuses.Add(BusRegistry.Add(
+                    busId, display, nominalV, RuntimeBusRole.Station,
+                    string.IsNullOrWhiteSpace(section.TopologyBusId) ? null : section.TopologyBusId));
+            }
+            StationSectionBuses = sectionBuses;
+            Bus35 = sectionBuses[0];
             Bus35Mains = BusRegistry.Add(RuntimeBusIds.Station35Mains, "市电检测等值母线（主断上游）", pccCfg.StationBusNominalLineVoltage, RuntimeBusRole.EquivalentMains);
 
             var unitBuses = new List<ElectricalBusNode>();
@@ -82,6 +103,10 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public ElectricalBusNode BusGrid { get; }
         public ElectricalBusNode BusAfterMainBreaker { get; }
         public ElectricalBusNode Bus35 { get; }
+        /// <summary>全部站用母线分段（索引 0 即 <see cref="Bus35"/>，其后 BUS_35_S2…）。</summary>
+        public IReadOnlyList<ElectricalBusNode> StationSectionBuses { get; }
+        public IReadOnlyList<StationSectionRuntime> StationSections => _stationSections;
+        public bool HasMultipleStationSections => _stationSections.Count > 1;
         /// <summary>市电侧 35 kV 等值点：仅用于 STS A 区与汇总，不是新的一次设备。</summary>
         public ElectricalBusNode Bus35Mains { get; }
         public IReadOnlyList<ElectricalBusNode> UnitBuses690 { get; }
@@ -90,6 +115,64 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public ElectricalBusNode? FindBus(string busId)
         {
             return BusRegistry.Find(busId);
+        }
+
+        public ElectricalBusNode StationBusForSection(int sectionIndex)
+        {
+            if (StationSectionBuses.Count == 0)
+                return Bus35;
+            return StationSectionBuses[Math.Clamp(sectionIndex, 0, StationSectionBuses.Count - 1)];
+        }
+
+        public ElectricalBusNode StationBusForUnit(int unitIndex) =>
+            StationBusForSection(Network.StationSectionIndexOfUnit(unitIndex));
+
+        public ElectricalBusNode StationBusForPv(int pvIndex) =>
+            StationBusForSection(Network.StationSectionIndexOfPv(pvIndex));
+
+        /// <summary>站用负载接入的运行时母线；多段工程按组态实际连接点，单段保持旧行为挂第一段。</summary>
+        public ElectricalBusNode LoadStationBus
+        {
+            get
+            {
+                if (!Network.HasMultipleStationSections)
+                    return Bus35;
+                if (string.IsNullOrWhiteSpace(Network.LoadSourceBusId))
+                    return Bus35;
+                return FindBus(Network.LoadSourceBusId) ?? Bus35;
+            }
+        }
+
+        public IReadOnlyList<TransformerDevice> StationTransformers =>
+            _stationSections.Select(s => s.Transformer).ToList();
+
+        private static List<StationSectionRuntime> BuildStationSections(ElectricalNetwork network)
+        {
+            if (network.StationSections is { Count: > 0 })
+                return network.StationSections.ToList();
+
+            // 兼容手工构造 ElectricalNetwork 的单段旧夹具/外部嵌入方。
+            var cfg = new TransformerConfig
+            {
+                Present = network.HasMainTransformer,
+                PrimaryVoltage = network.MainTransformer.Config.PrimaryNominalLineVoltageV,
+                SecondaryVoltage = network.MainTransformer.Config.SecondaryNominalLineVoltageV,
+                RatedPower = network.MainTransformer.Config.RatedPowerKva,
+                ImpedancePercent = network.MainTransformer.Config.ImpedancePercent,
+                NoLoadLoss = network.MainTransformer.Config.NoLoadLossKw * 1000.0,
+                LoadLoss = network.MainTransformer.Config.LoadLossKw * 1000.0
+            };
+            return new List<StationSectionRuntime>
+            {
+                new()
+                {
+                    Index = 0,
+                    BusId = RuntimeBusIds.Station35,
+                    Name = "站用主变",
+                    Config = cfg,
+                    Transformer = network.MainTransformer
+                }
+            };
         }
 
         public IReadOnlyList<StsProtectedLoadBranch> StsBranches => _stsBranches;
@@ -194,17 +277,21 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public void PropagateVoltageIsland(PropagationSweepContext sweep, double bus35LineVoltageV)
         {
             Bus35Mains.SetVoltage(0, 0, sweep, notifyCouplers: false);
-            Bus35.SetVoltage(
-                bus35LineVoltageV,
-                bus35LineVoltageV > 1.0 ? sweep.SystemFrequencyHz : 0,
-                sweep);
+            foreach (var stationBus in StationSectionBuses)
+            {
+                stationBus.SetVoltage(
+                    bus35LineVoltageV,
+                    bus35LineVoltageV > 1.0 ? sweep.SystemFrequencyHz : 0,
+                    sweep);
+            }
             ApplyLocalVoltageSources(sweep);
         }
 
         /// <summary>在各 690V 母线上合并黑启动 PCS 等本地电压源。</summary>
         public void ApplyLocalVoltageSources(PropagationSweepContext sweep)
         {
-            Bus35.ApplyLocalVoltageSources(sweep);
+            foreach (var stationBus in StationSectionBuses)
+                stationBus.ApplyLocalVoltageSources(sweep);
             foreach (var bus690 in AllUnit690Buses)
                 bus690.ApplyLocalVoltageSources(sweep);
         }
@@ -223,22 +310,107 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 sweep.SystemFrequencyHz);
         }
 
+        /// <summary>多段模式：某段主变二次电流（本段下游负荷在上一拍/额定母线电压下折算）。</summary>
+        internal AcInternalQuantities ResolveStationSectionSecondaryCurrent(
+            int sectionIndex, PropagationSweepContext sweep)
+        {
+            var bus = StationBusForSection(sectionIndex);
+            double vEstimate = bus.LineVoltageV > 1.0
+                ? bus.LineVoltageV
+                : sweep.StationBusNominalLineVoltageV > 1.0
+                    ? sweep.StationBusNominalLineVoltageV
+                    : bus.NominalLineVoltageV;
+            return AcQuantityConverter.FromLineVoltageAndPower(
+                vEstimate,
+                bus.TotalActivePowerKw,
+                bus.TotalReactivePowerKvar,
+                ThreePhaseConnection.Star,
+                sweep.SystemFrequencyHz);
+        }
+
+        /// <summary>
+        /// 多段模式：主断后总二次电流 = 各段主变二次电流相量和 + 挂在主断后公共母线的负载。
+        /// 以站用额定电压折算后交由主断路器 <c>ReferToRated</c> 折到 220 kV 等级。
+        /// </summary>
+        internal AcInternalQuantities ResolveStationTotalSecondaryCurrent(PropagationSweepContext sweep)
+        {
+            double vRef = sweep.StationBusNominalLineVoltageV > 1.0
+                ? sweep.StationBusNominalLineVoltageV
+                : Bus35.NominalLineVoltageV;
+            double real = 0;
+            double imag = 0;
+            foreach (var bus in StationSectionBuses)
+            {
+                var phasor = AcQuantityConverter.FromLineVoltageAndPower(
+                    vRef,
+                    bus.TotalActivePowerKw,
+                    bus.TotalReactivePowerKvar,
+                    ThreePhaseConnection.Star,
+                    sweep.SystemFrequencyHz);
+                double rad = phasor.PhaseAngleDeg * Math.PI / 180.0;
+                real += phasor.LineCurrentA * Math.Cos(rad);
+                imag += phasor.LineCurrentA * Math.Sin(rad);
+            }
+
+            // 主断后公共母线上的站用负载不属于任何一段 35 kV 母线；主断/并网点表仍应看到它。
+            if (BusAfterMainBreaker.Contributors.Count > 0)
+            {
+                var loadPhasor = AcQuantityConverter.FromLineVoltageAndPower(
+                    vRef,
+                    BusAfterMainBreaker.TotalActivePowerKw,
+                    BusAfterMainBreaker.TotalReactivePowerKvar,
+                    ThreePhaseConnection.Star,
+                    sweep.SystemFrequencyHz);
+                double rad = loadPhasor.PhaseAngleDeg * Math.PI / 180.0;
+                real += loadPhasor.LineCurrentA * Math.Cos(rad);
+                imag += loadPhasor.LineCurrentA * Math.Sin(rad);
+            }
+
+            return new AcInternalQuantities
+            {
+                Connection = ThreePhaseConnection.Star,
+                LineVoltageV = vRef,
+                LineCurrentA = Math.Sqrt(real * real + imag * imag),
+                PhaseAngleDeg = real == 0 && imag == 0 ? 0 : Math.Atan2(imag, real) * 180.0 / Math.PI,
+                FrequencyHz = sweep.SystemFrequencyHz
+            };
+        }
+
         private void RegisterContributors(
             ElectricalNetwork network,
             IReadOnlyList<Pv.PvUnitDevice>? pvUnits,
             Svg.SvgDevice? svg,
             DieselGeneratorDevice? dieselGenerator)
         {
-            Bus35.RegisterContributor(new LoadBusContributor(network.Load));
-            if (svg != null)
-                Bus35.RegisterContributor(new SvgBusContributor(svg, Bus35));
-            if (pvUnits != null)
+            if (!HasMultipleStationSections)
             {
-                foreach (var pv in pvUnits)
-                    Bus35.RegisterContributor(new PvUnitBusContributor(pv));
+                // 单段旧行为：全部站级 35 kV 贡献者挂 BUS_35（保持既有行为与测试基线）。
+                Bus35.RegisterContributor(new LoadBusContributor(network.Load));
+                if (svg != null)
+                    Bus35.RegisterContributor(new SvgBusContributor(svg, Bus35));
+                if (pvUnits != null)
+                {
+                    foreach (var pv in pvUnits)
+                        Bus35.RegisterContributor(new PvUnitBusContributor(pv));
+                }
+                if (dieselGenerator != null)
+                    Bus35.RegisterContributor(new DieselGeneratorBusContributor(dieselGenerator));
             }
-            if (dieselGenerator != null)
-                Bus35.RegisterContributor(new DieselGeneratorBusContributor(dieselGenerator));
+            else
+            {
+                // 多段：负载按组态实际母线（主断后公共母线或某段 35 kV）；光伏按所接分段；
+                // SVG/柴发/STS 等仍沿用第一段（其组态/运行时配置尚未暴露分段归属）。
+                LoadStationBus.RegisterContributor(new LoadBusContributor(network.Load));
+                if (svg != null)
+                    Bus35.RegisterContributor(new SvgBusContributor(svg, Bus35));
+                if (pvUnits != null)
+                {
+                    for (int i = 0; i < pvUnits.Count; i++)
+                        StationBusForPv(i).RegisterContributor(new PvUnitBusContributor(pvUnits[i]));
+                }
+                if (dieselGenerator != null)
+                    Bus35.RegisterContributor(new DieselGeneratorBusContributor(dieselGenerator));
+            }
 
             for (int u = 0; u < UnitBuses690.Count; u++)
             {
@@ -279,16 +451,34 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 network.MainBreaker,
                 BusGrid,
                 network.HasMainTransformer ? BusAfterMainBreaker : Bus35,
-                ResolveStationSecondaryCurrent));
+                sweep => HasMultipleStationSections
+                    ? ResolveStationTotalSecondaryCurrent(sweep)
+                    : ResolveStationSecondaryCurrent(sweep)));
 
             if (network.HasMainTransformer)
             {
-                _couplers.Add(new TransformerBusCoupler(
-                    network.MainTransformer,
-                    BusAfterMainBreaker,
-                    Bus35,
-                    ResolveStationSecondaryCurrent,
-                    sweep => sweep.MainBreakerClosed));
+                if (HasMultipleStationSections)
+                {
+                    for (int s = 0; s < _stationSections.Count; s++)
+                    {
+                        int sectionIndex = s;
+                        _couplers.Add(new TransformerBusCoupler(
+                            _stationSections[s].Transformer,
+                            BusAfterMainBreaker,
+                            StationSectionBuses[s],
+                            sweep => ResolveStationSectionSecondaryCurrent(sectionIndex, sweep),
+                            sweep => sweep.MainBreakerClosed));
+                    }
+                }
+                else
+                {
+                    _couplers.Add(new TransformerBusCoupler(
+                        network.MainTransformer,
+                        BusAfterMainBreaker,
+                        Bus35,
+                        ResolveStationSecondaryCurrent,
+                        sweep => sweep.MainBreakerClosed));
+                }
             }
 
             for (int u = 0; u < UnitBuses690.Count; u++)
@@ -296,6 +486,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 if (u >= network.UnitBreakers.Count)
                     continue;
 
+                var unitUpstreamBus = StationBusForUnit(u);
                 var duals = DualEarsAt(network, u);
                 if (duals.Count > 0)
                 {
@@ -314,7 +505,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                         _couplers.Add(new DualEarUnitBankCoupler(
                             u,
                             network.UnitBreakers[u],
-                            Bus35,
+                            unitUpstreamBus,
                             pairs));
                     }
 
@@ -328,7 +519,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                     u,
                     network.UnitBreakers[u],
                     network.UnitTransformers[u],
-                    Bus35,
+                    unitUpstreamBus,
                     UnitBuses690[u]));
             }
 

@@ -76,6 +76,7 @@ namespace EssSimulator.Web
                 MainBreakerLabel = FormatBreaker(snap.MainBreakerClosed, snap.MainBreakerTripped),
                 Units = snap.Units.Select(u => EnrichUnit(u, channelCount, simCfg)).ToList(),
                 Meters = ReadMeters(),
+                StationSections = ReadStationSections(),
                 PvUnits = ReadPvUnits(),
                 DieselGenerator = SimulatorHost.Instance.TryGetEss()?.DieselGenerator?.GetSnapshot(),
                 MvBreakerClosed = MvBreakerProtocolState.Copy()
@@ -218,6 +219,37 @@ namespace EssSimulator.Web
                         p.LineVoltageV, p.LineVoltageV, p.LineVoltageV,
                         p.LineCurrentA, p.LineCurrentA, p.LineCurrentA,
                         phaseV, phaseV, phaseV)
+                });
+            }
+            return list;
+        }
+
+        /// <summary>站用母线分段/主变潮流快照；单主变兼容为一向，多主变分列时逐段给出本段电压/P/Q。</summary>
+        private static List<MainLineStationSectionViewModel> ReadStationSections()
+        {
+            var list = new List<MainLineStationSectionViewModel>();
+            var ess = SimulatorHost.Instance.TryGetEss();
+            if (ess == null)
+                return list;
+            foreach (var section in ess.ElectricalNetwork.StationSections)
+            {
+                var sec = section.Transformer.Secondary.Output.Ac?.Internal;
+                var bus = ess.RadialGraph?.StationBusForSection(section.Index);
+                var pri = section.Transformer.Primary.Output.Ac?.Internal;
+                list.Add(new MainLineStationSectionViewModel
+                {
+                    Index = section.Index + 1,
+                    Name = section.Name,
+                    BusId = section.BusId,
+                    TopologyBusId = section.TopologyBusId,
+                    TransformerNodeId = section.TransformerNodeId,
+                    BusVoltageV = bus?.LineVoltageV ?? 0,
+                    PrimaryVoltageV = pri?.LineVoltageV ?? 0,
+                    SecondaryVoltageV = sec?.LineVoltageV ?? 0,
+                    SecondaryCurrentA = sec?.LineCurrentA ?? 0,
+                    ActivePowerKw = sec?.ActivePowerKw ?? 0,
+                    ReactivePowerKvar = sec?.ReactivePowerKvar ?? 0,
+                    PowerFactor = sec?.PowerFactor ?? 1
                 });
             }
             return list;
@@ -448,6 +480,8 @@ namespace EssSimulator.Web
         public List<MainLineUnitViewModel> Units { get; set; } = new();
         /// <summary>组态三相电表逐表实时数据（按 simMeter 序号）。</summary>
         public List<MainLineMeterViewModel> Meters { get; set; } = new();
+        /// <summary>站用母线分段（主变→35 kV 母线）潮流快照，多主变分列时逐段独立。</summary>
+        public List<MainLineStationSectionViewModel> StationSections { get; set; } = new();
         public List<MainLinePvUnitViewModel> PvUnits { get; set; } = new();
         /// <summary>单台并网柴发快照；工程未配置时为 null。</summary>
         public DieselGeneratorSnapshot? DieselGenerator { get; set; }
@@ -515,6 +549,22 @@ namespace EssSimulator.Web
         public double ForwardActiveEnergyKwh { get; set; }
         public double ReverseActiveEnergyKwh { get; set; }
         public MeterThreePhaseSnapshot ThreePhase { get; set; }
+    }
+
+    public sealed class MainLineStationSectionViewModel
+    {
+        public int Index { get; set; }
+        public string Name { get; set; } = "";
+        public string BusId { get; set; } = "";
+        public string TopologyBusId { get; set; } = "";
+        public string TransformerNodeId { get; set; } = "";
+        public double BusVoltageV { get; set; }
+        public double PrimaryVoltageV { get; set; }
+        public double SecondaryVoltageV { get; set; }
+        public double SecondaryCurrentA { get; set; }
+        public double ActivePowerKw { get; set; }
+        public double ReactivePowerKvar { get; set; }
+        public double PowerFactor { get; set; } = 1;
     }
 
     public sealed class MainLineChannelViewModel

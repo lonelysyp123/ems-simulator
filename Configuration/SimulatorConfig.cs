@@ -367,6 +367,8 @@ namespace EssSimulator.Configuration
     public class EssUnitConfig
     {
         public string Name { get; set; } = "Unit";
+        /// <summary>本单元所接站用母线分段序号（0 基，对应 StationSectionRuntimeConfig.Index）；旧配置默认第一段。</summary>
+        public int StationSectionIndex { get; set; }
         /// <summary>本单元 PCS 配置；为空时默认 2 台（向后兼容）。</summary>
         public List<PcsDeviceConfig> Pcs { get; set; } = new();
         /// <summary>本单元 BMS 配置；与 PCS 通道 1:1，为空时默认 2 台。</summary>
@@ -452,6 +454,8 @@ namespace EssSimulator.Configuration
     public sealed class PvUnitRuntimeConfig
     {
         public string Name { get; set; } = "PV";
+        /// <summary>本光伏单元所接站用母线分段序号（0 基）；旧配置默认第一段。</summary>
+        public int StationSectionIndex { get; set; }
         public int InverterCount { get; set; } = 16;
         public int StringCount { get; set; } = 16;
         public int ModulesPerString { get; set; } = 30;
@@ -598,6 +602,12 @@ namespace EssSimulator.Configuration
 
         /// <summary>组态三相断路器清单，顺序即 simMv 序号。无组态时为空。</summary>
         public List<MvBreakerEndpoint> MvBreakers { get; set; } = new();
+
+        /// <summary>
+        /// 组态站用母线分段（每段由一台主变供电）。空或仅一项时保持单母线旧行为；
+        /// 多项时运行时按各段分别聚合潮流/传播电压。
+        /// </summary>
+        public List<StationSectionRuntimeConfig> StationSections { get; set; } = new();
 
         /// <summary>
         /// 组态三相电表清单（全部只读现场表），顺序即 simMeter 序号。
@@ -853,6 +863,23 @@ namespace EssSimulator.Configuration
         public bool Present { get; set; } = true;
     }
 
+    /// <summary>
+    /// 一段由独立主变供电的站用母线（组态 overlay 生成）。单主变工程通常只有 1 段；
+    /// 多台并联主变分别带独立 35 kV 母线时每台主变一段，运行时各自传播电压、汇总本段潮流。
+    /// </summary>
+    public sealed class StationSectionRuntimeConfig
+    {
+        /// <summary>0 基分段序号；0 段对应 <c>BUS_35</c>，其后 <c>BUS_35_S2</c>…</summary>
+        public int Index { get; set; }
+        public string Name { get; set; } = "";
+        /// <summary>组态主变节点 Id（诊断）。</summary>
+        public string TransformerNodeId { get; set; } = "";
+        /// <summary>组态该主变二次侧出线第一段母线节点 Id（诊断）。</summary>
+        public string TopologyBusId { get; set; } = "";
+        public string BusId { get; set; } = "BUS_35";
+        public TransformerConfig Transformer { get; set; } = new();
+    }
+
     /// <summary>单元升压一体机变压器参数（对应 appsettings.json: UnitTransformer 节，35kV/690V）</summary>
     public class UnitTransformerConfig
     {
@@ -884,6 +911,9 @@ namespace EssSimulator.Configuration
 
         /// <summary>无功计划负载（kvar，可正可负）</summary>
         public double ReactivePowerPlan { get; set; } = 0;
+
+        /// <summary>站用负载实际接入的运行时母线 Id；空表示沿用旧行为接到第一段 35 kV 母线。</summary>
+        public string SourceBusId { get; set; } = "";
     }
 
     /// <summary>220kV 并网点（PCC）电压模型，与并网电表同侧（对应 appsettings.json: Pcc 节）</summary>
