@@ -240,6 +240,12 @@ namespace EssSimulator.Configuration
 
         /// <summary>柴发端口步长（为后续多台预留）。</summary>
         public int DgPortStep { get; set; } = 1;
+
+        /// <summary>组态三相电表 Modbus TCP 基础端口（每块表一个 simMeterN，从 3001 起）。</summary>
+        public int BaseMeterModbusPort { get; set; } = 3001;
+
+        /// <summary>组态三相电表端口步长。</summary>
+        public int MeterPortStep { get; set; } = 1;
     }
 
     /// <summary>组态三相断路器在协议层的角色。</summary>
@@ -592,6 +598,12 @@ namespace EssSimulator.Configuration
 
         /// <summary>组态三相断路器清单，顺序即 simMv 序号。无组态时为空。</summary>
         public List<MvBreakerEndpoint> MvBreakers { get; set; } = new();
+
+        /// <summary>
+        /// 组态三相电表清单（全部只读现场表），顺序即 simMeter 序号。
+        /// 由 overlay 注入；无组态/appsettings 老配置时为空，保留 simEm。
+        /// </summary>
+        public List<EssSimulator.EssDeviceSimModel.Model.MeterInstanceConfig> Meters { get; set; } = new();
 
         public int EssUnitCount => Devices?.Count ?? 0;
         public int PvUnitCount => PvUnits?.Count ?? 0;

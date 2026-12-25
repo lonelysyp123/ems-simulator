@@ -61,6 +61,13 @@ namespace EssSimulator
                 return false;
             }
 
+            int topologyMeterCount = cfg.Meters?.Count ?? 0;
+            for (int i = 1; i <= topologyMeterCount; i++)
+            {
+                if (!store.Contains($"meter{i}"))
+                    return false;
+            }
+
             if (cfg.EffectiveEssUnitCount > 0 &&
                 (!store.Contains("bms1") ||
                  !store.Contains("emu1") ||
@@ -296,6 +303,8 @@ namespace EssSimulator
                     if (opt.MvBreakers.Count == 0)
                         opt.MvBreakers = LoadMvBreakersFromActiveProject(
                             builder.Environment.ContentRootPath, topologyOverlay.SourceProjectId);
+                    opt.Meters = topologyOverlay.Meter?.Meters?.ToList()
+                        ?? new List<EssSimulator.EssDeviceSimModel.Model.MeterInstanceConfig>();
                 }
 
                 Mw300EssStation.ApplyRuntimePolicy(opt.StationProfileId);
@@ -325,7 +334,11 @@ namespace EssSimulator
                 if (topologyOverlay.Meter != null)
                     builder.Services.PostConfigure<EssSimulator.EssDeviceSimModel.Model.MeterConfig>(m =>
                     {
-                        m.PccMeter = topologyOverlay.Meter.PccMeter;
+                        m.Meters = topologyOverlay.Meter.Meters ?? new List<EssSimulator.EssDeviceSimModel.Model.MeterInstanceConfig>();
+                        // 新转换器仅在组态中存在可自动判定的并网点表时给出 SourceBusId；
+                        // 没有时保留 appsettings 默认 PccMeter，保持旧配置兼容。
+                        if (!string.IsNullOrWhiteSpace(topologyOverlay.Meter.PccMeter?.SourceBusId))
+                            m.PccMeter = topologyOverlay.Meter.PccMeter;
                     });
                 if (topologyOverlay.Load != null)
                 {

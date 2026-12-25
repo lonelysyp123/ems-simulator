@@ -224,7 +224,8 @@ const TYPE_LABELS = {
   5: '光伏电表',
   7: '光伏逆变器',
   9: '中压断路器',
-  10: '并网柴发'
+  10: '并网柴发',
+  12: '现场电表'
 }
 
 function typeLabel(t) { return TYPE_LABELS[t] ?? String(t) }

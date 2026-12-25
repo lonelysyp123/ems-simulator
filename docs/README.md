@@ -100,7 +100,8 @@ curl -s http://127.0.0.1:5050/api/health     # {"status":"ok","ready":true,...}
 
 | 虚拟设备 | 服务名 | 默认端口 | 点表 |
 |---|---|---|---|
-| 并网点电表 | `simEm` | 1500 | `em.csv` |
+| 并网点电表（自动 PCC 兼容口） | `simEm` | 1500 | `em.csv` |
+| 组态三相电表 第 N 块 | `simMeterN` | 3001 + (N-1) | `em.csv`（只读，每块表独立从站） |
 | BMS 第 N 路 | `simBmsN` | 1501 + (N-1) | `bms_bank.csv`（簇表从站 = 1 + 簇序号） |
 | EMU 第 N 路（含 PCS） | `simEmuN` | 1601 + (N-1) | `emu.csv`，**一台 PCS 一路从站** |
 | LocalControl 第 N 路 | `simLcN` | 1701 + (N-1) | `lc.csv`（`EnableLocalControl=true`） |

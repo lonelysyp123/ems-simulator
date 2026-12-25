@@ -81,6 +81,15 @@ namespace EssSimulator.EssDeviceSimModel.Solver
                 _network.PccMeter.Config.SourceBusId,
                 _network.SystemFrequencyHz);
             _network.PccMeter.SampleFrom(primarySample, meterIntegrationStep);
+            foreach (var meter in _network.Meters)
+            {
+                var sample = MeterBusSampler.Sample(
+                    _network,
+                    graph: null,
+                    meter.Config.SourceBusId,
+                    _network.SystemFrequencyHz);
+                meter.SampleFrom(sample, meterIntegrationStep);
+            }
             PublishBusQuantities();
         }
 

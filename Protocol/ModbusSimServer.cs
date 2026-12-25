@@ -55,12 +55,13 @@ namespace EssSimulator
             int? emuDeviceIdOverride = null,
             int pcsIndex = 0,
             int? pvDeviceIdOverride = null,
-            int? inverterIndex = null)
+            int? inverterIndex = null,
+            string? meterRoot = null)
         {
             RackCount = clusterCount;
             _pointMap = new EssSimulator.Protocol.Modbus.ModbusPointMap(
                 mapFilePath, serverName, clusterCount, emuDeviceIdOverride, pcsIndex: pcsIndex,
-                pvDeviceIdOverride: pvDeviceIdOverride, inverterIndex: inverterIndex);
+                pvDeviceIdOverride: pvDeviceIdOverride, inverterIndex: inverterIndex, meterRoot: meterRoot);
 
             _deviceInfo = new DeviceInfoDto
             {

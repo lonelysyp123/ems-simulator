@@ -111,7 +111,7 @@ public class TopologyValidatorEditorWorkflowTests
     }
 
     [Fact]
-    public void Save_requires_grid_and_exactly_one_pcc_meter()
+    public void Save_requires_grid_but_accepts_zero_or_multiple_meters()
     {
         var noGrid = new TopologyProject
         {
@@ -130,16 +130,12 @@ public class TopologyValidatorEditorWorkflowTests
         var noPcc = PlantWithRoles();
         noPcc.Nodes.RemoveAll(n => n.Id == "mPcc");
         r = TopologyValidator.ValidateProjectForSave(noPcc);
-        Assert.False(r.Ok);
-        Assert.Equal("NEED_PCC_METER", r.Code);
+        Assert.True(r.Ok, r.Message);
 
         var multiPcc = PlantWithRoles(Node("m2", "ac_meter", "第二PCC",
             new Dictionary<string, object?> { ["isPccMeter"] = true }));
         r = TopologyValidator.ValidateProjectForSave(multiPcc);
-        Assert.False(r.Ok);
-        Assert.Equal("MULTI_PCC_METER", r.Code);
-        Assert.Contains("mPcc", r.ProblemNodeIds);
-        Assert.Contains("m2", r.ProblemNodeIds);
+        Assert.True(r.Ok, r.Message);
     }
 
     [Fact]
@@ -294,8 +290,9 @@ public class TopologyValidatorEditorWorkflowTests
 
         var noPcc = PlantWithRoles();
         noPcc.Nodes.RemoveAll(n => n.Id == "mPcc");
-        (_, v) = TopologyRuntimeConverter.ConvertForApply(noPcc);
-        Assert.Equal("NEED_PCC_METER", v.Code);
+        var (noPccOverlay, v2) = TopologyRuntimeConverter.ConvertForApply(noPcc);
+        Assert.True(v2.Ok, v2.Message);
+        Assert.NotNull(noPccOverlay);
     }
 
     private static TopologyProject Energized35kV(params TopologyNode[] extra)

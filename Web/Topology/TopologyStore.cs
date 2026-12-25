@@ -386,6 +386,7 @@ namespace EssSimulator.Web.Topology
         private static void PrepareLoaded(TopologyProject project)
         {
             PvUnitExpansion.Expand(project);
+            StripLegacyMeterBindings(project);
             TopologyValidator.RefreshAcBusEnergization(project);
         }
 
@@ -395,7 +396,22 @@ namespace EssSimulator.Web.Topology
                 node.Parameters = NormalizeDict(node.Parameters);
             PvUnitExpansion.Expand(project);
             MigrateMeterUnifiedPorts(project);
+            StripLegacyMeterBindings(project);
             PruneInvalidEdges(project);
+        }
+
+        /// <summary>
+        /// 电表已改为无绑定只读测量设备：旧工程的 isPccMeter / emuId / groupId 不再有意义，
+        /// 加载与保存时一并清理，避免旧字段残留在画布/overlay 中造成误解。
+        /// </summary>
+        private static void StripLegacyMeterBindings(TopologyProject project)
+        {
+            foreach (var node in project.Nodes.Where(n => n.TemplateId == "ac_meter"))
+            {
+                node.Parameters?.Remove("isPccMeter");
+                node.Parameters?.Remove("emuId");
+                node.Parameters?.Remove("groupId");
+            }
         }
 
         /// <summary>

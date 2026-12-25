@@ -112,7 +112,7 @@ describe('libraryPayloadsFromNodes', () => {
 })
 
 describe('batch unit/group assignment', () => {
-  it('assignableNodes only keeps PCS / breaker / meter / transformer / split transformer', () => {
+  it('assignableNodes only keeps PCS / breaker / transformer / split transformer', () => {
     const nodes = [
       node('p1', 'pcs'),
       node('br', 'ac_breaker'),
@@ -122,7 +122,7 @@ describe('batch unit/group assignment', () => {
       node('grid', 'grid'),
       node('bus', 'ac_bus')
     ]
-    assert.deepEqual(assignableNodes(nodes).map(n => n.id), ['p1', 'br', 'm', 'xf', 'split'])
+    assert.deepEqual(assignableNodes(nodes).map(n => n.id), ['p1', 'br', 'xf', 'split'])
   })
 
   it('mixedParam reports a common value or mixed', () => {

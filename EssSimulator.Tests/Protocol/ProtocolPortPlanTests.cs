@@ -2,6 +2,7 @@ using System.Text.Json;
 using EssSimulator.Configuration;
 using EssSimulator.Protocol.Modbus;
 using EssSimulator.Web.Topology;
+using MeterInstanceConfig = EssSimulator.EssDeviceSimModel.Model.MeterInstanceConfig;
 
 namespace EssSimulator.Tests;
 
@@ -260,5 +261,47 @@ public class ProtocolPortPlanTests : IDisposable
         plan.Entries.Add(new ProtocolPortEntry { Name = "simBms1", Port = 1601, SlaveId = 1, RackCount = 2 });
 
         Assert.Empty(plan.ValidateRanges());
+    }
+
+    [Fact]
+    public void BuildDefault_Meters_StartAt3001_WithStepAndNoDefaultPortOverlap()
+    {
+        var cfg = new SimulatorConfig
+        {
+            Meters =
+            {
+                new MeterInstanceConfig { NodeId = "m1", Index = 1, Name = "220kV表", SourceBusId = "BUS_AFTER_MAIN_BRK" },
+                new MeterInstanceConfig { NodeId = "m2", Index = 2, Name = "35kV支路1", SourceBusId = "BUS_35" },
+                new MeterInstanceConfig { NodeId = "m3", Index = 3, Name = "35kV支路2", SourceBusId = "BUS_35" }
+            }
+        };
+
+        var plan = ProtocolPortPlan.BuildDefault(cfg);
+        var meters = plan.Entries.Where(e => e.Type == ProtocolDeviceType.Meter).ToList();
+        Assert.Equal(new[] { "simMeter1", "simMeter2", "simMeter3" }, meters.Select(m => m.Name).ToArray());
+        Assert.Equal(new[] { 3001, 3002, 3003 }, meters.Select(m => m.Port).ToArray());
+        Assert.Equal(new int?[] { 1, 2, 3 }, meters.Select(m => m.MeterIndex).ToArray());
+        Assert.Equal(new[] { "220kV表", "35kV支路1", "35kV支路2" }, meters.Select(m => m.Label).ToArray());
+        Assert.All(meters, m => Assert.Equal("em.csv", m.PointMapFile));
+        Assert.All(meters, m => Assert.Equal(1, m.SlaveId));
+
+        // 与其它默认设备端口不重叠（不同电表各自独占端口）。
+        Assert.Empty(plan.Entries
+            .GroupBy(e => e.Port)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key));
+        Assert.Equal(3, ProtocolPortPlan.ExpectedListenCount(cfg)
+            - ProtocolPortPlan.ExpectedListenCount(new SimulatorConfig()));
+    }
+
+    [Fact]
+    public void MeterPointMap_RewritesRootToOwnMirror_WhileSimEmKeepsGlobalRoot()
+    {
+        var meterMap = new ModbusPointMap("em.csv", "simMeter2", meterRoot: "meter2");
+        var meterVoltage = meterMap.ParamModelLookup["yc0"];
+        Assert.Equal("meter2.PhaseAVoltage", meterVoltage.Arg1);
+
+        var emMap = new ModbusPointMap("em.csv", "simEm");
+        Assert.Equal("em.PhaseAVoltage", emMap.ParamModelLookup["yc0"].Arg1);
     }
 }

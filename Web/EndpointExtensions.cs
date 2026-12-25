@@ -168,6 +168,8 @@ namespace EssSimulator.Web
                             .Select(d => new { name = d.Name, port = d.Port, slaveId = d.SlaveId }).ToArray(),
                         emu = snapshot.Where(d => d.Type == EssSimulator.Protocol.Modbus.ProtocolDeviceType.Emu)
                             .Select(d => new { name = d.Name, port = d.Port, slaveId = d.SlaveId }).ToArray(),
+                        meters = snapshot.Where(d => d.Type == EssSimulator.Protocol.Modbus.ProtocolDeviceType.Meter)
+                            .Select(d => new { name = d.Name, port = d.Port, slaveId = d.SlaveId }).ToArray(),
                         iec61850 = EssSimulator.Protocol.Iec61850.Iec61850LayerManager.Instance.GetSnapshot(),
                         lc = snapshot.Where(d => d.Type == EssSimulator.Protocol.Modbus.ProtocolDeviceType.Lc)
                             .Select(d => new { name = d.Name, port = d.Port, slaveId = d.SlaveId }).ToArray(),
@@ -189,6 +191,13 @@ namespace EssSimulator.Web
                         {
                             name = ep.ServerName,
                             port = c.Protocol.BaseEmuModbusPort + i * c.Protocol.EmuPortStep
+                        })
+                        .ToArray(),
+                    meters = (c.Meters ?? new List<EssSimulator.EssDeviceSimModel.Model.MeterInstanceConfig>())
+                        .Select((m, i) => new
+                        {
+                            name = $"simMeter{i + 1}",
+                            port = c.Protocol.BaseMeterModbusPort + i * c.Protocol.MeterPortStep
                         })
                         .ToArray(),
                     pv = Enumerable.Range(0, c.PvUnitCount)

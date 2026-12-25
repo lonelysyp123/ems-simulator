@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EssSimulator.Configuration;
+using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.LocalControl;
 using EssSimulator.Web.Topology;
 
@@ -23,7 +24,12 @@ namespace EssSimulator.Protocol.Modbus
         PvInverter,
         Svg,
         Mv,
-        Dg
+        Dg,
+        /// <summary>
+        /// 组态三相现场电表（simMeterN，只读测量，每块表一个从站）。
+        /// 固定类型码 12，与 develop 上 Sts=11 的编号对齐，避免跨分支 API 类型码漂移。
+        /// </summary>
+        Meter = 12
     }
 
     /// <summary>单个协议设备的端口/从站号计划条目。</summary>
@@ -40,6 +46,8 @@ namespace EssSimulator.Protocol.Modbus
 
         public int? PvUnitId { get; set; }
         public int? InverterIndex0 { get; set; }
+        /// <summary>电表序号（1 基，对应 meter{序号} 镜像与 simMeter{序号}）；非电表为空。</summary>
+        public int? MeterIndex { get; set; }
 
         /// <summary>中压断路器在协议页上显示的标签。其它设备为空。</summary>
         public string Label { get; set; } = "";
@@ -103,7 +111,8 @@ namespace EssSimulator.Protocol.Modbus
                 : 0;
             int mv = cfg.MvBreakers?.Count ?? 0;
             int dg = cfg.DieselGenerator != null ? 1 : 0;
-            return bms + emu + pv + lc + mv + dg + 1;
+            int meters = cfg.Meters?.Count ?? 0;
+            return bms + emu + pv + lc + mv + dg + meters + 1;
         }
 
         public ProtocolPortEntry? Find(string name) =>
@@ -149,6 +158,19 @@ namespace EssSimulator.Protocol.Modbus
             }
 
             plan.Entries.Add(MakeEntry("simEm", ProtocolDeviceType.Em, "em.csv", p.EmModbusPort));
+
+            var meters = cfg.Meters ?? new List<MeterInstanceConfig>();
+            for (int i = 0; i < meters.Count; i++)
+            {
+                var entry = MakeEntry(
+                    $"simMeter{i + 1}",
+                    ProtocolDeviceType.Meter,
+                    "em.csv",
+                    p.BaseMeterModbusPort + i * p.MeterPortStep);
+                entry.MeterIndex = i + 1;
+                entry.Label = meters[i].Name ?? "";
+                plan.Entries.Add(entry);
+            }
 
             if (p.EnableLocalControl && cfg.EffectiveEssUnitCount > 0)
             {

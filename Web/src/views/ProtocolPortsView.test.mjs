@@ -12,6 +12,7 @@ describe('ProtocolPortsView type labels', () => {
     assert.match(labels, /7:\s*'光伏逆变器'/)
     assert.match(labels, /4:\s*'光伏 Logger'/)
     assert.match(labels, /5:\s*'光伏电表'/)
+    assert.match(labels, /12:\s*'现场电表'/)
   })
 
   it('locks port edits when the 300MW test station is active', () => {

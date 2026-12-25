@@ -319,36 +319,36 @@ describe('buildTopologyMainLineLayout emu device binding', () => {
     assert.equal(u.halfSpan * 2, 2 * 132 + 20, 'unit span follows the card rows')
   })
 
-  it('picks bound breaker / meter nodes into the unit and keeps meter off the bus pendants', () => {
+  it('picks bound breaker into the unit and keeps every meter as an ordinary bus pendant', () => {
     const topology = emuTopology([
       node('brk1', 'ac_breaker', '单元断-1', 400, { emuId: 'emu1' }),
       node('meter1', 'ac_meter', '单元电表', 520, { emuId: 'emu1' })
-    ])
+    ], [edge('meter1', 'bus')])
     const layout = buildTopologyMainLineLayout(topology, [])
     const u = layout.units.find(x => x.kind === 'emu')
     assert.equal(u.unitBreakerNode?.id, 'brk1', 'bound breaker node picked')
-    assert.equal(u.unitMeterNode?.id, 'meter1', 'bound meter node picked')
+    assert.equal(u.unitMeterNode, undefined, '电表不再进入单元绑定视图')
     // 绑定断路器在引线段绘制：母线 → 断路器 → PCS 卡，卡片行相应下移；主干引线接至断路器
     assert.equal(u.brkMid, 18 + 14)
     assert.equal(u.pcsTop, 18 + 28 + 18, 'pcs row shifted below the breaker')
     assert.ok(u.cards.filter(c => c.tone === 'pcs').every(c => c.y === u.pcsTop))
     assert.ok(layout.wires.some(w => Math.abs(w.y1 - u.originY) < 0.5 && Math.abs(w.y2 - (u.originY + u.brkBottom)) < 0.5), 'stem wire reaches the breaker')
-    // EMU 绑定电表不作母线挂件（随单元下发供 3D 使用）
-    assert.ok(!layout.meters.some(m => m.node?.id === 'meter1'), 'emu meter is not a bus pendant')
+    // 即使旧工程残留 emuId，电表仍按所接母线作为普通挂件显示，不丢表。
+    assert.ok(layout.meters.some(m => m.node?.id === 'meter1'), 'meter stays a bus pendant')
   })
 
-  it('leaves breaker / meter unbound without error and keeps default slot width', () => {
+  it('leaves breaker unbound without error and keeps default slot width', () => {
     const bound = buildTopologyMainLineLayout(
-      emuTopology([node('meter1', 'ac_meter', '单元电表', 520, { emuId: 'emu1' })]),
+      emuTopology([node('meter1', 'ac_meter', '单元电表', 520, { emuId: 'emu1' })], [edge('meter1', 'bus')]),
       []
     )
     const unbound = buildTopologyMainLineLayout(emuTopology(), [])
     const uBound = bound.units.find(x => x.kind === 'emu')
     const uFree = unbound.units.find(x => x.kind === 'emu')
     assert.equal(uBound.unitBreakerNode, null, 'no breaker bound')
-    assert.equal(uBound.unitMeterNode?.id, 'meter1')
     assert.equal(uFree.unitBreakerNode, null)
-    assert.equal(uFree.unitMeterNode, null)
+    assert.ok(bound.meters.some(m => m.node?.id === 'meter1'), 'meter remains visible as bus pendant')
+    assert.equal(bound.meters.length, 1)
     // 未绑定断路器时维持短引线（卡片行不下移）；绑定设备不影响槽位宽度（物理卡片行决定宽度）
     assert.equal(uFree.pcsTop, 18)
     assert.equal(uFree.halfSpan, uBound.halfSpan)

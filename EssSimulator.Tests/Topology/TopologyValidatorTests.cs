@@ -590,7 +590,7 @@ public class TopologyValidatorTests
     }
 
     [Fact]
-    public void Save_rejects_two_meters_bound_to_the_same_emu()
+    public void Save_ignores_legacy_meter_bindings_even_when_multiple_share_an_emu()
     {
         var p = new TopologyProject
         {
@@ -609,10 +609,7 @@ public class TopologyValidatorTests
         p.Nodes.First(n => n.Id == "um2").Parameters["emuId"] = "emu1";
 
         var r = TopologyValidator.ValidateProjectForSave(p);
-        Assert.False(r.Ok);
-        Assert.Equal("EMU_METER_DUPLICATE", r.Code);
-        Assert.Contains("um1", r.ProblemNodeIds);
-        Assert.Contains("um2", r.ProblemNodeIds);
+        Assert.True(r.Ok, r.Message);
     }
 
     private static TopologyProject GroupBindingProject()

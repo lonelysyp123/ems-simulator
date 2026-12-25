@@ -229,4 +229,62 @@ public class MainLineEnricherTests : SimulatorHostTestBase
         Assert.Equal(9000, vm.SvgAvailableReactiveUpperKvar);
         Assert.Equal(10000, vm.SvgRatedCapacityKvar);
     }
+
+    [Fact]
+    public void Build_exposes_live_snapshot_for_every_runtime_meter()
+    {
+        var cfg = new SimulatorConfig
+        {
+            Devices =
+            {
+                new EssUnitConfig
+                {
+                    Pcs =
+                    {
+                        new EssSimulator.Configuration.PcsDeviceConfig(),
+                        new EssSimulator.Configuration.PcsDeviceConfig()
+                    }
+                }
+            }
+        };
+        using var ess = new EnergyStorageSystem(
+            cfg,
+            new PcsPhysicalConfig { AcVoltageNominal = 690 },
+            new TransformerConfig(),
+            new UnitTransformerConfig(),
+            new LoadConfig(),
+            new PccConfig(),
+            new MeterConfig
+            {
+                PccMeter = new MeterInstanceConfig { SourceBusId = RuntimeBusIds.AfterMainBreaker },
+                Meters =
+                {
+                    new MeterInstanceConfig
+                    {
+                        NodeId = "m220", Index = 1, Name = "220kV表",
+                        SourceBusId = RuntimeBusIds.AfterMainBreaker
+                    },
+                    new MeterInstanceConfig
+                    {
+                        NodeId = "m35", Index = 2, Name = "35kV表",
+                        SourceBusId = RuntimeBusIds.Station35
+                    }
+                }
+            });
+        SimulatorHost.Instance.RegisterEss(ess);
+        ess.SetMainBreakerClosed(true);
+        var step = TimeSpan.FromMilliseconds(200);
+        ess.PlantEngine.Step(DateTime.UtcNow, step, step);
+
+        var vm = MainLineEnricher.Build(new MainLineSnapshot(), channelCountOverride: 1);
+
+        Assert.Equal(2, vm.Meters.Count);
+        var m220 = Assert.Single(vm.Meters, m => m.NodeId == "m220");
+        var m35 = Assert.Single(vm.Meters, m => m.NodeId == "m35");
+        Assert.Equal("220kV表", m220.Name);
+        Assert.Equal(RuntimeBusIds.AfterMainBreaker, m220.SourceBusId);
+        Assert.InRange(m220.LineVoltageV, 210_000, 230_000);
+        Assert.InRange(m35.LineVoltageV, 33_000, 37_000);
+        Assert.Equal(35_000d / Math.Sqrt(3), m35.ThreePhase.PhaseAVoltage, 1);
+    }
 }

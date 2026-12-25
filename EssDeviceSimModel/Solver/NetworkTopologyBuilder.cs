@@ -60,6 +60,16 @@ namespace EssSimulator.EssDeviceSimModel.Solver
                 ?? TransformerDeviceFactory.Create("main_transformer", mainTransDeviceCfg);
             var load = externalLoadDevice ?? new LoadDevice("load_35", loadDeviceCfg);
             var meter = externalPccMeter ?? new MeterSimulator("pcc_meter", meterCfg.PccMeter);
+            var topologyMeters = new List<MeterSimulator>();
+            var meterConfigs = meterCfg.Meters ?? new List<MeterInstanceConfig>();
+            for (int i = 0; i < meterConfigs.Count; i++)
+            {
+                var cfg = meterConfigs[i];
+                string id = !string.IsNullOrWhiteSpace(cfg.NodeId)
+                    ? $"meter_{cfg.NodeId}"
+                    : $"meter_{i + 1}";
+                topologyMeters.Add(new MeterSimulator(id, cfg));
+            }
 
             var unitBreakers = new List<BreakerSimulator>();
             var unitTransformers = new List<TransformerDevice>();
@@ -123,6 +133,7 @@ namespace EssSimulator.EssDeviceSimModel.Solver
                 MainTransformer = mainTransformer,
                 Load = load,
                 PccMeter = meter,
+                Meters = topologyMeters,
                 UnitBreakers = unitBreakers,
                 UnitTransformers = unitTransformers,
                 DualEarTransformers = dualEars,

@@ -89,6 +89,28 @@ public class TopologyStoreWorkflowTests : IDisposable
     }
 
     [Fact]
+    public void Save_and_load_strip_legacy_meter_binding_fields()
+    {
+        var project = TopologyScaffold.BuildRadial(1, name: "旧绑定迁移");
+        var meter = project.Nodes.Single(n => n.TemplateId == "ac_meter");
+        meter.Parameters["isPccMeter"] = true;
+        meter.Parameters["emuId"] = "ghost-emu";
+        meter.Parameters["groupId"] = "ghost-group";
+
+        var saved = _store.SaveNamedProject(project);
+        var savedMeter = saved.Nodes.Single(n => n.TemplateId == "ac_meter");
+        Assert.False(savedMeter.Parameters.ContainsKey("isPccMeter"));
+        Assert.False(savedMeter.Parameters.ContainsKey("emuId"));
+        Assert.False(savedMeter.Parameters.ContainsKey("groupId"));
+
+        var loaded = _store.LoadNamedProject(saved.Id)!;
+        var loadedMeter = loaded.Nodes.Single(n => n.TemplateId == "ac_meter");
+        Assert.False(loadedMeter.Parameters.ContainsKey("isPccMeter"));
+        Assert.False(loadedMeter.Parameters.ContainsKey("emuId"));
+        Assert.False(loadedMeter.Parameters.ContainsKey("groupId"));
+    }
+
+    [Fact]
     public void CreateEmpty_open_and_find_by_name()
     {
         var blank = _store.CreateEmptyProject("草稿站");

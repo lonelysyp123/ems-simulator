@@ -352,6 +352,17 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 _network.PccMeter.Config.SourceBusId,
                 _network.SystemFrequencyHz);
             _network.PccMeter.SampleFrom(primarySample, integrationStep);
+
+            // 组态全部三相电表：各自读取所接运行时母线，只做测量/积分，不参与潮流与电压传播。
+            foreach (var meter in _network.Meters)
+            {
+                var sample = MeterBusSampler.Sample(
+                    _network,
+                    _graph,
+                    meter.Config.SourceBusId,
+                    _network.SystemFrequencyHz);
+                meter.SampleFrom(sample, integrationStep);
+            }
         }
 
         private void PublishBusQuantities()
