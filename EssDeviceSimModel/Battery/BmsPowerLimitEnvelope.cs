@@ -18,6 +18,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
     /// <summary>
     /// 从电池堆物理状态计算与 BMS DTO 相同口径的可执行功率包络。
     /// 约束按簇独立求值后求和，使用保守方向电芯电压/温度与平均 SOC；保护/未连接时返回零可执行包络。
+    /// 电压降额与电流换算使用平衡开路电压（仅由 SOC 决定），不把充电/放电电流造成的瞬时极化
+    /// 与内阻压降反馈进限值；否则外部周期重发设定值时，端电压↔限值会形成持续振荡。
     /// </summary>
     public static class BmsPowerLimitEnvelopeEvaluator
     {
@@ -57,13 +59,18 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 float? maxCellV = null, minCellV = null, maxCellT = null, minCellT = null;
                 if (cluster.EquivalentCells)
                 {
-                    maxCellV = minCellV = (float)cluster.EquivalentCellVoltage;
+                    float ocv = cluster.EquivalentCellOpenCircuitVoltage > 0
+                        ? (float)cluster.EquivalentCellOpenCircuitVoltage
+                        : (float)cluster.EquivalentCellVoltage;
+                    maxCellV = minCellV = ocv;
                     maxCellT = minCellT = (float)cluster.EquivalentCellTemp;
                 }
                 else if (cluster.PackStates != null && cluster.PackStates.Count > 0)
                 {
-                    maxCellV = cluster.PackStates.Max(p => (float)p.MaxCellVoltage);
-                    minCellV = cluster.PackStates.Min(p => (float)p.MinCellVoltage);
+                    maxCellV = cluster.PackStates.Max(p => (float)(p.MaxCellOpenCircuitVoltage > 0
+                        ? p.MaxCellOpenCircuitVoltage : p.MaxCellVoltage));
+                    minCellV = cluster.PackStates.Min(p => (float)(p.MinCellOpenCircuitVoltage > 0
+                        ? p.MinCellOpenCircuitVoltage : p.MinCellVoltage));
                     maxCellT = cluster.PackStates.Max(p => (float)p.MaxCellTemp);
                     minCellT = cluster.PackStates.Min(p => (float)p.MinCellTemp);
                 }
@@ -76,10 +83,13 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 double d = basePowerKw * Math.Clamp(dischargeFactor, 0f, 1f);
                 chargePowerKw += c;
                 dischargePowerKw += d;
-                if (cluster.TotalVoltage > 1)
+                double voltageBasis = cluster.TotalOpenCircuitVoltage > 1
+                    ? cluster.TotalOpenCircuitVoltage
+                    : cluster.TotalVoltage;
+                if (voltageBasis > 1)
                 {
-                    chargeCurrentA += c * 1000 / cluster.TotalVoltage;
-                    dischargeCurrentA += d * 1000 / cluster.TotalVoltage;
+                    chargeCurrentA += c * 1000 / voltageBasis;
+                    dischargeCurrentA += d * 1000 / voltageBasis;
                 }
             }
 

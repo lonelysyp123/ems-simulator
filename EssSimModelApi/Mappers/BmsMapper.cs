@@ -178,6 +178,7 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 // 基础簇测量值
                 var m = clu.Measurements;
                 m.TotalVoltage    = (float)cs.TotalVoltage;
+                m.TotalOpenCircuitVoltage = (float)cs.TotalOpenCircuitVoltage;
                 m.Current         = (float)cs.TotalCurrent;
                 m.SOC             = (float)cs.AvgPackSOC;
                 m.Power           = (float)cs.TotalVoltage * (float)cs.TotalCurrent;
@@ -191,6 +192,8 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 {
                     int count = cellsPerCluster;
                     float v = (float)cs.EquivalentCellVoltage;
+                    float ocv = (float)(cs.EquivalentCellOpenCircuitVoltage > 0
+                        ? cs.EquivalentCellOpenCircuitVoltage : cs.EquivalentCellVoltage);
                     float t = (float)cs.EquivalentCellTemp;
                     voltDict.Clear();
                     tempDict.Clear();
@@ -204,6 +207,8 @@ namespace EssSimulator.EssSimModelApi.Mappers
                     m.CellVoltageSum = v * count;
                     m.MaxCellVoltage = v; m.MaxCellVoltageId = 0;
                     m.MinCellVoltage = v; m.MinCellVoltageId = 0;
+                    m.MaxCellOpenCircuitVoltage = ocv;
+                    m.MinCellOpenCircuitVoltage = ocv;
                     m.MaxCellTemp = t; m.MaxCellTempId = 0;
                     m.MinCellTemp = t; m.MinCellTempId = 0;
                     continue;
@@ -227,6 +232,10 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 var minV = voltDict.Aggregate((a, b) => a.Value < b.Value ? a : b);
                 m.MaxCellVoltage  = maxV.Value; m.MaxCellVoltageId = maxV.Key;
                 m.MinCellVoltage  = minV.Value; m.MinCellVoltageId = minV.Key;
+                m.MaxCellOpenCircuitVoltage = (float)cs.PackStates.Max(p =>
+                    p.MaxCellOpenCircuitVoltage > 0 ? p.MaxCellOpenCircuitVoltage : p.MaxCellVoltage);
+                m.MinCellOpenCircuitVoltage = (float)cs.PackStates.Min(p =>
+                    p.MinCellOpenCircuitVoltage > 0 ? p.MinCellOpenCircuitVoltage : p.MinCellVoltage);
 
                 var maxT = tempDict.Aggregate((a, b) => a.Value > b.Value ? a : b);
                 var minT = tempDict.Aggregate((a, b) => a.Value < b.Value ? a : b);

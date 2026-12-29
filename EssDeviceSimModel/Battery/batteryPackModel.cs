@@ -31,9 +31,15 @@ namespace EssSimulator.EssDeviceSimModel
     public class PackState
     {
         public double TotalVoltage { get; set; }       // 模组总电压(V)
+        /// <summary>平衡总电压 (V)：各串联段平衡开路电压之和，不含充电/放电倍率极化与内阻压降。</summary>
+        public double TotalOpenCircuitVoltage { get; set; }
         public double TotalCurrent { get; set; }       // 模组总电流(A)
         public double MaxCellVoltage { get; set; }     // 最大单体电压(V)
         public double MinCellVoltage { get; set; }     // 最小单体电压(V)
+        /// <summary>最大单体平衡开路电压 (V)：仅由 SOC 决定。</summary>
+        public double MaxCellOpenCircuitVoltage { get; set; }
+        /// <summary>最小单体平衡开路电压 (V)：仅由 SOC 决定。</summary>
+        public double MinCellOpenCircuitVoltage { get; set; }
         public double AvgCellVoltage { get; set; }     // 平均单体电压(V)
         public double MaxCellTemp { get; set; }        // 最高单体温度(°C)
         public double MinCellTemp { get; set; }        // 最低单体温度(°C)
@@ -161,6 +167,7 @@ namespace EssSimulator.EssDeviceSimModel
         /// <summary>用单芯等效结果填写包汇总，不分配单体列表。</summary>
         public void ApplyEquivalentState(
             double cellVoltage,
+            double cellOpenCircuitVoltage,
             double soc,
             double cellTemp,
             double soh,
@@ -173,10 +180,13 @@ namespace EssSimulator.EssDeviceSimModel
             _currentState = new PackState
             {
                 TotalVoltage = cellVoltage * series,
+                TotalOpenCircuitVoltage = cellOpenCircuitVoltage * series,
                 TotalCurrent = packCurrent,
                 MaxCellVoltage = cellVoltage,
                 MinCellVoltage = cellVoltage,
                 AvgCellVoltage = cellVoltage,
+                MaxCellOpenCircuitVoltage = cellOpenCircuitVoltage,
+                MinCellOpenCircuitVoltage = cellOpenCircuitVoltage,
                 MaxCellTemp = cellTemp,
                 MinCellTemp = cellTemp,
                 AvgCellTemp = cellTemp,
@@ -268,6 +278,8 @@ namespace EssSimulator.EssDeviceSimModel
             // 计算电压相关参数
             double totalVoltage = _cells.Sum(s => s.Average(p => p.GetCurrentState().Voltage));
             var cellVoltages = cellStates.Select(c => c.Voltage).ToList();
+            double totalOpenCircuitVoltage = _cells.Sum(s => s.Average(p => p.GetCurrentState().OpenCircuitVoltage));
+            var openCircuitVoltages = cellStates.Select(c => c.OpenCircuitVoltage).ToList();
 
             // 计算温度相关参数
             var cellTemps = cellStates.Select(c => c.Temperature).ToList();
@@ -290,10 +302,13 @@ namespace EssSimulator.EssDeviceSimModel
             _currentState = new PackState
             {
                 TotalVoltage = totalVoltage,
+                TotalOpenCircuitVoltage = totalOpenCircuitVoltage,
                 TotalCurrent = packCurrent,
                 MaxCellVoltage = cellVoltages.Max(),
                 MinCellVoltage = cellVoltages.Min(),
                 AvgCellVoltage = cellVoltages.Average(),
+                MaxCellOpenCircuitVoltage = openCircuitVoltages.Max(),
+                MinCellOpenCircuitVoltage = openCircuitVoltages.Min(),
                 MaxCellTemp = cellTemps.Max(),
                 MinCellTemp = cellTemps.Min(),
                 AvgCellTemp = cellTemps.Average(),

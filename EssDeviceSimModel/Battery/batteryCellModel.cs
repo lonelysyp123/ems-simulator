@@ -39,6 +39,8 @@ namespace EssSimulator.EssDeviceSimModel
     {
         public double SOC { get; set; }                // 当前荷电状态 (0-1)
         public double Voltage { get; set; }            // 端电压 (V)
+        /// <summary>平衡开路电压 (V)：仅由 SOC 决定，不含倍率极化与内阻压降，用于 BMS 限值的稳态降额。</summary>
+        public double OpenCircuitVoltage { get; set; }
         public double Current { get; set; }            // 电流 (A), 正为充电,负为放电
         public double Temperature { get; set; }        // 温度 (°C)
         public double RemainingCapacity { get; set; }   // 剩余容量 (Ah)
@@ -78,6 +80,7 @@ namespace EssSimulator.EssDeviceSimModel
                 SOC = specs.InitialSOC,
                 RemainingCapacity = specs.NominalCapacity * specs.InitialSOC,
                 Voltage = _ocvProfile.GetVoltageFromSOC(specs.InitialSOC, 0, false),
+                OpenCircuitVoltage = _ocvProfile.GetVoltageFromSOC(specs.InitialSOC, 0, false),
                 Temperature = 25.0, // 默认室温
                 CycleCount = 0,
                 Age = 0,
@@ -101,6 +104,7 @@ namespace EssSimulator.EssDeviceSimModel
             _currentState.SOC = soc;
             _currentState.RemainingCapacity = _specs.NominalCapacity * soc;
             _currentState.Voltage = _ocvProfile.GetVoltageFromSOC(soc, 0, false);
+            _currentState.OpenCircuitVoltage = _currentState.Voltage;
             _currentState.Timestamp = DateTime.UtcNow;
         }
 
@@ -134,7 +138,11 @@ namespace EssSimulator.EssDeviceSimModel
             // 计算C-rate
             double cRate = Math.Abs(current) / _specs.NominalCapacity;
 
-            // 获取OCV
+            // 平衡开路电压：仅由 SOC 决定。用于 BMS 功率/电流限值的电压降额，
+            // 避免把充电电流造成的瞬时极化/内阻压升直接反馈进限值而形成振荡。
+            double equilibriumOcv = _ocvProfile.GetVoltageFromSOC(newSOC, 0, false);
+
+            // 获取端电压的 OCV 部分（含倍率极化偏移）
             double ocv = _ocvProfile.GetVoltageFromSOC(newSOC, cRate, isCharging);
 
             // 计算端电压 (考虑内阻)
@@ -185,6 +193,7 @@ namespace EssSimulator.EssDeviceSimModel
             {
                 SOC = newSOC,
                 Voltage = voltage,
+                OpenCircuitVoltage = equilibriumOcv,
                 Current = current,
                 Temperature = newTemp,
                 RemainingCapacity = newRemainingCapacity,
