@@ -2,6 +2,7 @@ using EssSimulator.EssDeviceSimModel.Capabilities;
 using EssSimulator.EssDeviceSimModel.Interface;
 using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.EssDeviceSimModel.Thermal;
+using EssSimulator.Configuration;
 
 namespace EssSimulator.EssDeviceSimModel.Devices
 {
@@ -15,12 +16,15 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         private DeviceFaultState _fault = new();
         private double _ambientCelsius = 25.0;
         private double _lastLossWatts;
+        private readonly BmsLimitConfig _limitConfig;
+        private BmsLimitSnapshot? _appliedLimitSnapshot;
 
-        public BmsRackDevice(string deviceId, BatteryRackSimulator rack)
+        public BmsRackDevice(string deviceId, BatteryRackSimulator rack, BmsLimitConfig? limitConfig = null)
         {
             DeviceId = deviceId;
             DisplayLabel = deviceId;
             _rack = rack;
+            _limitConfig = limitConfig ?? BmsLimitRuntime.Active;
             Port = CreatePort();
             SyncPortFromRack();
             RefreshFaultState();
@@ -30,6 +34,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         /// <summary>日志/界面友好名，如 bms1。</summary>
         public string DisplayLabel { get; set; }
         public BatteryRackSimulator Rack => _rack;
+        /// <summary>最近一次由 PCS–BMS 耦合边计算并应用的限值快照（DTO 与 PCS 共用）。</summary>
+        public BmsLimitSnapshot? AppliedLimitSnapshot => _appliedLimitSnapshot;
         public ElectricalDeviceKind Kind => ElectricalDeviceKind.Bms;
         public DeviceFaultState Fault => _fault;
         public ElectricalPort Port { get; }
@@ -90,8 +96,24 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             SyncPortFromRack();
         }
 
-        /// <summary>并网链路写入（Rack 状态 SSOT）。</summary>
-        public void SetPcsLinked(bool linked) => IsLinked = linked;
+        /// <summary>并网链路写入（Rack 状态 SSOT）。链路状态变化时丢弃旧快照与恢复滤波历史。</summary>
+        public void SetPcsLinked(bool linked)
+        {
+            if (IsLinked != linked)
+                _appliedLimitSnapshot = null;
+            IsLinked = linked;
+        }
+
+        /// <summary>
+        /// 每个物理步计算一次限值快照并记录为当前应用快照；上一拍快照用于回滞/恢复速率限制。
+        /// </summary>
+        public BmsLimitSnapshot RefreshLimitSnapshot(TimeSpan elapsed)
+        {
+            var snapshot = BmsPowerLimitEnvelopeEvaluator.EvaluateSnapshot(
+                _rack, _limitConfig, _appliedLimitSnapshot, elapsed);
+            _appliedLimitSnapshot = snapshot;
+            return snapshot;
+        }
 
         /// <summary>热设整堆 SOC（0~1），须待机（堆电流为 0）；写透电芯并刷新 DC 端口电压。</summary>
         public bool TrySetSoc(double soc, out string message)
@@ -107,6 +129,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
 
             if (!_rack.TrySetSoc(soc, out message))
                 return false;
+            // 热设 SOC 是测试/调试用的状态跳变，不按恢复速率慢慢爬升。
+            _appliedLimitSnapshot = null;
             SyncPortFromRack();
             return true;
         }

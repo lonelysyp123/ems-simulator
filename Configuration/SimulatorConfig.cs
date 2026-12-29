@@ -34,6 +34,9 @@ namespace EssSimulator.Configuration
 
         /// <summary>电站热网络 / 气候（阶段 2：外温 + BMS 柜体空气）。</summary>
         public ThermalRuntimeConfig Thermal { get; set; } = new();
+
+        /// <summary>BMS 最大允许充放电限值模型（Legacy / EquilibriumOcv / PredictiveSop）。</summary>
+        public EssSimulator.Configuration.BmsLimitConfig BmsLimit { get; set; } = new();
     }
 
     /// <summary>热仿真运行时配置（Simulator.Runtime.Thermal）。</summary>

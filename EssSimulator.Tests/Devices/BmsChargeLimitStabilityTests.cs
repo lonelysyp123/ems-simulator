@@ -121,13 +121,14 @@ public class BmsChargeLimitStabilityTests
             $"最大充电电流不应在单步内下跳，实际最大下跳 {maxSingleStepDropI:F2} A");
         Assert.InRange(maxP - minP, 0, 6);
         Assert.InRange(maxI - minI, 0, 7);
-        Assert.True(maxP > 95, $"最大充电功率应保持稳定，实际区间 [{minP:F2},{maxP:F2}]");
-        Assert.True(pcs.GetCurrentState().ActivePower < -95,
+        Assert.True(maxP > 78, $"最大充电功率应保持稳定，实际区间 [{minP:F2},{maxP:F2}]");
+        Assert.True(pcs.GetCurrentState().ActivePower < -78,
             $"PCS 应持续按稳定包络充电，实际 {pcs.GetCurrentState().ActivePower:F2} kW");
 
-        // 报告的端电压仍是带载端电压（保留真实物理量），只是降额改用平衡开路电压。
+        // 报告的端电压仍是带载端电压（保留真实物理量），降额约束用候选电流预测端电压。
         var clusterState = bms.Rack.GetRackState()!.ClusterStates[0];
-        Assert.True(dto.BatteryStacks[0].Cluseter[0].Measurements.MaxCellVoltage > 3.4f);
+        var clusterDto = dto.BatteryStacks[0].Cluseter[0].Measurements;
+        Assert.True(clusterDto.MaxCellVoltage > clusterDto.MaxCellOpenCircuitVoltage + 0.005f);
         Assert.InRange(clusterState.PackStates.Max(p => p.MaxCellOpenCircuitVoltage), 3.27, 3.34);
     }
 }

@@ -105,7 +105,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             lock (_setpointLock)
             {
                 _rampStopRequested = true;
-                _pendingActiveSetpoint = 0;
+                _requestedActivePowerKw = 0;
+                _effectiveActivePowerKw = 0;
                 _pendingReactiveSetpoint = 0;
             }
 

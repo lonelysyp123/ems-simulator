@@ -128,7 +128,7 @@ namespace EssSimulator.EssDeviceSimModel.Capabilities
             Capabilities = new[]
             {
                 Cap("state-of-charge-energy", DeviceCapabilitySupport.Implemented, "BatteryRackSimulator / BmsRackDevice", "SOC、电芯电压、容量、充放电能量。"),
-                Cap("charge-discharge-limits", DeviceCapabilitySupport.Implemented, "BmsPowerLimitEnvelopeEvaluator / PcsBmsDcCouplingLink / PcsDevice.ApplyBmsPowerLimits", "BMS 计算允许充放电功率/电流包络；标准直流耦合每步施加到 PCS 设定值和实际输出。保护/断链时零包络。"),
+                Cap("charge-discharge-limits", DeviceCapabilitySupport.Implemented, "BmsPowerLimitEnvelopeEvaluator / PcsBmsDcCouplingLink / PcsDevice.ApplyBmsPowerLimits", "BMS 按预测型 SOP（SOC/温度查表电流 + 候选电流预测端电压）计算允许充放电功率/电流快照；DTO 与 PCS 共用同一快照。PCS 分离 EMS 请求值与有效目标，功率点默认直流侧并按效率换算。保护/断链时零输出并锁存到新指令。"),
                 Cap("bms-protection", DeviceCapabilitySupport.Implemented, "BmsRackProtection / CheckFaultConditions", "过压、欠压、过流、过温等状态/告警/禁充禁放路径。"),
                 Cap("active-power-control", DeviceCapabilitySupport.NotModeled, "BMS 不是功率变换器", "P/Q 由 PCS 实现；BMS 只施加允许/限流边界。")
             },

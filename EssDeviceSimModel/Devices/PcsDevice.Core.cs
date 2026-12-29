@@ -37,8 +37,15 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         private double _ambientTemperature;
         private readonly Random _random = new Random();
         private readonly object _setpointLock = new object();
-        private double _pendingActiveSetpoint;
+        /// <summary>EMS/外部最后一次请求的有功设定（kW，未按 BMS/能力裁剪）。</summary>
+        private double _requestedActivePowerKw;
+        /// <summary>按当前 BMS 包络与 PCS 能力裁剪后的有效有功目标（kW），爬坡向它跟踪。</summary>
+        private double _effectiveActivePowerKw;
         private double _pendingReactiveSetpoint;
+        /// <summary>BMS 当前处于故障/断链封锁。</summary>
+        private bool _bmsFaultBlocked;
+        /// <summary>BMS 从故障/断链恢复后尚未收到新的有效功率指令（不得自动恢复旧设定）。</summary>
+        private bool _bmsNeedsFreshCommand;
         private volatile bool _rampStopRequested;
         private double _rampDelayRemainingSec;
         private readonly double _slope; // 爬坡斜率
@@ -243,7 +250,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 IsAvailable = false
             };
 
-            _pendingActiveSetpoint = 0;
+            _requestedActivePowerKw = 0;
+            _effectiveActivePowerKw = 0;
             _pendingReactiveSetpoint = 0;
             _rampStopRequested = false;
         }
@@ -259,7 +267,7 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     SetPowerCommand(command.NumericValue, _pendingReactiveSetpoint);
                     break;
                 case DeviceCommandKind.PcsReactivePower:
-                    SetPowerCommand(_pendingActiveSetpoint, command.NumericValue);
+                    SetPowerCommand(_requestedActivePowerKw, command.NumericValue);
                     break;
             }
         }
@@ -366,8 +374,16 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         // 获取当前状态（返回内部引用，调用方只应读取，不应直接赋值属性）
         public PcsState GetCurrentState() => _currentState;
 
-        /// <summary>当前待爬坡有功设定（kW），供边沿同步测试断言命令是否被覆盖。</summary>
-        internal double PendingActiveSetpoint => _pendingActiveSetpoint;
+        /// <summary>EMS/外部最后请求的有功设定（kW），不因 BMS 临时限值而被改写。</summary>
+        internal double PendingActiveSetpoint => _requestedActivePowerKw;
+
+        /// <summary>按当前 BMS 包络与 PCS 能力裁剪后的有效有功目标（kW）。</summary>
+        public double EffectiveActivePowerTargetKw => _effectiveActivePowerKw;
+
+        /// <summary>PCS 交直流功率换算效率（限值口径换算使用）。</summary>
+        public double PowerConversionEfficiency => Math.Clamp(_config.Efficiency, 0.01, 1.0);
+
+        public bool IsBmsFaultBlockLatched => _bmsFaultBlocked || _bmsNeedsFreshCommand;
 
         /// <summary>网侧是否视为带电可用（单元高压分闸或主网失电时为 false）。与 EMS 启停配合时用于避免与主循环 Standby 对打。</summary>
         public bool IsGridElectricallyAvailable => _gridState.IsAvailable;
@@ -545,7 +561,10 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         /// 由 BMS 直流耦合边施加可用充放电功率包络。传 null 可恢复 PCS 自身限幅（测试/独立运行）。
         /// PCS 自己的 MaxPower/额定边界仍取交集，BMS 不能放宽 PCS 能力。
         /// </summary>
-        public void ApplyBmsPowerLimits(double? maxChargePowerKw, double? maxDischargePowerKw)
+        public void ApplyBmsPowerLimits(
+            double? maxChargePowerKw,
+            double? maxDischargePowerKw,
+            bool faultBlocked = false)
         {
             if (maxChargePowerKw.HasValue
                 && (!double.IsFinite(maxChargePowerKw.Value) || maxChargePowerKw.Value < 0))
@@ -560,9 +579,28 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                     ? Math.Min(_config.MaxPower, maxChargePowerKw.Value) : null;
                 _bmsDischargePowerLimitKw = maxDischargePowerKw.HasValue
                     ? Math.Min(_config.MaxPower, maxDischargePowerKw.Value) : null;
-                var (chargeLimit, dischargeLimit) = GetEffectiveActivePowerLimitsLocked();
-                _pendingActiveSetpoint = Math.Clamp(_pendingActiveSetpoint, -chargeLimit, dischargeLimit);
-                _loadActivePowerKw = Math.Clamp(_loadActivePowerKw, -chargeLimit, dischargeLimit);
+                if (faultBlocked)
+                {
+                    _bmsFaultBlocked = true;
+                    _bmsNeedsFreshCommand = true;
+                }
+                else
+                {
+                    _bmsFaultBlocked = false;
+                }
+
+                if (_bmsFaultBlocked || _bmsNeedsFreshCommand)
+                {
+                    _effectiveActivePowerKw = 0;
+                    _loadActivePowerKw = 0;
+                }
+                else
+                {
+                    var (chargeLimit, dischargeLimit) = GetEffectiveActivePowerLimitsLocked();
+                    _effectiveActivePowerKw = ClampActiveToLimits(
+                        _requestedActivePowerKw, chargeLimit, dischargeLimit);
+                    _loadActivePowerKw = Math.Clamp(_loadActivePowerKw, -chargeLimit, dischargeLimit);
+                }
             }
 
             RefreshPublishedPowerLimits();
@@ -582,6 +620,10 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             double discharge = Math.Min(max, Math.Max(0, _bmsDischargePowerLimitKw ?? max));
             return (charge, discharge);
         }
+
+        private static double ClampActiveToLimits(
+            double activePowerKw, double chargeLimitKw, double dischargeLimitKw) =>
+            Math.Clamp(activePowerKw, -Math.Max(0, chargeLimitKw), Math.Max(0, dischargeLimitKw));
 
         private void RefreshPublishedPowerLimits()
         {
@@ -603,11 +645,6 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             if (IsBlackStartActive)
                 return;
 
-            // 功率限制检查：PCS 自身能力与 BMS 当前允许充放电包络共同生效。
-            var (chargeLimitKw, dischargeLimitKw) = GetEffectiveActivePowerLimits();
-            (activePower, reactivePower) = ClampPqToCapability(
-                activePower, reactivePower, chargeLimitKw, dischargeLimitKw);
-
             if (_faultTripLatched)
                 return;
 
@@ -617,15 +654,26 @@ namespace EssSimulator.EssDeviceSimModel.Devices
                 return;
             }
 
+            if (!double.IsFinite(activePower))
+                activePower = 0;
+            if (!double.IsFinite(reactivePower))
+                reactivePower = 0;
+
             double prevP;
             double prevQ;
             lock (_setpointLock)
             {
-                prevP = _pendingActiveSetpoint;
+                prevP = _requestedActivePowerKw;
                 prevQ = _pendingReactiveSetpoint;
                 _rampStopRequested = false;
-                _pendingActiveSetpoint = activePower;
+                // 新指令满足“故障恢复后需重新下发”的要求；若 BMS 当前仍封锁，有效目标仍为 0。
+                _bmsNeedsFreshCommand = false;
+                _requestedActivePowerKw = activePower;
                 _pendingReactiveSetpoint = reactivePower;
+                var (chargeLimitKw, dischargeLimitKw) = GetEffectiveActivePowerLimitsLocked();
+                _effectiveActivePowerKw = _bmsFaultBlocked
+                    ? 0
+                    : ClampActiveToLimits(activePower, chargeLimitKw, dischargeLimitKw);
                 if (_rampDelayRemainingSec <= 0 && _delay > 0)
                     _rampDelayRemainingSec = _delay / 1000.0;
             }

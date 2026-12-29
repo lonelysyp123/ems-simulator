@@ -466,6 +466,7 @@ namespace EssSimulator
             AfterPlantStep.Current = new CompositeAfterPlantStep(scenarioRunner, emsAdapter, proto);
 
             var simCfg = app.Services.GetRequiredService<IOptions<SimulatorConfig>>().Value;
+            BmsLimitRuntime.Active = simCfg.Runtime?.BmsLimit ?? new BmsLimitConfig();
             BlackStartSafety.Register(app.Services.GetRequiredService<IHostApplicationLifetime>());
 
             // 订阅 FatalSystemAlert 事件，通过 SignalR 推送前端
