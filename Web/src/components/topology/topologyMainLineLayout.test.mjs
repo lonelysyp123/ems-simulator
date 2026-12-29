@@ -1415,4 +1415,53 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
     assert.equal(layout.buses.some(b => b.id === 'protectedBus'), false)
     assert.equal(layout.unknowns.length, 0)
   })
+
+  it('follows series breakers for upstream diesel, output bus, and feeder loads in STS card', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+      { ...node('bus35', 'ac_bus', '35kV 电源母线', 120, { nominalVoltage: 35000 }), y: 120 },
+      {
+        ...node('sts1', 'sts', '关键负荷STS', 700, {
+          name: '关键负荷STS', voltageProfileId: 'mv-35k'
+        }),
+        y: 420
+      },
+      { ...node('dg1', 'diesel_generator', '直连A路柴发', 950, { name: '直连A路柴发', ratedPowerKw: 800 }), y: 520 },
+      { ...node('dgBrk', 'ac_breaker', '柴发出线开关', 820, { closed: true }), y: 520 },
+      { ...node('outBrk', 'ac_breaker', '保护母线总开关', 760, { closed: true }), y: 540 },
+      { ...node('protectedBus', 'ac_bus', '关键负荷保护母线', 720, { nominalVoltage: 35000 }), y: 620 },
+      { ...node('feedBrk', 'ac_breaker', '照明馈线开关', 700, { closed: true }), y: 700 },
+      { ...node('load1', 'load', '照明负载', 700, { activePowerKw: -320, reactivePowerKvar: 30 }), y: 790 },
+      { ...node('load2', 'load', '控制负载', 840, { activePowerKw: -280, reactivePowerKvar: 30 }), y: 790 }
+    ]
+    const edges = [
+      { fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus35', toPortId: 'a' }
+    ]
+    for (const phase of ['a', 'b', 'c']) {
+      edges.push({ fromNodeId: 'dg1', fromPortId: `ac_${phase}`, toNodeId: 'dgBrk', toPortId: phase })
+      edges.push({ fromNodeId: 'dgBrk', fromPortId: `${phase}2`, toNodeId: 'sts1', toPortId: `a_in_${phase}` })
+      edges.push({ fromNodeId: 'sts1', fromPortId: `b_in_${phase}`, toNodeId: 'bus35', toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'sts1', fromPortId: `out_${phase}`, toNodeId: 'outBrk', toPortId: phase })
+      edges.push({ fromNodeId: 'outBrk', fromPortId: `${phase}2`, toNodeId: 'protectedBus', toPortId: phase })
+      edges.push({ fromNodeId: 'protectedBus', fromPortId: `${phase}2`, toNodeId: 'feedBrk', toPortId: phase })
+      edges.push({ fromNodeId: 'feedBrk', fromPortId: `${phase}2`, toNodeId: 'load1', toPortId: phase })
+      edges.push({ fromNodeId: 'protectedBus', fromPortId: `${phase}2`, toNodeId: 'load2', toPortId: phase })
+    }
+
+    const layout = buildTopologyMainLineLayout({ nodes, edges }, [])
+    const s = layout.stses[0]
+    const dg = layout.diesels.find(d => d.id === 'dg1')
+    assert.equal(s.sourceAText, '直连A路柴发')
+    assert.equal(dg.directStsInput, 'A')
+    assert.equal(s.protectedLoadActivePowerKw, 600)
+    assert.equal(s.protectedLoadLabel, '关键负荷保护母线 · 2 台负载')
+    assert.equal(layout.loads.length, 0)
+    assert.equal(layout.buses.some(b => b.id === 'protectedBus'), false)
+    assert.equal(layout.unknowns.length, 0)
+
+    nodes.find(n => n.id === 'feedBrk').parameters.closed = false
+    const opened = buildTopologyMainLineLayout({ nodes, edges }, [])
+    assert.equal(opened.stses[0].protectedLoadActivePowerKw, 280)
+    assert.equal(opened.stses[0].protectedLoadLabel, '关键负荷保护母线 · 1 台负载')
+  })
 })
