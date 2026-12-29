@@ -13,9 +13,10 @@
 
 1. 整个工程最多放一台柴发（`DIESEL_DUPLICATE`）。
 2. 额定功率、功率因数、时序等参数必须通过设备模型校验（`DIESEL_CONFIG_INVALID`）。
-3. `ac_a/ac_b/ac_c` 三相必须接到同一台母线且该母线运行时映射到 `BUS_35`；或者分别直连同一台 `mv-35k` 档案 STS 的 `b_in_a/b_in_b/b_in_c`（`DIESEL_BUS35_ONLY`）。直连时柴发额定线电压须为 35 kV，运行时仍映射到孤岛母线 `BUS_35` 并沿用同一套 B 路接载容量许可。
-4. 连线时交流端口电压须与母线电压匹配（`DIESEL_BUS_MISMATCH`）。
-5. 运行时柴发仍按 `BUS_35` 注入。工程存在柴发不代表 STS 的 B 路只能由柴发供电：若 B 区母线由电网或其它实际电源建压、且柴发并未在孤岛构网，受保护输出网络支路的两侧按实际分区能力判断。柴发孤岛构网并托管该支路时，B 路准入按本地 PV/储能后的净交换功率预测，而非按静态 `ProtectedLoadActivePowerKw` 汇总值。
+3. `ac_a/ac_b/ac_c` 三相必须接到同一台母线且该母线运行时映射到第一段站用 `BUS_35`；或者分别直连同一台 `mv-35k` 档案 STS 的 `b_in_a/b_in_b/b_in_c`（`DIESEL_BUS35_ONLY`）。接站用母线时使用非电源侧（下侧 A'/B'/C'）三相端子；上侧进线口会以 `BUS_TOP_SOURCE_ONLY` 提示正确接法。多主变分段后的第二段 `BUS_35_S2` 等当前不支持柴发建压，会明确返回 `DIESEL_SECTION_UNSUPPORTED`。
+4. 柴发额定线电压必须属于 35 kV 等级；即使新拖入母线的 `nominalVoltage` 尚未推导也不能绕过。接母线时还会核对母线额定电压，直连 STS B 时核对 `mv-35k` 档案（`DIESEL_BUS_MISMATCH`）。
+5. 柴发额定频率须与并网目标一致：接站用母线时与电网额定频率比较，直连 STS 时与该 `mv-35k` 档案的额定频率及投入窗口比较；允许偏差取柴发 `syncFrequencyToleranceHz`，不一致返回 `DIESEL_FREQUENCY_MISMATCH`。
+6. 运行时柴发仍按 `BUS_35` 注入。工程存在柴发不代表 STS 的 B 路只能由柴发供电：若 B 区母线由电网或其它实际电源建压、且柴发并未在孤岛构网，受保护输出网络支路的两侧按实际分区能力判断。柴发孤岛构网并托管该支路时，B 路准入按本地 PV/储能后的净交换功率预测，而非按静态 `ProtectedLoadActivePowerKw` 汇总值。
 
 ### STS
 
