@@ -57,11 +57,9 @@ namespace EssSimulator.Web.Topology
                 PortBusyExclusive(project, toNode, newEdge.ToPortId))
                 return Fail("PORT_BUSY", "端口已被占用，请先断开原有连接", newEdge.Id);
 
-            var domain = CheckDomainCompatibility(fromPort, toPort);
-            if (!domain.Ok) { domain.RejectEdgeId = newEdge.Id; return domain; }
-
-            var phase = CheckPhaseCompatibility(fromPort, toPort);
-            if (!phase.Ok) { phase.RejectEdgeId = newEdge.Id; return phase; }
+            if (!TopologyPortContracts.TryValidateAdjacentPorts(
+                    fromPort, toPort, out var portCode, out var portMessage))
+                return Fail(portCode, portMessage, newEdge.Id);
 
             // 变压器自身参数：上大下小
             foreach (var n in new[] { fromNode, toNode })
@@ -130,38 +128,43 @@ namespace EssSimulator.Web.Topology
         public static void RefreshAcBusEnergization(TopologyProject project)
         {
             var buses = project.Nodes.Where(n => n.TemplateId == "ac_bus").ToList();
+            var states = TopologyStatePropagation.EvaluateAc(project);
             foreach (var bus in buses)
             {
-                bus.Parameters["energized"] = false;
-                bus.Parameters["sourceNodeId"] = null;
-            }
-
-            bool changed;
-            var guard = 0;
-            do
-            {
-                changed = false;
-                foreach (var bus in buses)
+                var tpl = TopologyTemplates.Get(bus.TemplateId);
+                TopologyAcTerminalState? supply = null;
+                if (tpl != null)
                 {
-                    var sources = FindVoltageSourcesOnBus(project, bus.Id);
-                    if (sources.Count == 0)
-                        continue;
-
-                    var src = sources[0];
-                    bool was = IsTruthy(bus.Parameters, "energized");
-                    double oldV = TopologyParamHelper.GetDouble(bus.Parameters, "nominalVoltage", 0);
-                    string? oldSrc = bus.Parameters.TryGetValue("sourceNodeId", out var raw)
-                        ? raw?.ToString()
-                        : null;
-                    if (!was || Math.Abs(oldV - src.voltage) > 0.01 || oldSrc != src.sourceNodeId)
+                    foreach (var port in tpl.Ports)
                     {
-                        bus.Parameters["energized"] = true;
-                        bus.Parameters["sourceNodeId"] = src.sourceNodeId;
-                        bus.Parameters["nominalVoltage"] = src.voltage;
-                        changed = true;
+                        if (port.Kind != "ac_phase" || string.IsNullOrEmpty(port.Phase)) continue;
+                        if (states.TryGetValue((bus.Id, port.Id), out var state) && state.Energized)
+                        {
+                            supply = state;
+                            break;
+                        }
                     }
                 }
-            } while (changed && ++guard < 32);
+
+                bool was = IsTruthy(bus.Parameters, "energized");
+                double oldV = TopologyParamHelper.GetDouble(bus.Parameters, "nominalVoltage", 0);
+                string? oldSrc = bus.Parameters.TryGetValue("sourceNodeId", out var raw)
+                    ? raw?.ToString()
+                    : null;
+                if (supply == null)
+                {
+                    bus.Parameters["energized"] = false;
+                    bus.Parameters["sourceNodeId"] = null;
+                    continue;
+                }
+
+                if (!was || Math.Abs(oldV - supply.VoltageV) > 0.01 || oldSrc != supply.SourceNodeId)
+                {
+                    bus.Parameters["energized"] = true;
+                    bus.Parameters["sourceNodeId"] = supply.SourceNodeId;
+                    bus.Parameters["nominalVoltage"] = supply.VoltageV;
+                }
+            }
         }
 
         private static TopologyValidationResult ValidateAcBusConnection(
@@ -854,26 +857,6 @@ namespace EssSimulator.Web.Topology
         };
 
         private static string PolarityLabel(string p) => p == "neg" ? "负极" : "正极";
-
-        private static TopologyValidationResult CheckDomainCompatibility(TopologyPortDef a, TopologyPortDef b)
-        {
-            bool aAc = a.Kind == "ac_phase";
-            bool bAc = b.Kind == "ac_phase";
-            bool aDc = IsDc(a.Kind);
-            bool bDc = IsDc(b.Kind);
-
-            if (aAc && bAc) return Ok();
-            if (aDc && bDc) return Ok();
-            return Fail("DOMAIN_MISMATCH", $"端口类型不兼容：{a.Label}({a.Kind}) ↔ {b.Label}({b.Kind})。交流不能接直流。");
-        }
-
-        private static TopologyValidationResult CheckPhaseCompatibility(TopologyPortDef a, TopologyPortDef b)
-        {
-            if (a.Kind != "ac_phase" || b.Kind != "ac_phase") return Ok();
-            if (string.IsNullOrEmpty(a.Phase) || string.IsNullOrEmpty(b.Phase)) return Ok();
-            if (a.Phase == b.Phase) return Ok();
-            return Fail("PHASE_MISMATCH", $"相位不匹配：{a.Label}({a.Phase}) ↔ {b.Label}({b.Phase})");
-        }
 
         private static (TopologyNode bus, TopologyTemplate busTpl, TopologyPortDef busPort, TopologyNode other, TopologyTemplate otherTpl, TopologyPortDef otherPort)?
             ResolveAcBusSide(
