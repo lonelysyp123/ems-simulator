@@ -46,6 +46,28 @@ public class StsProtectedTransformerTests
         return (sts, bus);
     }
 
+    private static TopologyNode AddStsWithStationInputs(TopologyProject project)
+    {
+        var stationBus = project.Nodes.Single(n => n.TemplateId == "ac_bus"
+            && TopologyParamHelper.GetDouble(n.Parameters, "nominalVoltage", 0) == 35000);
+        var sts = AddNode(project, "sts1", "sts", "35kV STS", 760, 320);
+        sts.Parameters["voltageProfileId"] = StsVoltageProfileCatalog.Mv35kId;
+        foreach (var phase in new[] { "a", "b", "c" })
+        {
+            project.Edges.Add(new TopologyEdge
+            {
+                Id = $"sts-a-{phase}", FromNodeId = sts.Id, FromPortId = $"a_in_{phase}",
+                ToNodeId = stationBus.Id, ToPortId = $"{phase}2"
+            });
+            project.Edges.Add(new TopologyEdge
+            {
+                Id = $"sts-b-{phase}", FromNodeId = sts.Id, FromPortId = $"b_in_{phase}",
+                ToNodeId = stationBus.Id, ToPortId = $"{phase}2"
+            });
+        }
+        return sts;
+    }
+
     private static TopologyNode AddTransformer(
         TopologyProject project, string id, string label, double primaryV, double secondaryV,
         double ratedKva = 1000, double noLoadW = 100, double loadLossW = 1000)
@@ -240,5 +262,163 @@ public class StsProtectedTransformerTests
         Assert.False(save.Ok);
         Assert.Equal("STS_OUTPUT_ASSET_INVALID", save.Code);
         Assert.Contains("EMU", save.Message);
+    }
+
+    [Fact]
+    public void StsOutput_DirectlyConnectsPvUnit_WithoutProtectedBus()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var sts = AddStsWithStationInputs(project);
+        var pv = AddNode(project, "direct-pv", "pv_unit", "STS直连光伏", 1050, 760);
+        pv.Parameters["acVoltage"] = 35000d;
+        pv.Parameters["unitXfPrimaryV"] = 35000d;
+        pv.Parameters["inverterRatedPowerKw"] = 100d;
+        pv.Parameters["unitXfRatedKva"] = 100d;
+        ConnectPhases(project, "sts-pv",
+            sts, new[] { "out_a", "out_b", "out_c" },
+            pv, new[] { "ac_a", "ac_b", "ac_c" });
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var branch = Assert.Single(overlay!.StsBranches);
+        var output = Assert.IsType<EssSimulator.Configuration.StsProtectedOutputNetworkConfig>(branch.OutputNetwork);
+        Assert.Equal(pv.Id, output.BusId);
+        var pvConfig = Assert.Single(output.PvUnits);
+        Assert.Equal(pv.Id, pvConfig.Id);
+        Assert.Empty(output.Loads);
+        Assert.Equal(0, branch.ProtectedLoadActivePowerKw);
+        Assert.DoesNotContain(overlay.PvUnits, unit => unit.Name == pv.Label);
+    }
+
+    [Fact]
+    public void StsOutput_ThroughClosedOutputBreaker_ConnectsPvUnitAndRejectsOpenBreaker()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var sts = AddStsWithStationInputs(project);
+        var breaker = AddNode(project, "pv-output-breaker", "ac_breaker", "光伏输出总开关", 850, 620);
+        breaker.Parameters["ratedVoltage"] = 35000d;
+        var pv = AddNode(project, "breaker-pv", "pv_unit", "经断路器接光伏", 1050, 760);
+        pv.Parameters["acVoltage"] = 35000d;
+        pv.Parameters["unitXfPrimaryV"] = 35000d;
+        pv.Parameters["inverterRatedPowerKw"] = 100d;
+        pv.Parameters["unitXfRatedKva"] = 100d;
+        ConnectPhases(project, "sts-outbrk",
+            sts, new[] { "out_a", "out_b", "out_c" },
+            breaker, new[] { "a", "b", "c" });
+        ConnectPhases(project, "outbrk-pv",
+            breaker, new[] { "a2", "b2", "c2" },
+            pv, new[] { "ac_a", "ac_b", "ac_c" });
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var output = Assert.IsType<EssSimulator.Configuration.StsProtectedOutputNetworkConfig>(
+            Assert.Single(overlay!.StsBranches).OutputNetwork);
+        Assert.Equal(pv.Id, Assert.Single(output.PvUnits).Id);
+
+        breaker.Parameters["closed"] = false;
+        var open = TopologyValidator.ValidateProjectForSave(project);
+        Assert.False(open.Ok);
+        Assert.Equal("STS_OUTPUT_BREAKER_OPEN", open.Code);
+    }
+
+    [Fact]
+    public void StsOutput_DirectlyConnectsPvuBoxTransformer_WithoutProtectedBus()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var sts = AddStsWithStationInputs(project);
+        var pvu = AddNode(project, "direct-pvu", "pvu", "直连光伏单元", 1100, 720);
+        pvu.Parameters["name"] = "直连光伏单元";
+        var xf = AddTransformer(project, "direct-pv-xf", "直连光伏箱变", 35000, 690, 1000);
+        xf.Parameters["pvuId"] = pvu.Id;
+        var pvBus = AddNode(project, "direct-pv-bus", "ac_bus", "直连光伏690母线", 1000, 820);
+        pvBus.Parameters["nominalVoltage"] = 690d;
+        var pvPcs = AddNode(project, "direct-pv-pcs", "pv_pcs", "直连光伏PCS", 1000, 900);
+        pvPcs.Parameters["pvuId"] = pvu.Id;
+        pvPcs.Parameters["acVoltage"] = 690d;
+        var array = AddNode(project, "direct-pv-array", "pv_array", "直连光伏方阵", 1000, 1000);
+
+        ConnectPhases(project, "sts-pvxf",
+            sts, new[] { "out_a", "out_b", "out_c" },
+            xf, new[] { "pri_a", "pri_b", "pri_c" });
+        ConnectPhases(project, "pvxf-bus",
+            xf, new[] { "sec_a", "sec_b", "sec_c" },
+            pvBus, new[] { "a", "b", "c" });
+        ConnectPhases(project, "pvbus-pcs",
+            pvBus, new[] { "a2", "b2", "c2" },
+            pvPcs, new[] { "ac_a", "ac_b", "ac_c" });
+        project.Edges.Add(new TopologyEdge
+        {
+            Id = "pv-pcs-dc-pos", FromNodeId = pvPcs.Id, FromPortId = "dc_pos",
+            ToNodeId = array.Id, ToPortId = "dc_pos"
+        });
+        project.Edges.Add(new TopologyEdge
+        {
+            Id = "pv-pcs-dc-neg", FromNodeId = pvPcs.Id, FromPortId = "dc_neg",
+            ToNodeId = array.Id, ToPortId = "dc_neg"
+        });
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var output = Assert.IsType<EssSimulator.Configuration.StsProtectedOutputNetworkConfig>(
+            Assert.Single(overlay!.StsBranches).OutputNetwork);
+        Assert.Equal(xf.Id, output.BusId);
+        Assert.Equal(pvu.Id, Assert.Single(output.PvUnits).Id);
+        Assert.DoesNotContain(overlay.PvUnits, unit => unit.Name == pvu.Label);
+    }
+
+    [Fact]
+    public void StsOutput_DirectlyConnectsPcs_WithoutProtectedBus()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var sts = AddStsWithStationInputs(project);
+        var pcs = AddPcs(project, "direct-pcs", "STS直连储能PCS", 35000, 100);
+        ConnectPhases(project, "sts-pcs",
+            sts, new[] { "out_a", "out_b", "out_c" },
+            pcs, new[] { "ac_a", "ac_b", "ac_c" });
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var output = Assert.IsType<EssSimulator.Configuration.StsProtectedOutputNetworkConfig>(
+            Assert.Single(overlay!.StsBranches).OutputNetwork);
+        Assert.Equal(pcs.Id, output.BusId);
+        Assert.Equal(pcs.Id, Assert.Single(output.Storages).Id);
+    }
+
+    [Fact]
+    public void StsOutput_DirectlyConnectsGenericTransformer_AndBuildsNestedBranch()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var sts = AddStsWithStationInputs(project);
+        var xf = AddTransformer(project, "direct-xf", "STS直连变压器", 35000, 400, 500);
+        var load = AddNode(project, "direct-xf-load", "load", "直连低压负载", 1050, 900);
+        load.Parameters["ratedVoltage"] = 400d;
+        load.Parameters["activePowerKw"] = -120d;
+        ConnectPhases(project, "sts-xf",
+            sts, new[] { "out_a", "out_b", "out_c" },
+            xf, new[] { "pri_a", "pri_b", "pri_c" });
+        ConnectPhases(project, "xf-load",
+            xf, new[] { "sec_a", "sec_b", "sec_c" },
+            load, new[] { "a", "b", "c" });
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var branch = Assert.Single(overlay!.StsBranches);
+        var output = Assert.IsType<EssSimulator.Configuration.StsProtectedOutputNetworkConfig>(branch.OutputNetwork);
+        Assert.Equal(xf.Id, output.BusId);
+        var transformer = Assert.Single(output.Transformers);
+        Assert.Equal(xf.Id, transformer.Id);
+        Assert.Equal(400, transformer.SecondaryVoltageV, 1);
+        Assert.Equal(120, Assert.Single(output.AllLoads()).ActivePowerKw, 1);
+        Assert.Equal(120, branch.ProtectedLoadActivePowerKw, 1);
     }
 }

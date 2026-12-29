@@ -30,9 +30,43 @@ namespace EssSimulator.Web.Topology
             foreach (var sts in project.Nodes.Where(n => n.TemplateId == TopologyTemplates.StsId))
             {
                 var target = ResolveOutputEndpoint(project, sts);
-                if (target?.TemplateId == "load") result.LoadIds.Add(target.Id);
+                if (target != null)
+                    CollectDirectEndpoint(project, target, result);
             }
             return result;
+        }
+
+        private static void CollectDirectEndpoint(
+            TopologyProject project, TopologyNode target, TopologyStsOutputAssets result)
+        {
+            if (target.TemplateId == "load")
+            {
+                result.LoadIds.Add(target.Id);
+                return;
+            }
+            if (target.TemplateId == "pcs")
+            {
+                result.PcsIds.Add(target.Id);
+                return;
+            }
+            if (target.TemplateId == "pv_unit")
+            {
+                result.PvUnitIds.Add(target.Id);
+                return;
+            }
+            if (target.TemplateId != "transformer") return;
+            string pvuId = TopologyParamHelper.GetString(target.Parameters, "pvuId");
+            if (!string.IsNullOrWhiteSpace(pvuId))
+            {
+                result.PvGroupIds.Add(pvuId);
+                return;
+            }
+            if (!TopologyProtectedNetworkGraphBuilder.TryBuildDirectTransformerBranch(
+                    project, target, out var link, out _) || link == null)
+                return;
+            var graph = new TopologyProtectedBusGraph();
+            graph.Links.Add(link);
+            CollectGraph(graph, result);
         }
 
         private static void CollectGraph(TopologyProtectedBusGraph graph, TopologyStsOutputAssets result)
@@ -85,23 +119,43 @@ namespace EssSimulator.Web.Topology
             var bus = FindProtectedBus(project, sts);
             if (bus == null)
             {
-                var directLoad = ResolveOutputEndpoint(project, sts);
-                if (directLoad?.TemplateId != "load") return null;
-                return new StsProtectedOutputNetworkConfig
+                var direct = ResolveOutputEndpoint(project, sts);
+                if (direct == null) return null;
+                TopologyProtectedBusLink? directLink;
+                if (direct.TemplateId == "transformer"
+                    && string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(direct.Parameters, "pvuId")))
                 {
-                    BusId = directLoad.Id,
-                    Name = DisplayName(directLoad, "受保护负载"),
-                    Loads =
-                    {
-                        new StsOutputLoadConfig
-                        {
-                            Id = directLoad.Id,
-                            Name = DisplayName(directLoad, "受保护负载"),
-                            ActivePowerKw = Math.Max(0, -TopologyParamHelper.GetDouble(directLoad.Parameters, "activePowerKw", 0)),
-                            ReactivePowerKvar = TopologyParamHelper.GetDouble(directLoad.Parameters, "reactivePowerKvar", 0)
-                        }
-                    }
+                    if (!TopologyProtectedNetworkGraphBuilder.TryBuildDirectTransformerBranch(
+                            project, direct, out directLink, out var directError)
+                        || directLink == null)
+                        throw new InvalidOperationException(
+                            directError?.Message ?? $"STS「{sts.Label}」输出侧变压器支路尚未解析");
+                }
+                else
+                {
+                    directLink = new TopologyProtectedBusLink { Asset = direct, Active = true };
+                }
+                var directGraph = new TopologyProtectedBusGraph { Bus = sts };
+                directGraph.Links.Add(directLink);
+                string fallback = direct.TemplateId switch
+                {
+                    "load" => "受保护负载",
+                    "pv_unit" => "受保护光伏",
+                    "pcs" => "受保护储能",
+                    _ => "受保护变压器"
                 };
+                var directConfig = new StsProtectedOutputNetworkConfig
+                {
+                    BusId = direct.Id,
+                    Name = DisplayName(direct, fallback),
+                    AutoBalanceStorageInGridMode = true
+                };
+                int directAssetIndex = 0;
+                var directUsedBms = new HashSet<string>(StringComparer.Ordinal);
+                PopulateLevel(
+                    project, directGraph, sts, oneBasedIndex, ref directAssetIndex, directUsedBms,
+                    directConfig.Loads, directConfig.PvUnits, directConfig.Storages, directConfig.Transformers);
+                return directConfig;
             }
 
             var outputBreaker = FindOutputBreaker(project, sts);

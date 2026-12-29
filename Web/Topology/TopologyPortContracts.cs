@@ -111,15 +111,20 @@ namespace EssSimulator.Web.Topology
                 or TopologyPortRole.AcTransformerSecondary;
         }
 
-        /// <summary>STS 输出正对的端口能否承接受保护供电；最终端仍须是负载或专用母线。</summary>
+        /// <summary>STS 输出正对的端口能否承接受保护供电；负载、母线、变流器、变压器一次侧或开关可接入。</summary>
         public static bool CanConnectToStsOutput(TopologyNode node, string portId) =>
             Describe(node, portId).Role is TopologyPortRole.AcBus
                 or TopologyPortRole.AcSwitch
-                or TopologyPortRole.AcLoad;
+                or TopologyPortRole.AcLoad
+                or TopologyPortRole.AcConverter
+                or TopologyPortRole.AcTransformerPrimary;
 
-        /// <summary>经开关后的最终 STS 输出端只能是负载或母线。</summary>
+        /// <summary>经输出总开关后的最终 STS 输出端仍须是受保护网络中的受电设备或母线。</summary>
         public static bool CanTerminateStsOutput(TopologyNode node, string portId) =>
-            Describe(node, portId).Role is TopologyPortRole.AcLoad or TopologyPortRole.AcBus;
+            Describe(node, portId).Role is TopologyPortRole.AcLoad
+                or TopologyPortRole.AcBus
+                or TopologyPortRole.AcConverter
+                or TopologyPortRole.AcTransformerPrimary;
 
         /// <summary>
         /// 返回某设备所有“向外供电”的三相端口组。端口组按物理相别和绕组/接口分组，
