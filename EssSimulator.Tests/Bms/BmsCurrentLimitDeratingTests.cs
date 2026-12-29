@@ -113,4 +113,42 @@ public class BmsCurrentLimitDeratingTests
         Assert.Equal(0f, m.MaxDischargePower!.Value, 2);
         Assert.True(fullP > 10);
     }
+
+    [Fact]
+    public void Cluster_UsesEquilibriumVoltageForLimitsAndCurrentInsteadOfLoadedTerminalVoltage()
+    {
+        // SOC=0.5 时 SOC/温度不降额，基准功率=100kWh*0.5=50 kW。
+        // 端电压被充电电流抬到 3.55 V（旧口径会降为 0）；平衡开路电压 3.475 V 对应电压因子 0.5。
+        var m = new ClusterBasicMeasurements
+        {
+            SOC = 0.5f,
+            NominalEnergyKWh = 100,
+            MaxCRate = 0.5f,
+            TotalVoltage = 1000,
+            TotalOpenCircuitVoltage = 1250,
+            MaxCellVoltage = 3.55f,
+            MaxCellOpenCircuitVoltage = 3.475f,
+            MinCellVoltage = 2.80f,
+            MinCellOpenCircuitVoltage = 2.95f,
+            MaxCellTemp = 25f,
+            MinCellTemp = 25f,
+        };
+
+        Assert.Equal(25f, m.MaxChargePower!.Value, 2);
+        // 25 kW / 1250 V = 20 A（用端电压 1000 V 会得到 25 A）
+        Assert.Equal(20f, m.MaxChargeCurrent!.Value, 2);
+        Assert.Equal(25f, m.MaxDischargePower!.Value, 2);
+        Assert.Equal(20f, m.MaxDischargeCurrent!.Value, 2);
+
+        // 旧样本/手工 DTO 没有平衡电压字段时仍回退端电压，保持兼容。
+        m.TotalOpenCircuitVoltage = null;
+        m.MaxCellOpenCircuitVoltage = null;
+        m.MinCellOpenCircuitVoltage = null;
+        m.MaxCellVoltage = 3.475f;
+        m.MinCellVoltage = 2.95f;
+        Assert.Equal(25f, m.MaxChargePower!.Value, 2);
+        Assert.Equal(25f, m.MaxChargeCurrent!.Value, 2);
+        Assert.Equal(25f, m.MaxDischargePower!.Value, 2);
+        Assert.Equal(25f, m.MaxDischargeCurrent!.Value, 2);
+    }
 }
