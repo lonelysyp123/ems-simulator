@@ -165,6 +165,44 @@ function otherEnd(edge, nodeId) {
   return edge.fromNodeId === nodeId ? edge.toNodeId : edge.fromNodeId
 }
 
+function oppositeBreakerPort(portId) {
+  const map = { a: 'a2', b: 'b2', c: 'c2', a2: 'a', b2: 'b', c2: 'c' }
+  return map[String(portId || '')] || null
+}
+
+function edgeAtExactPort(graph, nodeId, portId) {
+  return (graph.edges || []).find(e =>
+    (e.fromNodeId === nodeId && e.fromPortId === portId) ||
+    (e.toNodeId === nodeId && e.toPortId === portId)) || null
+}
+
+/** 从一个端口出发；若对端是三相断路器，则跨过它对侧同相端口，返回最终对端设备。 */
+function endpointThroughBreaker(graph, nodeId, portId) {
+  const first = edgeAtExactPort(graph, nodeId, portId)
+  if (!first) return { node: null, viaBreaker: null }
+  const firstOtherId = otherEnd(first, nodeId)
+  const firstOtherPort = first.fromNodeId === nodeId ? first.toPortId : first.fromPortId
+  const other = graph.byId.get(firstOtherId) || null
+  if (other?.templateId !== 'ac_breaker') return { node: other, portId: firstOtherPort, viaBreaker: null }
+  const opposite = oppositeBreakerPort(firstOtherPort)
+  if (!opposite) return { node: null, viaBreaker: other }
+  const exit = edgeAtExactPort(graph, other.id, opposite)
+  const endpointId = exit ? otherEnd(exit, other.id) : null
+  const endpointPort = exit ? (exit.fromNodeId === other.id ? exit.toPortId : exit.fromPortId) : null
+  return { node: endpointId ? graph.byId.get(endpointId) || null : null, portId: endpointPort, viaBreaker: other }
+}
+
+function endpointAcrossKnownBreakerEdge(graph, breaker, ownerEdge) {
+  const breakerPort = ownerEdge.fromNodeId === breaker.id ? ownerEdge.fromPortId : ownerEdge.toPortId
+  const exit = edgeAtExactPort(graph, breaker.id, oppositeBreakerPort(breakerPort))
+  if (!exit) return null
+  return graph.byId.get(otherEnd(exit, breaker.id)) || null
+}
+
+function breakerClosed(node) {
+  return !(node?.parameters?.closed === false || node?.parameters?.closed === 'false' || node?.parameters?.closed === 0)
+}
+
 /** 从耦合设备的一条边走到对端；断路器记在引线上，再跳一层。 */
 function resolveCouplingFar(graph, xfmrId, neighborId) {
   const n = graph.byId.get(neighborId)
@@ -964,13 +1002,9 @@ export function buildTopologyMainLineLayout(topology) {
   const grid = nodes.find(n => n.templateId === 'grid') || null
   // STS 输出专用保护母线及其下游 load 由 STS 卡片汇总，不能当成独立站用母线成帧。
   const stsProtectedBusIds = new Set()
-  for (const e of graph.edges || []) {
-    const from = graph.byId.get(e.fromNodeId)
-    const to = graph.byId.get(e.toNodeId)
-    const fromOut = from?.templateId === 'sts' && String(e.fromPortId || '').startsWith('out_')
-    const toOut = to?.templateId === 'sts' && String(e.toPortId || '').startsWith('out_')
-    const other = fromOut ? to : toOut ? from : null
-    if (other?.templateId === 'ac_bus') stsProtectedBusIds.add(other.id)
+  for (const n of nodes.filter(n => n.templateId === 'sts')) {
+    const target = endpointThroughBreaker(graph, n.id, 'out_a').node
+    if (target?.templateId === 'ac_bus') stsProtectedBusIds.add(target.id)
   }
   // 保护母线下游的光伏箱变二次母线也属于该受保护子网，不能作为独立站用母线成帧。
   const protectedBusQueue = [...stsProtectedBusIds]
@@ -1600,11 +1634,10 @@ export function buildTopologyMainLineLayout(topology) {
   const directDieselBySts = new Map()
   for (const d of nodes.filter(n => n.templateId === 'diesel_generator')) {
     if (scene.diesels.some(x => x.id === d.id)) continue
-    const directEdge = (stsId, sidePortPrefix, phase) => (graph.edges || []).some(e =>
-      (e.fromNodeId === d.id && e.fromPortId === `ac_${phase}` &&
-        e.toNodeId === stsId && e.toPortId === `${sidePortPrefix}_in_${phase}`) ||
-      (e.toNodeId === d.id && e.toPortId === `ac_${phase}` &&
-        e.fromNodeId === stsId && e.fromPortId === `${sidePortPrefix}_in_${phase}`))
+    const directEdge = (stsId, sidePortPrefix, phase) => {
+      const hop = endpointThroughBreaker(graph, d.id, `ac_${phase}`)
+      return hop.node?.id === stsId && hop.portId === `${sidePortPrefix}_in_${phase}`
+    }
     const target = stsNodes.find(s =>
       ['a', 'b'].some(side => ['a', 'b', 'c'].every(phase => directEdge(s.id, side, phase))))
     if (!target) continue
@@ -1653,9 +1686,9 @@ export function buildTopologyMainLineLayout(topology) {
       return graph.byId.get(otherId) || null
     }
     const profile = paramStr(n, 'voltageProfileId', '')
-    const aBus = portNeighbor('a_in_')
-    const bBus = portNeighbor('b_in_')
-    const protectedTarget = portNeighbor('out_')
+    const aBus = endpointThroughBreaker(graph, n.id, 'a_in_a').node || portNeighbor('a_in_')
+    const bBus = endpointThroughBreaker(graph, n.id, 'b_in_a').node || portNeighbor('b_in_')
+    const protectedTarget = endpointThroughBreaker(graph, n.id, 'out_a').node || portNeighbor('out_')
     let protectedLoads = []
     let protectedPvCount = 0
     let protectedStorageCount = 0
@@ -1663,12 +1696,27 @@ export function buildTopologyMainLineLayout(topology) {
       protectedLoads = [protectedTarget]
     } else if (protectedTarget?.templateId === 'ac_bus') {
       const seen = new Set()
-      for (const e of graph.edges || []) {
-        const otherId = e.fromNodeId === protectedTarget.id ? e.toNodeId
-          : e.toNodeId === protectedTarget.id ? e.fromNodeId : null
+      const busEdges = (graph.edges || []).filter(e =>
+        e.fromNodeId === protectedTarget.id || e.toNodeId === protectedTarget.id)
+      for (const e of busEdges) {
+        const otherId = e.fromNodeId === protectedTarget.id ? e.toNodeId : e.fromNodeId
         if (!otherId || seen.has(otherId)) continue
         const other = graph.byId.get(otherId)
         if (!other) continue
+        if (other.templateId === 'ac_breaker') {
+          if (!breakerClosed(other)) continue
+          const localPort = portOnEdge(e, protectedTarget.id)
+          if (!['a2', 'b2', 'c2'].includes(localPort)) continue
+          const fed = endpointAcrossKnownBreakerEdge(graph, other, e)
+          if (!fed || fed.templateId === 'sts') continue
+          seen.add(otherId)
+          seen.add(fed.id)
+          if (fed.templateId === 'load') protectedLoads.push(fed)
+          else if (fed.templateId === 'pv_unit') protectedPvCount++
+          else if (fed.templateId === 'transformer' && fed.parameters?.pvuId) protectedPvCount++
+          else if (fed.templateId === 'pcs') protectedStorageCount++
+          continue
+        }
         seen.add(otherId)
         if (other.templateId === 'load') protectedLoads.push(other)
         else if (other.templateId === 'pv_unit') protectedPvCount++
