@@ -741,9 +741,9 @@ namespace EssSimulator.Web.Topology
             IsVoltageSource = false,
             Ports =
             {
-                new() { Id = "ac_a", Label = "AC-A", Kind = "ac_phase", Phase = "A", Side = "top", Offset = 0.2, VoltageParam = "acNominalLineVoltageV" },
-                new() { Id = "ac_b", Label = "AC-B", Kind = "ac_phase", Phase = "B", Side = "top", Offset = 0.5, VoltageParam = "acNominalLineVoltageV" },
-                new() { Id = "ac_c", Label = "AC-C", Kind = "ac_phase", Phase = "C", Side = "top", Offset = 0.8, VoltageParam = "acNominalLineVoltageV" }
+                new() { Id = "ac_a", Label = "AC-A", Kind = "ac_phase", Phase = "A", Side = "bottom", Offset = 0.2, VoltageParam = "acNominalLineVoltageV" },
+                new() { Id = "ac_b", Label = "AC-B", Kind = "ac_phase", Phase = "B", Side = "bottom", Offset = 0.5, VoltageParam = "acNominalLineVoltageV" },
+                new() { Id = "ac_c", Label = "AC-C", Kind = "ac_phase", Phase = "C", Side = "bottom", Offset = 0.8, VoltageParam = "acNominalLineVoltageV" }
             },
             Parameters =
             {

@@ -54,6 +54,7 @@ public class DieselGeneratorTopologyTests
         Assert.Equal(3, tpl.Ports.Count);
         Assert.All(tpl.Ports, p => Assert.False(p.IsVoltageSourcePort));
         Assert.All(tpl.Ports, p => Assert.Equal("ac_phase", p.Kind));
+        Assert.All(tpl.Ports, p => Assert.Equal("bottom", p.Side));
     }
 
     [Fact]
