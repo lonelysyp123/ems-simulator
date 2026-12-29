@@ -75,9 +75,10 @@ namespace EssSimulator.EssSimModelApi.BatteryManagementSystem
             float? minCellTempC,
             float? maxCellTempC,
             float? maxCellVoltageV,
-            float thermalFactor = 1f)
+            float thermalFactor = 1f,
+            BmsCurrentLimitDeratingConfig? cfg = null)
         {
-            var cfg = Active;
+            cfg ??= Active;
             if (cfg == null || !cfg.Enabled)
                 return Math.Clamp(thermalFactor, 0f, 1f);
 
@@ -93,9 +94,10 @@ namespace EssSimulator.EssSimModelApi.BatteryManagementSystem
             float? minCellTempC,
             float? maxCellTempC,
             float? minCellVoltageV,
-            float thermalFactor = 1f)
+            float thermalFactor = 1f,
+            BmsCurrentLimitDeratingConfig? cfg = null)
         {
-            var cfg = Active;
+            cfg ??= Active;
             if (cfg == null || !cfg.Enabled)
                 return Math.Clamp(thermalFactor, 0f, 1f);
 

@@ -92,6 +92,23 @@ namespace EssSimulator.EssDeviceSimModel
         public CellState GetCurrentState() => _currentState;
         public CellSpecifications GetSpecs() => _specs;
 
+        /// <summary>
+        /// 按候选电流预测端电压（只读，不改变电芯状态）：OCV(SOC, |I|/Q, 充/放) + I×R，并按模型电压边界钳位。
+        /// 正电流为充电，负电流为放电；horizonSec &gt; 0 时先按 I×t/Q 估算 SOC 变化。
+        /// </summary>
+        public double PredictVoltage(double current, double horizonSec = 0)
+        {
+            double soc = _currentState.SOC;
+            if (horizonSec > 0 && _specs.NominalCapacity > 0)
+                soc = Math.Clamp(soc + current * horizonSec / 3600.0 / _specs.NominalCapacity, 0.0, 1.0);
+
+            double cRate = Math.Abs(current) / Math.Max(1e-9, _specs.NominalCapacity);
+            bool isCharging = current > 0;
+            double ocv = _ocvProfile.GetVoltageFromSOC(soc, cRate, isCharging);
+            double voltage = ocv + current * _specs.InternalResistance;
+            return Math.Max(_specs.MinVoltage, Math.Min(_specs.MaxVoltage, voltage));
+        }
+
         public void SetCellTemperature(double temperature)
         {
             _currentState.Temperature = temperature;

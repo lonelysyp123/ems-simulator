@@ -72,7 +72,8 @@ public class BmsPowerLimitClosureTests
         var midEnv = mid.GetPowerLimitEnvelope();
         Assert.True(midEnv.MaxChargePowerKw > 0);
         Assert.True(midEnv.MaxDischargePowerKw > 0);
-        Assert.True(midEnv.MaxChargePowerKw <= 20.096 * 0.5 + 0.01);
+        // 预测型 SOP 的功率按预测工作电压计算，允许略高于按标称电压换算的标称功率。
+        Assert.True(midEnv.MaxChargePowerKw <= 20.096 * 0.5 * 1.15 + 0.01);
 
         var unlinked = CreateBms(soc: 0.50, linked: false);
         Assert.Equal(BmsPowerLimitEnvelope.Zero, unlinked.GetPowerLimitEnvelope());

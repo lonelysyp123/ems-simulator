@@ -49,6 +49,12 @@ namespace EssSimulator.EssDeviceSimModel
         public List<PackState> PackStates { get; set; } = new(); // 所有模组状态
     }
 
+    /// <summary>候选电流下的簇电压预测。</summary>
+    public readonly record struct ClusterVoltagePrediction(
+        double TotalVoltage,
+        double MaxCellVoltage,
+        double MinCellVoltage);
+
     public class BatteryClusterSimulator
     {
         public readonly ClusterConfiguration _config;
@@ -89,6 +95,40 @@ namespace EssSimulator.EssDeviceSimModel
         // 获取当前簇状态
         public ClusterState GetClusterState() => _currentState;
         public ClusterConfiguration GetConfiguration() => _config;
+
+        /// <summary>
+        /// 按候选簇电流预测簇总电压与最值单体端电压（只读）。
+        /// 逐芯模式遍历全部电芯保留不一致性；等效模式使用代表电芯并按总串数放大。
+        /// </summary>
+        public ClusterVoltagePrediction PredictVoltage(double clusterCurrent, double horizonSec = 0)
+        {
+            if (_currentState.EquivalentCells)
+            {
+                var lead = _packs[0];
+                var cfg = lead.GetPackConfiguration();
+                double cellVoltage = lead.PredictRepresentativeCellVoltage(clusterCurrent, horizonSec);
+                int seriesCells = Math.Max(1, _config.PackCount) * Math.Max(1, cfg.SeriesCount);
+                return new ClusterVoltagePrediction(cellVoltage * seriesCells, cellVoltage, cellVoltage);
+            }
+
+            double totalVoltage = 0;
+            double maxCellVoltage = double.MinValue;
+            double minCellVoltage = double.MaxValue;
+            foreach (var pack in _packs)
+            {
+                var p = pack.PredictVoltage(clusterCurrent, horizonSec);
+                totalVoltage += p.TotalVoltage;
+                if (p.MaxCellVoltage > maxCellVoltage) maxCellVoltage = p.MaxCellVoltage;
+                if (p.MinCellVoltage < minCellVoltage) minCellVoltage = p.MinCellVoltage;
+            }
+
+            if (maxCellVoltage < minCellVoltage)
+            {
+                maxCellVoltage = 0;
+                minCellVoltage = 0;
+            }
+            return new ClusterVoltagePrediction(totalVoltage, maxCellVoltage, minCellVoltage);
+        }
 
         /// <summary>热设簇内全部 Pack SOC，并刷新簇汇总。</summary>
         public void SetSoc(double soc)

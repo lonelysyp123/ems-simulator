@@ -54,6 +54,12 @@ namespace EssSimulator.EssDeviceSimModel
         public List<CellState> CellStates { get; set; } = new(); // 所有电芯状态
     }
 
+    /// <summary>候选电流下的模组电压预测：总电压按各串联段并联电芯平均，最值为全部电芯的最值。</summary>
+    public readonly record struct PackVoltagePrediction(
+        double TotalVoltage,
+        double MaxCellVoltage,
+        double MinCellVoltage);
+
     public class BatteryPackSimulator
     {
         private readonly PackConfiguration _config;
@@ -123,6 +129,49 @@ namespace EssSimulator.EssDeviceSimModel
         // 获取当前模组状态
         public PackState GetPackState() => _currentState;
         public PackConfiguration GetPackConfiguration() => _config;
+
+        /// <summary>
+        /// 按候选模组电流预测全部电芯端电压（只读）。充电为正、放电为负；
+        /// 不扫描温度/老化变化，仅按当前 SOC、倍率偏移与内阻计算。
+        /// </summary>
+        public PackVoltagePrediction PredictVoltage(double packCurrent, double horizonSec = 0)
+        {
+            double parallel = Math.Max(1, _config.ParallelCount);
+            double cellCurrent = packCurrent / parallel;
+            double totalVoltage = 0;
+            double maxCellVoltage = double.MinValue;
+            double minCellVoltage = double.MaxValue;
+
+            foreach (var series in _cells)
+            {
+                if (series.Count == 0)
+                    continue;
+
+                double seriesSum = 0;
+                foreach (var cell in series)
+                {
+                    double v = cell.PredictVoltage(cellCurrent, horizonSec);
+                    seriesSum += v;
+                    if (v > maxCellVoltage) maxCellVoltage = v;
+                    if (v < minCellVoltage) minCellVoltage = v;
+                }
+                totalVoltage += seriesSum / series.Count;
+            }
+
+            if (maxCellVoltage < minCellVoltage)
+            {
+                maxCellVoltage = 0;
+                minCellVoltage = 0;
+            }
+            return new PackVoltagePrediction(totalVoltage, maxCellVoltage, minCellVoltage);
+        }
+
+        /// <summary>等效运算时只预测代表电芯（首串首并）的端电压。</summary>
+        public double PredictRepresentativeCellVoltage(double packCurrent, double horizonSec = 0)
+        {
+            double parallel = Math.Max(1, _config.ParallelCount);
+            return _cells[0][0].PredictVoltage(packCurrent / parallel, horizonSec);
+        }
 
         /// <summary>读取指定串/并位置的电芯状态。返回的是当前对象，下一步更新后会被替换。</summary>
         public CellState GetCellState(int seriesIndex, int parallelIndex)
