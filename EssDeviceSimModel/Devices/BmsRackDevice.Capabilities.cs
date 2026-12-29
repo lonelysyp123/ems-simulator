@@ -4,8 +4,15 @@ namespace EssSimulator.EssDeviceSimModel.Devices
 {
     public sealed partial class BmsRackDevice
     {
-        public BmsPowerLimitEnvelope GetPowerLimitEnvelope() =>
-            BmsPowerLimitEnvelopeEvaluator.Evaluate(_rack);
+        public BmsPowerLimitEnvelope GetPowerLimitEnvelope()
+        {
+            var applied = _appliedLimitSnapshot;
+            var state = _rack.GetRackState();
+            bool blockedNow = state?.IsPcsLinked != true || state.IsFault != 0;
+            if (applied != null && applied.FaultBlocked == blockedNow)
+                return applied.Envelope;
+            return BmsPowerLimitEnvelopeEvaluator.EvaluateSnapshot(_rack, _limitConfig).Envelope;
+        }
 
         public DeviceCapabilityProfile GetCapabilityProfile()
         {

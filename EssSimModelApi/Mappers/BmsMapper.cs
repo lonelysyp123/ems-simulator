@@ -153,7 +153,10 @@ namespace EssSimulator.EssSimModelApi.Mappers
         /// <summary>
         /// 将 BatteryRackSimulator 中每个簇的状态写入 bmsData 的簇测量值和告警状态。
         /// </summary>
-        public static void MapClusters(BatteryRackSimulator rackSim, BatteryManagementSystemData bmsData)
+        public static void MapClusters(
+            BatteryRackSimulator rackSim,
+            BatteryManagementSystemData bmsData,
+            BmsLimitSnapshot? limitSnapshot = null)
         {
             var clusterStates = rackSim.GetRackState().ClusterStates;
             var clusterConfig = rackSim.GetRackConfig().ClusterConfig;
@@ -179,6 +182,13 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 var m = clu.Measurements;
                 m.TotalVoltage    = (float)cs.TotalVoltage;
                 m.TotalOpenCircuitVoltage = (float)cs.TotalOpenCircuitVoltage;
+                var clusterLimit = limitSnapshot != null && i < limitSnapshot.Clusters.Count
+                    ? limitSnapshot.Clusters[i]
+                    : null;
+                m.CachedMaxChargePowerKw = clusterLimit != null ? (float)clusterLimit.MaxChargePowerKw : null;
+                m.CachedMaxDischargePowerKw = clusterLimit != null ? (float)clusterLimit.MaxDischargePowerKw : null;
+                m.CachedMaxChargeCurrentA = clusterLimit != null ? (float)clusterLimit.MaxChargeCurrentA : null;
+                m.CachedMaxDischargeCurrentA = clusterLimit != null ? (float)clusterLimit.MaxDischargeCurrentA : null;
                 m.Current         = (float)cs.TotalCurrent;
                 m.SOC             = (float)cs.AvgPackSOC;
                 m.Power           = (float)cs.TotalVoltage * (float)cs.TotalCurrent;
@@ -252,7 +262,7 @@ namespace EssSimulator.EssSimModelApi.Mappers
                 return;
 
             MapRackToStack(rackState, bmsData, ResolveCellsPerCluster(device.Rack));
-            MapClusters(device.Rack, bmsData);
+            MapClusters(device.Rack, bmsData, device.AppliedLimitSnapshot);
             EvaluateClusters(device.Rack, bmsData);
             var snapshot = ToProtectionSnapshot(bmsData.BatteryStacks[0]);
             BmsRackProtection.ApplyRackFaultSummary(snapshot, rackState);

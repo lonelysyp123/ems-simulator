@@ -8,8 +8,11 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         {
             lock (_setpointLock)
             {
-                _pendingActiveSetpoint = 0;
+                _requestedActivePowerKw = 0;
+                _effectiveActivePowerKw = 0;
                 _pendingReactiveSetpoint = 0;
+                _bmsFaultBlocked = false;
+                _bmsNeedsFreshCommand = false;
                 _rampStopRequested = true;
             }
             _currentState.ActivePower = 0;
@@ -21,7 +24,8 @@ namespace EssSimulator.EssDeviceSimModel.Devices
         /// <summary>仿真步内功率爬坡（替代原后台线程，与主循环时间轴一致）。</summary>
         private void AdvancePowerRamps(TimeSpan timeStep)
         {
-            if (_rampStopRequested || !CanAcceptPowerCommand || IsBlackStartActive)
+            if (_faultTripLatched || _bmsFaultBlocked || _bmsNeedsFreshCommand || _rampStopRequested
+                || !CanAcceptPowerCommand || IsBlackStartActive)
                 return;
 
             if (_rampDelayRemainingSec > 0)
@@ -33,9 +37,11 @@ namespace EssSimulator.EssDeviceSimModel.Devices
             double maxDelta = ComputeRampMaxDelta(timeStep, _activeRampCurve);
             lock (_setpointLock)
             {
-                _loadActivePowerKw = MoveToward(_loadActivePowerKw, _pendingActiveSetpoint, maxDelta);
-                _loadReactivePowerKvar = MoveToward(_loadReactivePowerKvar, _pendingReactiveSetpoint, maxDelta);
                 var (chargeLimitKw, dischargeLimitKw) = GetEffectiveActivePowerLimitsLocked();
+                _effectiveActivePowerKw = ClampActiveToLimits(
+                    _requestedActivePowerKw, chargeLimitKw, dischargeLimitKw);
+                _loadActivePowerKw = MoveToward(_loadActivePowerKw, _effectiveActivePowerKw, maxDelta);
+                _loadReactivePowerKvar = MoveToward(_loadReactivePowerKvar, _pendingReactiveSetpoint, maxDelta);
                 (_loadActivePowerKw, _loadReactivePowerKvar) = ClampPqToCapability(
                     _loadActivePowerKw, _loadReactivePowerKvar, chargeLimitKw, dischargeLimitKw);
             }

@@ -51,10 +51,22 @@ public class ClusterBasicMeasurements
         public float? MaxCellSOC { get; set; } // 最大单体SOC
         public float? MinCellSOC { get; set; } // 最小单体SOC
 
+        /// <summary>BMS 每步限值快照缓存的功率/电流（与 PCS 可执行包络同源）；为空时回退旧 getter 计算。</summary>
+        [System.Runtime.Serialization.IgnoreDataMember]
+        public float? CachedMaxChargePowerKw { get; set; }
+        [System.Runtime.Serialization.IgnoreDataMember]
+        public float? CachedMaxDischargePowerKw { get; set; }
+        [System.Runtime.Serialization.IgnoreDataMember]
+        public float? CachedMaxChargeCurrentA { get; set; }
+        [System.Runtime.Serialization.IgnoreDataMember]
+        public float? CachedMaxDischargeCurrentA { get; set; }
+
         public float? MaxChargePower // 最大允许充电功率
         { 
             get
             {
+                if (CachedMaxChargePowerKw.HasValue)
+                    return CachedMaxChargePowerKw.Value;
                 if (!SOC.HasValue) return null;
                 float basePower = Math.Max(0f, NominalEnergyKWh) * Math.Max(0f, MaxCRate);
                 float? limitVoltage = MaxCellOpenCircuitVoltage is > 0 ? MaxCellOpenCircuitVoltage : MaxCellVoltage;
@@ -68,6 +80,8 @@ public class ClusterBasicMeasurements
         { 
             get
             {
+                if (CachedMaxDischargePowerKw.HasValue)
+                    return CachedMaxDischargePowerKw.Value;
                 if (!SOC.HasValue) return null;
                 float basePower = Math.Max(0f, NominalEnergyKWh) * Math.Max(0f, MaxCRate);
                 float? limitVoltage = MinCellOpenCircuitVoltage is > 0 ? MinCellOpenCircuitVoltage : MinCellVoltage;
@@ -81,6 +95,8 @@ public class ClusterBasicMeasurements
         { 
             get
             {
+                if (CachedMaxChargeCurrentA.HasValue)
+                    return CachedMaxChargeCurrentA.Value;
                 // 用平衡总电压换算，避免充电电流抬高端电压后反向压低“最大充电电流”的代数振荡。
                 float? voltage = TotalOpenCircuitVoltage is > 0 ? TotalOpenCircuitVoltage : TotalVoltage;
                 if (MaxChargePower.HasValue && voltage.HasValue && voltage.Value > 0)
@@ -98,6 +114,8 @@ public class ClusterBasicMeasurements
         { 
             get
             {
+                if (CachedMaxDischargeCurrentA.HasValue)
+                    return CachedMaxDischargeCurrentA.Value;
                 float? voltage = TotalOpenCircuitVoltage is > 0 ? TotalOpenCircuitVoltage : TotalVoltage;
                 if (MaxDischargePower.HasValue && voltage.HasValue && voltage.Value > 0)
                 {
