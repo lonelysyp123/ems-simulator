@@ -20,8 +20,7 @@ namespace EssSimulator.Web.Topology
                 var bus = FindProtectedBus(project, sts);
                 if (bus == null) continue;
                 result.ProtectedBusIds.Add(bus.Id);
-                var neighbors = DirectNeighbors(project, bus.Id);
-                foreach (var asset in neighbors)
+                foreach (var (asset, _) in ProtectedBusAssets(project, bus, sts))
                 {
                     if (asset.TemplateId == "load") result.LoadIds.Add(asset.Id);
                     else if (asset.TemplateId == "pcs") result.PcsIds.Add(asset.Id);
@@ -34,23 +33,34 @@ namespace EssSimulator.Web.Topology
             // 直连 STS 输出端口的单台 load（旧受保护负载接法）也必须从站级 Load 中剔除。
             foreach (var sts in project.Nodes.Where(n => n.TemplateId == TopologyTemplates.StsId))
             {
-                foreach (var portId in TopologyStsConnections.OutputPortIds)
-                {
-                    var target = NeighborOnPort(project, sts.Id, portId);
-                    if (target?.TemplateId == "load") result.LoadIds.Add(target.Id);
-                }
+                var target = ResolveOutputEndpoint(project, sts);
+                if (target?.TemplateId == "load") result.LoadIds.Add(target.Id);
             }
             return result;
         }
 
         internal static TopologyNode? FindProtectedBus(TopologyProject project, TopologyNode sts)
         {
-            foreach (var portId in TopologyStsConnections.OutputPortIds)
-            {
-                var target = NeighborOnPort(project, sts.Id, portId);
-                if (target?.TemplateId == "ac_bus") return target;
-            }
-            return null;
+            var target = ResolveOutputEndpoint(project, sts);
+            return target?.TemplateId == "ac_bus" ? target : null;
+        }
+
+        internal static TopologyNode? FindOutputBreaker(TopologyProject project, TopologyNode sts)
+        {
+            var target = NeighborOnPort(project, sts.Id, "out_a");
+            return target?.TemplateId == "ac_breaker" ? target : null;
+        }
+
+        internal static TopologyNode? ResolveOutputEndpoint(TopologyProject project, TopologyNode sts)
+        {
+            var target = NeighborOnPort(project, sts.Id, "out_a");
+            if (target?.TemplateId != "ac_breaker") return target;
+            if (!TopologyStsConnections.IsClosedAcBreaker(target)) return null;
+            return TopologyStsConnections.TryResolveBreakerGroupTarget(
+                    project, sts.Id,
+                    TopologyStsConnections.OutputPortIds,
+                    target, out var endpoint, out _, out _)
+                ? endpoint : null;
         }
 
         internal static StsProtectedOutputNetworkConfig? Build(
@@ -62,7 +72,7 @@ namespace EssSimulator.Web.Topology
             var bus = FindProtectedBus(project, sts);
             if (bus == null)
             {
-                var directLoad = NeighborOnPort(project, sts.Id, "out_a");
+                var directLoad = ResolveOutputEndpoint(project, sts);
                 if (directLoad?.TemplateId != "load") return null;
                 return new StsProtectedOutputNetworkConfig
                 {
@@ -87,7 +97,9 @@ namespace EssSimulator.Web.Topology
                 Name = DisplayName(bus, "受保护输出母线"),
                 AutoBalanceStorageInGridMode = true
             };
-            var neighbors = DirectNeighbors(project, bus.Id)
+            var neighbors = ProtectedBusAssets(project, bus, sts)
+                .Where(x => x.Active)
+                .Select(x => x.Node)
                 .OrderBy(n => n.Y).ThenBy(n => n.X).ThenBy(n => n.Id, StringComparer.Ordinal)
                 .ToList();
             int assetIndex = 0;
@@ -166,6 +178,33 @@ namespace EssSimulator.Web.Topology
                 }
             }
             return config;
+        }
+
+        /// <summary>
+        /// 保护母线的直接支路及经下侧三相馈线断路器连接的支路。分闸馈线仍纳入排除站级发电集合，但 Active=false 不参与运行。
+        /// </summary>
+        private static List<(TopologyNode Node, bool Active)> ProtectedBusAssets(
+            TopologyProject project, TopologyNode bus, TopologyNode sts)
+        {
+            var result = new List<(TopologyNode, bool)>();
+            var outputBreaker = FindOutputBreaker(project, sts);
+            foreach (var neighbor in DirectNeighbors(project, bus.Id))
+            {
+                if (neighbor.TemplateId != "ac_breaker")
+                {
+                    result.Add((neighbor, true));
+                    continue;
+                }
+                if (outputBreaker != null && neighbor.Id == outputBreaker.Id)
+                    continue;
+                if (!TopologyStsConnections.TryResolveBreakerGroupTarget(
+                        project, bus.Id, new[] { "a2", "b2", "c2" }, neighbor,
+                        out var fed, out _, out _) || fed == null)
+                    continue;
+                if (result.All(x => x.Item1.Id != fed.Id))
+                    result.Add((fed, TopologyStsConnections.IsClosedAcBreaker(neighbor)));
+            }
+            return result;
         }
 
         private static TopologyNode? NeighborOnPort(TopologyProject project, string nodeId, string portId)

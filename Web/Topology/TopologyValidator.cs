@@ -522,6 +522,23 @@ namespace EssSimulator.Web.Topology
                 connectedBusIds.Add(other.Id);
             }
 
+            if (connectedPhasePorts.Count == 0)
+            {
+                foreach (var breaker in TopologyStsConnections.DirectNeighbors(project, node.Id)
+                             .Where(n => n.TemplateId == "ac_breaker"
+                                 && TopologyStsConnections.IsClosedAcBreaker(n)))
+                {
+                    if (!TopologyStsConnections.TryResolveBreakerGroupTarget(
+                            project, node.Id, new[] { "ac_a", "ac_b", "ac_c" }, breaker,
+                            out var switchedBus, out _, out _)
+                        || switchedBus?.TemplateId != "ac_bus")
+                        continue;
+                    connectedPhasePorts.UnionWith(new[] { "ac_a", "ac_b", "ac_c" });
+                    connectedBusIds.Add(switchedBus.Id);
+                    break;
+                }
+            }
+
             bool allPhases = connectedPhasePorts.Count == 3;
             bool sameBus = connectedBusIds.Count == 1;
             bool station35 = sameBus
