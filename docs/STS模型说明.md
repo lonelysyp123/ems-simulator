@@ -110,7 +110,7 @@
 
 这里用两条 690 V 单元母线仅说明配置结构。柴发孤岛联动时，A 源应配置为 `BUS_35_MAINS`、B 源为 `BUS_35` 并使用 `mv-35k` 电压档案，示例见 [孤岛负荷设计方案](./孤岛负荷设计方案.md)。既有 690 V 两条母线配置仍可用于单元级验证，不代表柴发＋储能联合构网已完成。
 
-`EnergyStorageSystem` 初始化时创建支路和设备。A 路 `CanAcceptLoad` 由集成层按市电可接载处理为真；B 路默认恒为假，必须由 B 区控制器的进程内回调 `RegisterStsSourceBAcceptance(branchId, Func<bool>)` 提供实时许可，未注册或传 `null` 撤销时 STS 不会切到 B。若工程配置了柴油机且 `SourceBBusId=BUS_35`，初始化会自动注册“柴发已 Islanded+IslandGridForming 且加入该受保护负荷后容量足够”的 B 许可；可用同一 `RegisterStsSourceBAcceptance` 覆盖。该许可没有 HTTP/Modbus 可写点，避免把真实容量判断替换成人工布尔值。
+`EnergyStorageSystem` 初始化时创建支路和设备。普通 A 路 `CanAcceptLoad` 由集成层按分区可接载处理为真；普通 B 路默认恒为假，必须由 B 区控制器的进程内回调 `RegisterStsSourceBAcceptance(branchId, Func<bool>)` 提供实时许可，未注册或传 `null` 撤销时 STS 不会切到 B。若工程配置了站用柴油机且 `SourceBBusId=BUS_35`，初始化会自动注册“柴发已 Islanded+IslandGridForming 且加入该支路净需求后容量足够”的 B 许可；可用 `RegisterStsSourceBAcceptance` 覆盖。直连 STS A 的柴油机使用专用 `BUS_35_MAINS` 分区，自动注册对应的 A 许可，可用 `RegisterStsSourceAAcceptance` 覆盖。许可没有 HTTP/Modbus 可写点，避免把真实容量判断替换成人工布尔值。
 
 本地接口：
 
@@ -140,14 +140,14 @@ esscmd sts <id> retransfer on|off
 
 ## 7. 组态接入
 
-组态编辑「开关」分类提供 `sts`「静态转换开关（STS）」图元，具备 9 个可连线端子：上侧左组 `a_in_a/b/c` 为 A 路三相输入，上侧右组 `b_in_a/b/c` 为 B 路三相输入，下侧 `out_a/b/c` 为受保护负载三相输出。A/B 输入连线到 35 kV/690 V 实际交流母线的下侧端子，输入不限制电源模板类型，但运行时母线必须由实际合格电源建压。输出可直接连一台 `load` 的顶部三相端子，也可接到一台**专用受保护输出母线** `ac_bus` 的上侧，由该母线带负荷、储能 `pcs`、旧式 `pv_unit` 或经专用箱变换算的现代 `pvu/pv_pcs/pv_array`。端口接线优先于旧属性表：
+组态编辑「开关」分类提供 `sts`「静态转换开关（STS）」图元，具备 9 个可连线端子：上侧左组 `a_in_a/b/c` 为 A 路三相输入，上侧右组 `b_in_a/b/c` 为 B 路三相输入，下侧 `out_a/b/c` 为受保护负载三相输出。A/B 输入可连线到 35 kV/690 V 实际交流母线下侧端子；35 kV STS 的 A 或 B 输入也可按相对应直连一台 35 kV 柴发（A 路映射专用 `BUS_35_MAINS`，B 路映射 `BUS_35`）。输出可直接连一台 `load` 的顶部三相端子，也可接到一台**专用受保护输出母线** `ac_bus` 的上侧，由该母线带负荷、储能 `pcs`、旧式 `pv_unit` 或经专用箱变换算的现代 `pvu/pv_pcs/pv_array`。端口接线优先于旧属性表：
 
 - `voltageProfileId`：四档档案；当前径向网络只映射到 35 kV 站用母线和 690 V 单元母线，选 380 V/10 kV 会在保存时被拒绝；
-- 端口接线模式下 `sourceABusId` / `sourceBBusId` 从实际输入母线解析。输出直连 `load` 时，该负载有功 `activePowerKw ≤ 0` 转成非负消耗功率；输出接专用保护母线时，该母线只能由本 STS 三相输出供电，下游可同时接负载、储能 PCS、光伏；PCS/PV/负载分别成为受保护输出网络资产，运行时真实计算净功率、储能 SOC、PV 出力与未供电，不再只是个静态 P/Q 合计。所有输出侧资产自动从站用基础 Load/PvUnits/EssUnits 剔除，避免双重计量；专用保护母线不会注册为站用径向母线。35 kV A 路接站用母线时等值映射为 `BUS_35_MAINS`；B 路既可从站用母线映射实际 `BUS_35`，也可由一台 35 kV 柴发按 `ac_a→b_in_a / ac_b→b_in_b / ac_c→b_in_c` 直连，运行时同样映射为 `BUS_35` 并使用柴发孤岛 B 路许可；
+- 端口接线模式下 `sourceABusId` / `sourceBBusId` 从实际输入母线解析。输出直连 `load` 时，该负载有功 `activePowerKw ≤ 0` 转成非负消耗功率；输出接专用保护母线时，该母线只能由本 STS 三相输出供电，下游可同时接负载、储能 PCS、光伏；PCS/PV/负载分别成为受保护输出网络资产，运行时真实计算净功率、储能 SOC、PV 出力与未供电，不再只是个静态 P/Q 合计。所有输出侧资产自动从站用基础 Load/PvUnits/EssUnits 剔除，避免双重计量；专用保护母线不会注册为站用径向母线。35 kV A 路接站用母线时等值映射为 `BUS_35_MAINS`；A 路直连柴发时由该柴发独占建压 `BUS_35_MAINS`；B 路既可从站用母线映射实际 `BUS_35`，也可由一台 35 kV 柴发按 `ac_a→b_in_a / ac_b→b_in_b / ac_c→b_in_c` 直连，运行时映射为 `BUS_35` 并使用对应侧的柴油机容量许可；
 - 未使用任何 STS 端口的旧工程继续兼容属性表：`sourceABusId` / `sourceBBusId` 通过 `POST /api/topology/bus-options` 选择已映射母线，两路必须不同且电压匹配档案；`protectedLoadActivePowerKw/Kvar` 仍作为内置受保护负载；
 - 两种模式均支持额定电流、额定导通损耗、A/B 首选、自动切换/回切和延时。
 
-保存和生成运行时 overlay 时都会调用 `ValidateStsNodes`，错误码包括 `STS_VOLTAGE_PROFILE`、`STS_CONFIG_INVALID`、`STS_LOAD_INVALID`、`STS_SOURCE_MISSING/SAME`、`STS_SOURCE_A_UNSUPPORTED`、`STS_SOURCE_B_UNSUPPORTED`、`STS_SOURCE_VOLTAGE_MISMATCH`，以及端口模式专用的 `STS_PORT_INCOMPLETE`、`STS_PORT_BUS`、`STS_PORT_LOAD`、`STS_OUTPUT_BUS_SHARED`、`STS_OUTPUT_ASSET_VOLTAGE_MISMATCH`、`STS_OUTPUT_ASSET_CONFIG_INVALID`、`STS_OUTPUT_ASSET_INCOMPLETE`、`STS_OUTPUT_ASSET_INVALID`、`STS_OUTPUT_ASSET_UNSUPPORTED`、`STS_LOAD_EXTRA_CONNECTION`、`STS_LOAD_VOLTAGE_MISMATCH`。只要 STS 任一端口已接线，就要求 A 路三相接到同一台母线，B 路三相接到同一台母线或同一台 35 kV 柴发，输出三相接到同一台 `load` 或同一台专用保护母线；保护母线上的负载、储能 PCS、光伏资产须三相齐接、同相且电压匹配，不能混接不允许的电源/母联/表计；部分接线、错相或下游再并到其他母线都会在保存时拒绝。合法节点按画布 Y/X/Id 排序生成 `sts1/sts2/...`，写入 `TopologyRuntimeOverlay.StsBranches`，工程模式启动时替换 `SimulatorConfig.StsBranches`；带 `OutputNetwork` 的支路创建真实的受保护输出网络平衡器，其余旧支路保持静态负载行为。未放置 STS 的工程 overlay 中该数组为空，不影响原行为。
+保存和生成运行时 overlay 时都会调用 `ValidateStsNodes`，错误码包括 `STS_VOLTAGE_PROFILE`、`STS_CONFIG_INVALID`、`STS_LOAD_INVALID`、`STS_SOURCE_MISSING/SAME`、`STS_SOURCE_A_UNSUPPORTED`、`STS_SOURCE_B_UNSUPPORTED`、`STS_SOURCE_VOLTAGE_MISMATCH`，以及端口模式专用的 `STS_PORT_INCOMPLETE`、`STS_PORT_BUS`、`STS_PORT_LOAD`、`STS_OUTPUT_BUS_SHARED`、`STS_OUTPUT_ASSET_VOLTAGE_MISMATCH`、`STS_OUTPUT_ASSET_CONFIG_INVALID`、`STS_OUTPUT_ASSET_INCOMPLETE`、`STS_OUTPUT_ASSET_INVALID`、`STS_OUTPUT_ASSET_UNSUPPORTED`、`STS_LOAD_EXTRA_CONNECTION`、`STS_LOAD_VOLTAGE_MISMATCH`。只要 STS 任一端口已接线，就要求 A/B 各路三相分别接到同一台母线，或其中一路对应直连同一台 35 kV 柴发，输出三相接到同一台 `load` 或同一台专用保护母线；保护母线上的负载、储能 PCS、光伏资产须三相齐接、同相且电压匹配，不能混接不允许的电源/母联/表计；部分接线、错相或下游再并到其他母线都会在保存时拒绝。合法节点按画布 Y/X/Id 排序生成 `sts1/sts2/...`，写入 `TopologyRuntimeOverlay.StsBranches`，工程模式启动时替换 `SimulatorConfig.StsBranches`；带 `OutputNetwork` 的支路创建真实的受保护输出网络平衡器，其余旧支路保持静态负载行为。未放置 STS 的工程 overlay 中该数组为空，不影响原行为。
 
 ## 8. 当前未实现
 

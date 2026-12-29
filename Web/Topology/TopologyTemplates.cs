@@ -737,7 +737,7 @@ namespace EssSimulator.Web.Topology
             Id = DieselGeneratorId,
             Name = "柴发机组（35 kV 并网）",
             Category = "电源",
-            Description = "单台 35 kV 柴发，AC 三相出口接站用 35 kV 母线的非电源侧（下侧 A'/B'/C'）端子，或按相直连 35 kV STS 的 B 路输入。默认并网 PQ 发电；启用失电转孤岛后可在主断隔离时建立 V/f 带载，不自动启机。工程最多放置一台。",
+            Description = "单台 35 kV 柴发，AC 三相出口接站用 35 kV 母线的非电源侧（下侧 A'/B'/C'）端子，或按相直连 35 kV STS 的 A 路（a_in_a/b/c）或 B 路（b_in_a/b/c）。直连 A 路时独占 BUS_35_MAINS 电源分区，不注入站用 BUS_35；直连 B 路仍映射 BUS_35。工程最多放置一台。",
             IsVoltageSource = false,
             Ports =
             {
@@ -748,7 +748,7 @@ namespace EssSimulator.Web.Topology
             Parameters =
             {
                 new() { Key = "name", Label = "名称", Type = "string" },
-                new() { Key = "acNominalLineVoltageV", Label = "额定交流线电压", Type = "number", Unit = "V", Min = 100, Description = "首版只支持 35 kV 电压等级：接站用 BUS_35 或 35 kV STS B 路输入，默认 35000 V" },
+                new() { Key = "acNominalLineVoltageV", Label = "额定交流线电压", Type = "number", Unit = "V", Min = 100, Description = "首版只支持 35 kV 电压等级：接站用 BUS_35 或 35 kV STS A/B 路输入，默认 35000 V" },
                 new() { Key = "frequencyNominalHz", Label = "额定频率", Type = "number", Unit = "Hz", Min = 40, Max = 65 },
                 new() { Key = "ratedPowerKw", Label = "额定有功功率", Type = "number", Unit = "kW", Min = 1 },
                 new() { Key = "ratedPowerFactor", Label = "额定功率因数", Type = "number", Min = 0.1, Max = 1, Description = "决定视在容量 Sn = 额定有功 / 功率因数" },

@@ -99,7 +99,7 @@ namespace EssSimulator.Web.Topology
             {
                 try
                 {
-                    overlay.DieselGenerator = BuildDieselGeneratorConfig(dieselNodes[0]);
+                    overlay.DieselGenerator = BuildDieselGeneratorConfig(project, dieselNodes[0]);
                     _ = new EssSimulator.EssDeviceSimModel.Devices.DieselGeneratorDevice("dg1", overlay.DieselGenerator);
                 }
                 catch (ArgumentException ex)
@@ -629,7 +629,7 @@ namespace EssSimulator.Web.Topology
         }
 
         /// <summary>组态「柴发机组」参数 → 运行时配置；缺失参数使用模型默认值。</summary>
-        internal static DieselGeneratorConfig BuildDieselGeneratorConfig(TopologyNode node)
+        internal static DieselGeneratorConfig BuildDieselGeneratorConfig(TopologyProject project, TopologyNode node)
         {
             var d = new DieselGeneratorConfig();
             var p = node.Parameters;
@@ -640,6 +640,9 @@ namespace EssSimulator.Web.Topology
             return new DieselGeneratorConfig
             {
                 Name = name,
+                HostBusId = TopologyStsConnections.FindDirectStsInput(project, node) is { Source: StsSourceId.A }
+                    ? RuntimeBusIds.Station35Mains
+                    : RuntimeBusIds.Station35,
                 AcNominalLineVoltageV = TopologyParamHelper.GetDouble(p, "acNominalLineVoltageV", d.AcNominalLineVoltageV),
                 FrequencyNominalHz = TopologyParamHelper.GetDouble(p, "frequencyNominalHz", d.FrequencyNominalHz),
                 RatedPowerKw = TopologyParamHelper.GetDouble(p, "ratedPowerKw", d.RatedPowerKw),

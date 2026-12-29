@@ -14,6 +14,7 @@ namespace EssSimulator.Web.Topology
         string LoadLabel);
 
     internal sealed record StsPortConnectionError(string Code, string Message);
+    internal sealed record DieselDirectStsInput(TopologyNode Sts, StsSourceId Source);
 
     /// <summary>
     /// STS 可连线端口与运行时 A/B 母线、受保护负载之间的适配。
@@ -76,16 +77,27 @@ namespace EssSimulator.Web.Topology
         }
 
         /// <summary>
-        /// 柴发 ac_a/ac_b/ac_c 分别直连同一台 STS 的 b_in_a/b_in_b/b_in_c 时返回该 STS；否则返回 null。
-        /// 直连仍映射到运行时 BUS_35（B 路孤岛母线），不要求再经过一台物理组态母线。
+        /// 柴发 ac_a/ac_b/ac_c 分别直连同一台 STS 的 A 路或 B 路三相输入时返回该 STS 与侧别。
+        /// A 路直连映射到 BUS_35_MAINS 专用电源分区；B 路直连映射 BUS_35，均不要求物理站用母线。
         /// </summary>
-        public static TopologyNode? FindDirectStsBInput(TopologyProject project, TopologyNode diesel)
+        public static DieselDirectStsInput? FindDirectStsInput(TopologyProject project, TopologyNode diesel)
+        {
+            var a = FindOnSideCore(project, diesel, "a_in_");
+            if (a != null) return new DieselDirectStsInput(a, StsSourceId.A);
+            var b = FindOnSideCore(project, diesel, "b_in_");
+            return b == null ? null : new DieselDirectStsInput(b, StsSourceId.B);
+        }
+
+        public static TopologyNode? FindDirectStsBInput(TopologyProject project, TopologyNode diesel) =>
+            FindDirectStsInput(project, diesel) is { Source: StsSourceId.B } direct ? direct.Sts : null;
+
+        private static TopologyNode? FindOnSideCore(TopologyProject project, TopologyNode diesel, string prefix)
         {
             var phasePairs = new[]
             {
-                (DieselPort: "ac_a", StsPort: "b_in_a"),
-                (DieselPort: "ac_b", StsPort: "b_in_b"),
-                (DieselPort: "ac_c", StsPort: "b_in_c")
+                (DieselPort: "ac_a", StsPort: prefix + "a"),
+                (DieselPort: "ac_b", StsPort: prefix + "b"),
+                (DieselPort: "ac_c", StsPort: prefix + "c")
             };
             TopologyNode? target = null;
             foreach (var (dieselPort, stsPort) in phasePairs)
@@ -131,15 +143,34 @@ namespace EssSimulator.Web.Topology
             if (!StsVoltageProfileCatalog.TryGet(profileId, out var profile))
                 return new StsPortConnectionError("STS_VOLTAGE_PROFILE", $"电压档案无效：{profileId}");
 
-            var a = ResolveInputGroup(project, sts, SourceAPortIds, "A", allowDiesel: false, out var aError);
+            var a = ResolveInputGroup(project, sts, SourceAPortIds, "A", allowDiesel: true, out var aError);
             if (aError != null) return aError;
             var b = ResolveInputGroup(project, sts, SourceBPortIds, "B", allowDiesel: true, out var bError);
             if (bError != null) return bError;
 
             var mapping = TopologyElectricalMapper.Map(project);
-            if (!mapping.BusRuntimeIds.TryGetValue(a!.Id, out var aRaw))
-                return new StsPortConnectionError("STS_SOURCE_A_UNSUPPORTED",
-                    $"A 路母线「{BusLabel(a)}」未映射到当前径向网络运行时母线");
+            string aRuntime;
+            double aV;
+            if (a!.TemplateId == TopologyTemplates.DieselGeneratorId)
+            {
+                if (profile.Id != StsVoltageProfileCatalog.Mv35kId)
+                    return new StsPortConnectionError("STS_SOURCE_A_UNSUPPORTED",
+                        $"A 路直连柴发仅适用于 35 kV STS，当前档案为 {profile.DisplayName}");
+                aRuntime = RuntimeBusIds.Station35Mains;
+                aV = TopologyParamHelper.GetDouble(a.Parameters, "acNominalLineVoltageV", 0);
+            }
+            else
+            {
+                if (!mapping.BusRuntimeIds.TryGetValue(a.Id, out var aRaw))
+                    return new StsPortConnectionError("STS_SOURCE_A_UNSUPPORTED",
+                        $"A 路母线「{BusLabel(a)}」未映射到当前径向网络运行时母线");
+                // 35 kV 站用母线接到 A 路时代表市电检测等值侧；直连柴发则直接独占 Mains 分区。
+                aRuntime = profile.Id == StsVoltageProfileCatalog.Mv35kId
+                    && string.Equals(aRaw, RuntimeBusIds.Station35, StringComparison.Ordinal)
+                    ? RuntimeBusIds.Station35Mains
+                    : aRaw;
+                aV = BusNominal(a);
+            }
             string bRaw;
             if (b!.TemplateId == TopologyTemplates.DieselGeneratorId)
             {
@@ -154,18 +185,11 @@ namespace EssSimulator.Web.Topology
                     $"B 路母线「{BusLabel(b)}」未映射到当前径向网络运行时母线");
             }
 
-            // 35 kV 站用母线在物理组态中只有一台；A 路端口接到它时代表市电检测等值侧，
-            // 运行时映射为 BUS_35_MAINS；B 路仍是实际 BUS_35。两路都接到站用母线也由端口组区分。
-            string aRuntime = profile.Id == StsVoltageProfileCatalog.Mv35kId
-                && string.Equals(aRaw, RuntimeBusIds.Station35, StringComparison.Ordinal)
-                ? RuntimeBusIds.Station35Mains
-                : aRaw;
             string bRuntime = bRaw;
 
             if (string.Equals(aRuntime, bRuntime, StringComparison.Ordinal))
                 return new StsPortConnectionError("STS_SOURCE_SAME", "A/B 两路输入不能是同一路母线");
 
-            double aV = BusNominal(a);
             double bV = b.TemplateId == TopologyTemplates.DieselGeneratorId
                 ? TopologyParamHelper.GetDouble(b.Parameters, "acNominalLineVoltageV", 0)
                 : BusNominal(b);

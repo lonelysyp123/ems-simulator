@@ -193,7 +193,7 @@
                 {{ fmtKw(d.ratedPowerKw) }} · 35 kV 并网
               </text>
               <text :x="d.x - (d.w || 168) / 2 + 12" :y="d.y + 64" class="value-text diesel-text">
-                {{ d.directToSts ? `直连 STS B · ${dieselStatusText()}` : dieselStatusText() }}
+                {{ d.directToSts ? `直连 STS ${d.directStsInput || 'B'} · ${dieselStatusText()}` : dieselStatusText() }}
               </text>
             </g>
 
