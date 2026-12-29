@@ -133,7 +133,7 @@ namespace EssSimulator.Web.Topology
             Id = "ac_breaker",
             Name = "三相断路器",
             Category = "开关",
-            Description = "三相开关模型：上方 A/B/C 三个拐角，下方 A/B/C 三个拐角，中间为联动开关。可串联在电网与母线、母线与设备之间。",
+            Description = "三相开关模型：上方 A/B/C 三个拐角，下方 A/B/C 三个拐角，中间为联动开关。可串联在电网与母线、母线与设备、电源与STS输入、STS输出与受保护母线之间；受保护母线下侧馈线断路器分闸时下游支路不投入。",
             IsVoltageSource = false,
             Ports =
             {
@@ -385,7 +385,7 @@ namespace EssSimulator.Web.Topology
             Id = StsId,
             Name = "静态转换开关（STS）",
             Category = "开关",
-            Description = "两路交流输入择一对受保护输出供电，先断后合。A/B 只是两个输入位置，不固定电源类型；每路可接同档交流母线，或按相直连一台 35 kV 柴发。底部三相端子可直接接受保护负载，也可接一台专用保护母线，再带负载、光伏和储能。旧工程未接 STS 端口线时，仍兼容在属性中填写 A/B 母线 Id 和内置受保护负载参数。",
+            Description = "两路交流输入择一对受保护输出供电，先断后合。A/B 不固定电源类型，可接同档母线或按相直连 35 kV 柴发，也可经一台合闸三相断路器串联。底部输出可接保护负载或专用保护母线；保护母线经馈线断路器分闸的支路应用时不投入。旧工程未接 STS 端口线时，仍兼容在属性中填写 A/B 母线 Id 和内置受保护负载参数。",
             IsVoltageSource = false,
             Ports =
             {
