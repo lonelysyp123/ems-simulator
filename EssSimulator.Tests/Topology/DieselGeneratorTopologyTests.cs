@@ -1,3 +1,4 @@
+using EssSimulator.EssDeviceSimModel.Model;
 using EssSimulator.Web.Topology;
 
 namespace EssSimulator.Tests.Topology;
@@ -161,5 +162,102 @@ public class DieselGeneratorTopologyTests
         var validation = TopologyValidator.ValidateProjectForSave(project);
         Assert.False(validation.Ok);
         Assert.Equal("DIESEL_CONFIG_INVALID", validation.Code);
+    }
+
+    [Fact]
+    public void DieselRatedVoltageMismatch_IsRejectedEvenWhenBusNominalIsMissing()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var bus35 = project.Nodes.Single(n => n.TemplateId == "ac_bus"
+            && TopologyParamHelper.GetDouble(n.Parameters, "nominalVoltage", 0) == 35000);
+        // 新拖入的母线可能尚未推导 nominalVoltage；不能因此放过 690 V 柴发接到 35 kV 网络。
+        bus35.Parameters["nominalVoltage"] = 0d;
+        AddDiesel(project, bus35, voltage: 690);
+
+        var validation = TopologyValidator.ValidateProjectForSave(project);
+
+        Assert.False(validation.Ok);
+        Assert.Equal("DIESEL_BUS_MISMATCH", validation.Code);
+        Assert.Contains(bus35.Id, validation.ProblemNodeIds);
+    }
+
+    [Fact]
+    public void DieselFrequencyMismatch_IsRejectedAndWithinSyncTolerancePasses()
+    {
+        var mismatch = TopologyScaffold.BuildRadial(1);
+        var busMismatch = mismatch.Nodes.Single(n => n.TemplateId == "ac_bus"
+            && TopologyParamHelper.GetDouble(n.Parameters, "nominalVoltage", 0) == 35000);
+        var mismatchDiesel = AddDiesel(mismatch, busMismatch);
+        mismatchDiesel.Parameters["frequencyNominalHz"] = 60d;
+
+        var rejected = TopologyValidator.ValidateProjectForSave(mismatch);
+
+        Assert.False(rejected.Ok);
+        Assert.Equal("DIESEL_FREQUENCY_MISMATCH", rejected.Code);
+        Assert.Contains(mismatchDiesel.Id, rejected.ProblemNodeIds);
+
+        var matching = TopologyScaffold.BuildRadial(1);
+        var busMatching = matching.Nodes.Single(n => n.TemplateId == "ac_bus"
+            && TopologyParamHelper.GetDouble(n.Parameters, "nominalVoltage", 0) == 35000);
+        var matchingDiesel = AddDiesel(matching, busMatching);
+        // 默认同期频率容差 0.2 Hz；49.9 Hz 的机组可以同期并网。
+        matchingDiesel.Parameters["frequencyNominalHz"] = 49.9d;
+
+        var accepted = TopologyValidator.ValidateProjectForSave(matching);
+
+        Assert.True(accepted.Ok, accepted.Code + ": " + accepted.Message);
+    }
+
+    [Fact]
+    public void DieselOnSecondStationSection_ReportsUnsupportedSectionInsteadOfGenericWiringError()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var busHv = project.Nodes.Single(n => n.TemplateId == "ac_bus"
+            && TopologyParamHelper.GetDouble(n.Parameters, "nominalVoltage", 0) == 220000);
+        var secondTransformer = new TopologyNode
+        {
+            Id = "second-station-transformer",
+            TemplateId = "transformer",
+            Label = "第二台站用主变",
+            X = 700,
+            Y = 420
+        };
+        foreach (var kv in TopologyTemplates.Get("transformer")!.DefaultParameters)
+            secondTransformer.Parameters[kv.Key] = kv.Value;
+        secondTransformer.Parameters["primaryVoltage"] = 220000d;
+        secondTransformer.Parameters["secondaryVoltage"] = 35000d;
+        project.Nodes.Add(secondTransformer);
+        var secondBus = new TopologyNode
+        {
+            Id = "second-35k-section",
+            TemplateId = "ac_bus",
+            Label = "35kV 第二分段",
+            X = 650,
+            Y = 580
+        };
+        foreach (var kv in TopologyTemplates.Get("ac_bus")!.DefaultParameters)
+            secondBus.Parameters[kv.Key] = kv.Value;
+        secondBus.Parameters["nominalVoltage"] = 35000d;
+        project.Nodes.Add(secondBus);
+        project.Edges.Add(new TopologyEdge
+        {
+            Id = "second-xfmr-primary", FromNodeId = busHv.Id, FromPortId = "a2",
+            ToNodeId = secondTransformer.Id, ToPortId = "pri_a"
+        });
+        project.Edges.Add(new TopologyEdge
+        {
+            Id = "second-xfmr-secondary", FromNodeId = secondTransformer.Id, FromPortId = "sec_a",
+            ToNodeId = secondBus.Id, ToPortId = "a"
+        });
+        var diesel = AddDiesel(project, secondBus);
+
+        var mapping = TopologyElectricalMapper.Map(project);
+        Assert.Equal(RuntimeBusIds.StationSection(1), mapping.BusRuntimeIds[secondBus.Id]);
+        var validation = TopologyValidator.ValidateDieselGeneratorNodes(project);
+
+        Assert.NotNull(validation);
+        Assert.False(validation!.Ok);
+        Assert.Equal("DIESEL_SECTION_UNSUPPORTED", validation.Code);
+        Assert.Contains(diesel.Id, validation.ProblemNodeIds);
     }
 }
