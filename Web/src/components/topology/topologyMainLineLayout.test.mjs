@@ -1516,3 +1516,34 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
     assert.equal(opened.stses[0].protectedLoadLabel, '关键负荷保护母线 · 1 台负载')
   })
 })
+
+describe('buildTopologyMainLineLayout direct STS PV endpoint', () => {
+  it('folds a pv_unit wired directly to the STS output into the STS card', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+      { ...node('bus35', 'ac_bus', '35kV 电源母线', 120, { nominalVoltage: 35000 }), y: 120 },
+      {
+        ...node('sts1', 'sts', '直连光伏STS', 700, {
+          name: '直连光伏STS', voltageProfileId: 'mv-35k', protectedLoadActivePowerKw: 999
+        }),
+        y: 420
+      },
+      { ...node('pv1', 'pv_unit', '直连光伏单元', 720, { acVoltage: 35000 }), y: 700 }
+    ]
+    const edges = [{ fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus35', toPortId: 'a' }]
+    for (const phase of ['a', 'b', 'c']) {
+      edges.push({ fromNodeId: 'sts1', fromPortId: `a_in_${phase}`, toNodeId: 'bus35', toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'sts1', fromPortId: `b_in_${phase}`, toNodeId: 'bus35', toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'sts1', fromPortId: `out_${phase}`, toNodeId: 'pv1', toPortId: `ac_${phase}` })
+    }
+
+    const layout = buildTopologyMainLineLayout({ nodes, edges }, [])
+    const sts = layout.stses[0]
+    assert.equal(sts.protectedPvCount, 1)
+    assert.equal(sts.protectedStorageCount, 0)
+    // 端口接线模式不能继续使用属性里的旧静态负载值。
+    assert.equal(sts.protectedLoadActivePowerKw, 0)
+    assert.equal(layout.units.length, 0)
+    assert.equal(layout.unknowns.length, 0)
+  })
+})

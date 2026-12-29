@@ -1066,25 +1066,28 @@ export function buildTopologyMainLineLayout(topology) {
   const METER_HALF_W = 32
 
   const grid = nodes.find(n => n.templateId === 'grid') || null
-  // STS 输出专用保护母线及其下游 load 由 STS 卡片汇总，不能当成独立站用母线成帧。
+  // STS 输出下的受保护网络（含直接端点、保护母线、变压器及其下游）由 STS 卡片汇总，
+  // 不能当成站用母线或站级发电/负载单元重复成帧。
   const stsProtectedBusIds = new Set()
+  const protectedQueue = []
+  const protectedTraversed = new Set()
   for (const n of nodes.filter(n => n.templateId === 'sts')) {
     const target = endpointThroughBreaker(graph, n.id, 'out_a').node
-    if (target?.templateId === 'ac_bus') stsProtectedBusIds.add(target.id)
+    if (!target || protectedTraversed.has(target.id)) continue
+    protectedTraversed.add(target.id)
+    protectedQueue.push(target.id)
+    if (target.templateId === 'ac_bus') stsProtectedBusIds.add(target.id)
   }
-  // 保护母线下游的光伏箱变二次母线也属于该受保护子网，不能作为独立站用母线成帧。
-  const protectedBusQueue = [...stsProtectedBusIds]
-  const protectedTraversed = new Set(stsProtectedBusIds)
-  for (let qi = 0; qi < protectedBusQueue.length; qi++) {
-    const busId = protectedBusQueue[qi]
+  for (let qi = 0; qi < protectedQueue.length; qi++) {
+    const nodeId = protectedQueue[qi]
     for (const e of graph.edges || []) {
-      const otherId = e.fromNodeId === busId ? e.toNodeId
-        : e.toNodeId === busId ? e.fromNodeId : null
+      const otherId = e.fromNodeId === nodeId ? e.toNodeId
+        : e.toNodeId === nodeId ? e.fromNodeId : null
       if (!otherId) continue
       const other = graph.byId.get(otherId)
       if (!other || other.templateId === 'sts' || protectedTraversed.has(other.id)) continue
       protectedTraversed.add(other.id)
-      protectedBusQueue.push(other.id)
+      protectedQueue.push(other.id)
       if (other.templateId === 'ac_bus') stsProtectedBusIds.add(other.id)
     }
   }
@@ -1759,7 +1762,7 @@ export function buildTopologyMainLineLayout(topology) {
     const protectedLoads = protectedAssets.loads
     const protectedPvCount = protectedAssets.pvCount
     const protectedStorageCount = protectedAssets.storageCount
-    const hasProtectedPortLoad = protectedTarget?.templateId === 'load' || protectedTarget?.templateId === 'ac_bus'
+    const hasProtectedPortLoad = !!protectedTarget
     const sourceA = aBus?.id || paramStr(n, 'sourceABusId', '')
     const sourceB = bBus?.id || paramStr(n, 'sourceBBusId', '')
     const sourceAText = aBus?.label || aBus?.parameters?.name || aBus?.id || sourceA
@@ -1768,6 +1771,8 @@ export function buildTopologyMainLineLayout(topology) {
       ? (protectedTarget.label || protectedTarget.parameters?.name || protectedTarget.id)
       : protectedTarget?.templateId === 'ac_bus'
         ? `${protectedTarget.label || protectedTarget.parameters?.name || protectedTarget.id} · ${protectedLoads.length} 台负载`
+        : protectedTarget && protectedLoads.length > 0
+          ? `${protectedTarget.label || protectedTarget.parameters?.name || protectedTarget.id} · ${protectedLoads.length} 台负载`
         : ''
     const profileLabel = profile === 'mv-35k' ? '35 kV'
       : profile === 'lv-690' ? '690 V'

@@ -406,7 +406,7 @@ namespace EssSimulator.Web.Topology
                 if (connected.Count != 1)
                 {
                     error = new StsPortConnectionError("STS_PORT_INCOMPLETE",
-                        $"受保护输出端口 {portId} 必须连接到一台专用受保护母线（ac_bus）或三相负载（load）");
+                        $"受保护输出端口 {portId} 必须连接到同一台负载、光伏、储能、变压器、专用受保护母线或输出总断路器");
                     return null;
                 }
                 var other = connected[0];
@@ -414,7 +414,7 @@ namespace EssSimulator.Web.Topology
                 if (!TopologyPortContracts.CanConnectToStsOutput(other, otherPortId))
                 {
                     error = new StsPortConnectionError("STS_PORT_LOAD",
-                        $"STS 输出端口 {portId} 只能直接连接专用受保护母线（ac_bus）、受保护负载（load），或经一台合闸的三相断路器连接它们，当前为「{other.Label}」");
+                        $"STS 输出端口 {portId} 只能连接负载、光伏、储能、变压器、专用受保护母线，或经一台合闸的三相输出断路器连接它们，当前为「{other.Label}」");
                     return null;
                 }
                 if (target == null)
@@ -422,12 +422,13 @@ namespace EssSimulator.Web.Topology
                 else if (target.Id != other.Id)
                 {
                     error = new StsPortConnectionError("STS_PORT_LOAD",
-                        "STS 三相输出端口必须连接到同一台受保护母线或同一台受保护负载");
+                        "STS 三相输出端口必须连接到同一台负载、光伏、储能、变压器或受保护母线");
                     return null;
                 }
             }
 
             TopologyNode? outputBreaker = null;
+            string[]? breakerTargetPorts = null;
             if (target!.TemplateId == "ac_breaker")
             {
                 outputBreaker = target;
@@ -438,17 +439,17 @@ namespace EssSimulator.Web.Topology
                     return null;
                 }
                 if (!TryResolveBreakerGroupTarget(project, sts.Id, OutputPortIds, outputBreaker,
-                        out target, out var targetPorts, out var detail) || target == null)
+                        out target, out breakerTargetPorts, out var detail) || target == null)
                 {
                     error = new StsPortConnectionError("STS_PORT_LOAD",
                         $"STS「{sts.Label}」经断路器「{outputBreaker.Label}」的三相输出不完整：{detail}");
                     return null;
                 }
-                string targetPortId = targetPorts.FirstOrDefault() ?? "";
+                string targetPortId = breakerTargetPorts.FirstOrDefault() ?? "";
                 if (target == null || !TopologyPortContracts.CanTerminateStsOutput(target, targetPortId))
                 {
                     error = new StsPortConnectionError("STS_PORT_LOAD",
-                        $"STS 输出经断路器「{outputBreaker.Label}」后只能连接专用受保护母线（ac_bus）或受保护负载（load），当前为「{target?.Label}」");
+                        $"STS 输出经断路器「{outputBreaker.Label}」后只能连接负载、光伏、储能、变压器或专用受保护母线，当前为「{target?.Label}」");
                     return null;
                 }
             }
@@ -458,6 +459,54 @@ namespace EssSimulator.Web.Topology
                 var protectedBus = ResolveProtectedBus(project, sts, target, profile,
                     outputBreaker, out protectedP, out protectedQ, out error);
                 return error == null ? protectedBus : null;
+            }
+
+            error = ValidateStsOutputAssetConnections(
+                project, sts, target!, outputBreaker, breakerTargetPorts);
+            if (error != null) return null;
+
+            if (target!.TemplateId == "pv_unit")
+            {
+                error = ValidateProtectedAcAsset(target, profile.NominalLineVoltageV);
+                return error == null ? target : null;
+            }
+            if (target.TemplateId == "pcs")
+            {
+                error = ValidateProtectedAcAsset(target, profile.NominalLineVoltageV);
+                return error == null ? target : null;
+            }
+            if (target.TemplateId == "transformer")
+            {
+                var outputRoot = new TopologyNode
+                {
+                    Id = $"{sts.Id}:output",
+                    TemplateId = "ac_bus",
+                    Label = $"STS「{sts.Label}」输出"
+                };
+                if (!string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(target.Parameters, "pvuId")))
+                {
+                    error = ValidateProtectedPvTransformer(
+                        project, outputRoot, target, profile.NominalLineVoltageV);
+                    return error == null ? target : null;
+                }
+                if (!TopologyProtectedNetworkGraphBuilder.TryBuildDirectTransformerBranch(
+                        project, target, out var branch, out var branchError)
+                    || branch == null)
+                {
+                    error = branchError ?? new StsPortConnectionError(
+                        "STS_OUTPUT_ASSET_INVALID", $"STS 输出侧变压器「{target.Label}」二次支路无法解析");
+                    return null;
+                }
+                error = ValidateProtectedGeneralTransformer(
+                    project, outputRoot, target, profile.NominalLineVoltageV,
+                    branch, ref protectedP, ref protectedQ);
+                return error == null ? target : null;
+            }
+            if (target.TemplateId != "load")
+            {
+                error = new StsPortConnectionError("STS_PORT_LOAD",
+                    $"STS 输出端设备「{target.Label}」当前没有受保护运行适配器；光伏请使用 pv_unit 或绑定 pvu 的箱变，储能请使用 pcs");
+                return null;
             }
             var load = target;
             var extra = project.Edges.Any(e =>
@@ -475,6 +524,53 @@ namespace EssSimulator.Web.Topology
             error = AccumulateProtectedLoad(load, profile.NominalLineVoltageV, ref protectedP, ref protectedQ);
             if (error != null) return null;
             return load;
+        }
+
+        private static StsPortConnectionError? ValidateStsOutputAssetConnections(
+            TopologyProject project,
+            TopologyNode sts,
+            TopologyNode asset,
+            TopologyNode? outputBreaker,
+            string[]? breakerTargetPorts)
+        {
+            var expectedPorts = ExpectedProtectedAssetPorts(asset);
+            if (expectedPorts.Length == 0)
+            {
+                return new StsPortConnectionError("STS_PORT_LOAD",
+                    $"STS 输出端设备「{asset.Label}」没有可接受受保护供电的三相交流受电端口");
+            }
+            if (outputBreaker != null)
+            {
+                if (!expectedPorts.Select(x => x.PortId)
+                    .SequenceEqual(breakerTargetPorts ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase))
+                {
+                    return new StsPortConnectionError("STS_PORT_LOAD",
+                        $"STS 输出经断路器「{outputBreaker.Label}」后，设备「{asset.Label}」必须使用 {string.Join("/", expectedPorts.Select(x => x.PortId))} 端口按相对应接入");
+                }
+                return null;
+            }
+
+            foreach (var (portId, phase) in expectedPorts)
+            {
+                var matchingEdges = project.Edges.Where(e =>
+                    (e.FromNodeId == asset.Id && e.FromPortId == portId)
+                    || (e.ToNodeId == asset.Id && e.ToPortId == portId)).ToList();
+                if (matchingEdges.Count != 1)
+                {
+                    return new StsPortConnectionError("STS_PORT_LOAD",
+                        $"STS 输出直连「{asset.Label}」时，{phase} 相必须按相接到端口 {portId}");
+                }
+                var edge = matchingEdges[0];
+                string otherId = edge.FromNodeId == asset.Id ? edge.ToNodeId : edge.FromNodeId;
+                string otherPortId = edge.FromNodeId == asset.Id ? edge.ToPortId : edge.FromPortId;
+                int index = phase == "A" ? 0 : phase == "B" ? 1 : 2;
+                if (otherId != sts.Id || otherPortId != OutputPortIds[index])
+                {
+                    return new StsPortConnectionError("STS_PORT_LOAD",
+                        $"STS 输出「{OutputPortIds[index]}」必须按相对应直接接到「{asset.Label}」的 {portId}（{phase} 相）");
+                }
+            }
+            return null;
         }
 
         /// <summary>
