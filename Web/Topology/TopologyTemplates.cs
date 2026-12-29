@@ -385,7 +385,7 @@ namespace EssSimulator.Web.Topology
             Id = StsId,
             Name = "静态转换开关（STS）",
             Category = "开关",
-            Description = "两路交流输入择一对独立受保护负载供电，先断后合。顶部 A 路三相端子接电源 A、B 路三相端子接电源 B；底部三相端子可直接接受保护负载，也可接一台专用保护母线再由母线下侧带多台负载。A 路 35 kV 接站用母线时自动按市电检测等值侧 BUS_35_MAINS 处理；B 路可直连 35 kV 柴发。旧工程仍兼容在属性中直接填写 A/B 母线 Id 和受保护负载参数。",
+            Description = "两路交流输入择一对受保护输出供电，先断后合。A/B 只是两个输入位置，不固定电源类型；每路可接同档交流母线，或按相直连一台 35 kV 柴发。底部三相端子可直接接受保护负载，也可接一台专用保护母线，再带负载、光伏和储能。旧工程未接 STS 端口线时，仍兼容在属性中填写 A/B 母线 Id 和内置受保护负载参数。",
             IsVoltageSource = false,
             Ports =
             {
@@ -419,10 +419,10 @@ namespace EssSimulator.Web.Topology
                     },
                     Description = "必须与实际母线电压一致；当前树形运行时只支持 690 V 单元母线与 35 kV 站用母线"
                 },
-                new() { Key = "sourceABusId", Label = "A 路电源母线", Type = "bus_select", Description = "通常为市电；35 kV 柴发孤岛联动可选市电检测等值点 BUS_35_MAINS" },
-                new() { Key = "sourceBBusId", Label = "B 路电源母线", Type = "bus_select", Description = "独立备用分区；典型为柴发孤岛时的 BUS_35（柴发类 B 依据实际孤岛状态和容量余量自动许可）" },
-                new() { Key = "protectedLoadActivePowerKw", Label = "受保护负载有功", Type = "number", Unit = "kW", Min = 0, Description = "仅本 STS 下游消耗，不并站用负载" },
-                new() { Key = "protectedLoadReactivePowerKvar", Label = "受保护负载无功", Type = "number", Unit = "kvar", Description = "正值与仿真无功约定一致" },
+                new() { Key = "sourceABusId", Label = "A 路电源母线（旧兼容）", Type = "bus_select", Description = "仅完全没有端口连线的旧工程使用；A/B 任选实际同档母线。端口接线后自动由连线决定，本项忽略" },
+                new() { Key = "sourceBBusId", Label = "B 路电源母线（旧兼容）", Type = "bus_select", Description = "仅完全没有端口连线的旧工程使用；B 不能用市电等值点。端口接线后自动由连线或直连柴发决定，本项忽略" },
+                new() { Key = "protectedLoadActivePowerKw", Label = "受保护负载有功（旧兼容）", Type = "number", Unit = "kW", Min = 0, Description = "仅旧属性模式使用；端口接线后从输出所连负载读取，本项忽略" },
+                new() { Key = "protectedLoadReactivePowerKvar", Label = "受保护负载无功（旧兼容）", Type = "number", Unit = "kvar", Description = "仅旧属性模式使用；端口接线后从输出所连负载读取，本项忽略" },
                 new() { Key = "ratedCurrentA", Label = "额定电流", Type = "number", Unit = "A", Min = 1, Description = "单台 STS 的额定电流，用于计算导通损耗和输出电流参考" },
                 new() { Key = "ratedConductionLossKw", Label = "额定电流导通损耗", Type = "number", Unit = "kW", Min = 0, Description = "0 表示不计算损耗；按实际电流平方比例折算" },
                 new()
@@ -737,7 +737,7 @@ namespace EssSimulator.Web.Topology
             Id = DieselGeneratorId,
             Name = "柴发机组（35 kV 并网）",
             Category = "电源",
-            Description = "单台 35 kV 柴发，AC 三相出口接站用 35 kV 母线的非电源侧（下侧 A'/B'/C'）端子，或按相直连 35 kV STS 的 A 路（a_in_a/b/c）或 B 路（b_in_a/b/c）。直连 A 路时独占 BUS_35_MAINS 电源分区，不注入站用 BUS_35；直连 B 路仍映射 BUS_35。工程最多放置一台。",
+            Description = "单台 35 kV 柴发，AC 三相出口接站用 35 kV 母线的非电源侧（下侧 A'/B'/C'）端子，或按相直连 35 kV STS 的 A 路（a_in_a/b/c）或 B 路（b_in_a/b/c）。直连 A 路时必须开启「允许失电转孤岛」，运行时独占 BUS_35_MAINS 电源分区、不注入站用 BUS_35；直连 B 路仍映射 BUS_35。工程最多放置一台。",
             IsVoltageSource = false,
             Ports =
             {

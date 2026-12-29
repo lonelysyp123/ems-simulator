@@ -454,9 +454,10 @@ namespace EssSimulator.Web.Topology
         }
 
         /// <summary>
-        /// 首版单台 35 kV 并网柴发：工程至多一台、参数合法、三个交流口接到同一台 35 kV 母线，
-        /// 或直接接到一台 35 kV STS 的 B 路三相输入端子（b_in_a/b_in_b/b_in_c）。
-        /// 直连 B 路在运行时仍映射到 BUS_35；柴发按发电注入设备处理，不触发 BUS_MULTI_SOURCE。
+        /// 单台 35 kV 柴发的接线规则：工程至多一台、参数合法，三相只能选择一种完整接法：
+        /// 1) 同相接第一段站用 BUS_35；2) 对应相直连 35 kV STS A 路；3) 对应相直连 35 kV STS B 路。
+        /// 直连 A 是独立建压电源，必须开启“允许失电转孤岛”（即允许机组自行建压）；
+        /// 直连 B 映射 BUS_35，接站用母线也映射 BUS_35；所有接法都校验 35 kV 电压等级和额定频率。
         /// </summary>
         internal static TopologyValidationResult? ValidateDieselGeneratorNodes(TopologyProject project)
         {
@@ -539,14 +540,32 @@ namespace EssSimulator.Web.Topology
                 && string.Equals(directProfile.Id, StsVoltageProfileCatalog.Mv35kId, StringComparison.OrdinalIgnoreCase)
                 && directVoltage35k;
 
+            if (directInput != null
+                && (directProfile == null
+                    || !string.Equals(directProfile.Id, StsVoltageProfileCatalog.Mv35kId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Fail(
+                    "DIESEL_STS_PROFILE_UNSUPPORTED",
+                    $"柴发「{node.Label}」直连的 STS 必须选择 mv-35k / 35 kV 中压档案；当前档案为 " +
+                    $"「{TopologyParamHelper.GetString(directSts!.Parameters, "voltageProfileId")}」",
+                    problemNodeIds: new List<string> { node.Id, directSts.Id });
+            }
+
             // 直连 STS A/B 的电压/频率错误应归因为设备与连接点不匹配，而不是笼统地报“没接 BUS35”。
-            if (directSts != null && directProfile != null
-                && string.Equals(directProfile.Id, StsVoltageProfileCatalog.Mv35kId, StringComparison.OrdinalIgnoreCase)
-                && !directVoltage35k)
+            if (directSts != null && directProfile != null && !directVoltage35k)
             {
                 return Fail(
                     "DIESEL_BUS_MISMATCH",
                     $"柴发「{node.Label}」额定线电压 {config.AcNominalLineVoltageV:0.##} V 与其直连的 35 kV STS 输入不匹配",
+                    problemNodeIds: new List<string> { node.Id });
+            }
+
+            if (directInput is { Source: StsSourceId.A } && !config.EnableIslandMode)
+            {
+                return Fail(
+                    "DIESEL_DIRECT_A_ISLAND_MODE_REQUIRED",
+                    $"柴发「{node.Label}」直连 STS A 路时是独立电源，必须开启「允许失电转孤岛」以允许机组自行建立 35 kV 电压；" +
+                    "只做并网跟网运行时才会关闭该参数",
                     problemNodeIds: new List<string> { node.Id });
             }
 
