@@ -19,7 +19,11 @@ namespace EssSimulator.EssDeviceSimModel.Station
         private readonly GridFormingArbiter _gridFormingArbiter = new();
         private readonly ConcurrentDictionary<string, Func<bool>> _stsSourceBAcceptance =
             new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, Func<bool>> _stsSourceAAcceptance =
+            new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _dieselManagedStsBranches =
+            new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, StsSourceId> _dieselManagedSides =
             new(StringComparer.OrdinalIgnoreCase);
         private double _islandLoadPickupClockSec;
         private double _islandLoadNextPickupSec;
@@ -35,14 +39,28 @@ namespace EssSimulator.EssDeviceSimModel.Station
         public void OnStsBranchAttached(StsProtectedLoadBranch branch)
         {
             ArgumentNullException.ThrowIfNull(branch);
+            if (_host.DieselGenerator == null || _host.RadialGraph.DieselGeneratorBus == null)
+                return;
+
+            // 直连 STS A 的柴油机独占 BUS_35_MAINS，A 路由柴油机容量许可管理。
+            if (_host.RadialGraph.DieselOnDedicatedStsSourceBus
+                && string.Equals(RuntimeBusIds.Canonicalize(branch.SourceABusId),
+                    RuntimeBusIds.Station35Mains, StringComparison.Ordinal))
+            {
+                _stsSourceAAcceptance[branch.BranchId] = () => CanDieselAcceptStsLoad(branch, StsSourceId.A);
+                _dieselManagedSides[branch.BranchId] = StsSourceId.A;
+                return;
+            }
+
             // B 路引用站用母线且存在柴油机时，由柴油机作为默认接载许可来源。
             // 后续调用方 RegisterStsSourceBAcceptance 可覆盖并移出自动过载退出集合。
-            if (_host.DieselGenerator != null
+            if (!_host.RadialGraph.DieselOnDedicatedStsSourceBus
                 && string.Equals(RuntimeBusIds.Canonicalize(branch.SourceBBusId),
                     RuntimeBusIds.Station35, StringComparison.Ordinal))
             {
-                _stsSourceBAcceptance[branch.BranchId] = () => CanDieselAcceptStsLoad(branch);
+                _stsSourceBAcceptance[branch.BranchId] = () => CanDieselAcceptStsLoad(branch, StsSourceId.B);
                 _dieselManagedStsBranches.Add(branch.BranchId);
+                _dieselManagedSides[branch.BranchId] = StsSourceId.B;
             }
         }
 
@@ -53,13 +71,31 @@ namespace EssSimulator.EssDeviceSimModel.Station
         public bool IsStsBranchDieselManaged(string branchId) =>
             _dieselManagedStsBranches.Contains(branchId);
 
+        public bool IsStsSourceAAccepted(string branchId) =>
+            _stsSourceAAcceptance.TryGetValue(branchId, out var gate) && gate();
+
+        public bool IsStsBranchDieselManagedOnSide(string branchId, StsSourceId source) =>
+            _dieselManagedSides.TryGetValue(branchId, out var managedSide) && managedSide == source;
+
         public void RegisterStsSourceBAcceptance(string branchId, Func<bool>? acceptance)
         {
             _dieselManagedStsBranches.Remove(branchId);
+            if (_dieselManagedSides.TryGetValue(branchId, out var managedSide) && managedSide == StsSourceId.B)
+                _dieselManagedSides.TryRemove(branchId, out _);
             if (acceptance == null)
                 _stsSourceBAcceptance.TryRemove(branchId, out _);
             else
                 _stsSourceBAcceptance[branchId] = acceptance;
+        }
+
+        public void RegisterStsSourceAAcceptance(string branchId, Func<bool>? acceptance)
+        {
+            if (_dieselManagedSides.TryGetValue(branchId, out var managedSide) && managedSide == StsSourceId.A)
+                _dieselManagedSides.TryRemove(branchId, out _);
+            if (acceptance == null)
+                _stsSourceAAcceptance.TryRemove(branchId, out _);
+            else
+                _stsSourceAAcceptance[branchId] = acceptance;
         }
 
         /// <summary>等价于原 EnergyStorageSystem.StepDieselGenerator：推进柴油机及站级孤岛联动。</summary>
@@ -87,10 +123,12 @@ namespace EssSimulator.EssDeviceSimModel.Station
             var grants = _gridFormingArbiter.Arbitrate(formClaims);
             bool pcsForming = grants.Any(g =>
                 g.Family == GridFormingSourceFamily.Pcs && g.Role == GridFormingRole.Master);
-            // 仅把仲裁后的主源存在性交给柴油机；同组多 PCS 允许并存，异组活跃冲突不会授予新主源。
-            dg.SetExternalGridFormingPresence(pcsForming);
+            bool dedicatedSourceZone = _host.RadialGraph.DieselOnDedicatedStsSourceBus;
+            // 仅把同一站用网络的仲裁结果交给柴油机；直连 STS A 的专用电源分区不与站级 PCS 并列。
+            dg.SetExternalGridFormingPresence(dedicatedSourceZone ? false : pcsForming);
 
-            bool dieselIslandSource = !_host.IsMainBreakerClosed
+            bool dieselIslandSource = !dedicatedSourceZone
+                && !_host.IsMainBreakerClosed
                 && beforeStep.EnableIslandMode
                 && beforeStep.IslandGridForming
                 && beforeStep.RunState is DieselGeneratorRunState.IslandForming
@@ -115,12 +153,23 @@ namespace EssSimulator.EssDeviceSimModel.Station
             double gridNominalV = network.Grid.NominalLineVoltageV;
             double gridF = gridAc?.FrequencyHz ?? 0;
             double utilityPu = gridV > 1.0 && gridNominalV > 1.0 ? gridV / gridNominalV : 0;
-            dg.SetGridState(
-                _host.StationBus35LineVoltageV,
-                network.SystemFrequencyHz,
-                _host.IsMainBreakerClosed,
-                utilityPu,
-                gridF > 1.0 ? gridF : network.Grid.NominalFrequencyHz);
+            if (dedicatedSourceZone)
+            {
+                // 直连 STS A 的柴发不隶属于站用主断/站用母线：对它而言不存在可并网的上游电网，
+                // 启动完成后应独立建压 BUS_35_MAINS，不能被主断合闸误判为“并网跟网”。
+                var hostBus = _host.RadialGraph.DieselGeneratorBus!;
+                dg.SetGridState(hostBus.LineVoltageV, hostBus.FrequencyHz, mainBreakerClosed: false,
+                    utilityVoltagePu: 0, utilityFrequencyHz: 0);
+            }
+            else
+            {
+                dg.SetGridState(
+                    _host.StationBus35LineVoltageV,
+                    network.SystemFrequencyHz,
+                    _host.IsMainBreakerClosed,
+                    utilityPu,
+                    gridF > 1.0 ? gridF : network.Grid.NominalFrequencyHz);
+            }
             dg.Step(elapsed);
 
             UpdateIslandLoadController(elapsed);
@@ -128,12 +177,30 @@ namespace EssSimulator.EssDeviceSimModel.Station
             dg.SetIslandLoadDemand(demandP, demandQ);
             RelieveDieselIslandOverloadOnSts(dg);
 
-            if (dg.ConsumeGridReconnectRequest())
+            if (!dedicatedSourceZone && dg.ConsumeGridReconnectRequest())
                 _host.SetMainBreakerClosed(true);
         }
 
         private (double ActiveKw, double ReactiveKvar) GetDieselIslandDemand()
         {
+            if (_host.RadialGraph.DieselOnDedicatedStsSourceBus)
+            {
+                // 直连 STS A 的柴发独立于站用网络，只承担接在 BUS_35_MAINS 的 A 路受保护支路；
+                // 站用基础负荷、站级 PV/PCS 和 IslandLoads 均不在这个隔离电源区内。
+                double zoneP = 0, zoneQ = 0;
+                string hostBusId = _host.RadialGraph.DieselHostBusId;
+                foreach (var branch in _host.StsBranches)
+                {
+                    if (!string.Equals(RuntimeBusIds.Canonicalize(branch.SourceABusId),
+                            hostBusId, StringComparison.Ordinal))
+                        continue;
+                    var allocation = branch.GetSnapshot().Allocation.SourceA;
+                    zoneP += allocation.ActivePowerKw;
+                    zoneQ += allocation.ReactivePowerKvar;
+                }
+                return (zoneP, zoneQ);
+            }
+
             double active = Math.Max(0, -_host._loadDevice.ActivePowerSetpointKw);
             double reactive = -_host._loadDevice.ReactivePowerSetpointKvar;
             // 并网型光伏/PCS 若在孤岛内继续按本地指令注入，会分担柴发需承担的净负荷。
@@ -179,7 +246,7 @@ namespace EssSimulator.EssDeviceSimModel.Station
             return capacity.Evaluate(new StationPowerDemand(activeKw, reactiveKvar)).Fits;
         }
 
-        private bool CanDieselAcceptStsLoad(StsProtectedLoadBranch branch)
+        private bool CanDieselAcceptStsLoad(StsProtectedLoadBranch branch, StsSourceId source)
         {
             var dg = _host.DieselGenerator;
             if (dg == null)
@@ -191,7 +258,7 @@ namespace EssSimulator.EssDeviceSimModel.Station
                 return false;
 
             var (active, reactive) = GetDieselIslandDemand();
-            if (branch.GetSnapshot().Device.ActiveSource != StsSourceId.B)
+            if (branch.GetSnapshot().Device.ActiveSource != source)
             {
                 // 受保护输出网络包含 PV/储能时，不能拿静态“受保护负载合计”做准入：
                 // 应按当前本地下游净交换预测，否则会漏算充电负荷或高估净需求。
@@ -214,7 +281,7 @@ namespace EssSimulator.EssDeviceSimModel.Station
         /// </summary>
         private void RelieveDieselIslandOverloadOnSts(DieselGeneratorDevice dg)
         {
-            if (_dieselManagedStsBranches.Count == 0)
+            if (_dieselManagedSides.IsEmpty)
                 return;
 
             var snap = dg.GetSnapshot();
@@ -229,20 +296,24 @@ namespace EssSimulator.EssDeviceSimModel.Station
 
             bool changed = false;
             var candidates = _host.StsBranches
-                .Where(b => _dieselManagedStsBranches.Contains(b.BranchId))
+                .Where(b => _dieselManagedSides.ContainsKey(b.BranchId))
                 .OrderByDescending(b => b.ProtectedLoadActivePowerKw)
                 .ThenBy(b => b.BranchId, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             foreach (var branch in candidates)
             {
                 var device = branch.GetSnapshot().Device;
-                if (device.ActiveSource != StsSourceId.B)
+                if (!_dieselManagedSides.TryGetValue(branch.BranchId, out var managedSide)
+                    || device.ActiveSource != managedSide)
                     continue;
 
-                var allocation = branch.GetSnapshot().Allocation.SourceB;
+                var allocation = managedSide == StsSourceId.A
+                    ? branch.GetSnapshot().Allocation.SourceA
+                    : branch.GetSnapshot().Allocation.SourceB;
+                var target = managedSide == StsSourceId.A ? StsSourceId.B : StsSourceId.A;
                 var result = branch.Device.RequestAutomaticCapacityTransfer(
-                    StsSourceId.A,
-                    $"柴发容量不足：已断开 {branch.BranchId} 的 B 路，等待 A 电源合格后投入");
+                    target,
+                    $"柴发容量不足：已断开 {branch.BranchId} 的 {managedSide} 路，等待 {target} 电源合格后投入");
                 if (!result.Accepted)
                     continue;
 
@@ -260,7 +331,7 @@ namespace EssSimulator.EssDeviceSimModel.Station
         private void UpdateIslandLoadController(TimeSpan elapsed)
         {
             var dg = _host.DieselGenerator;
-            if (dg == null || _host.IslandLoads.Count == 0)
+            if (dg == null || _host.IslandLoads.Count == 0 || _host.RadialGraph.DieselOnDedicatedStsSourceBus)
                 return;
 
             var snap = dg.GetSnapshot();

@@ -18,6 +18,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         private readonly List<StsProtectedLoadBranch> _stsBranches = new();
         private readonly List<IslandLoadBranch> _islandLoads = new();
         private readonly List<StationSectionRuntime> _stationSections;
+        private readonly string _dieselHostBusId;
 
         public RadialNetworkGraph(
             ElectricalNetwork network,
@@ -25,7 +26,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             PcsPhysicalConfig pcsCfg,
             IReadOnlyList<Pv.PvUnitDevice>? pvUnits = null,
             Svg.SvgDevice? svg = null,
-            DieselGeneratorDevice? dieselGenerator = null)
+            DieselGeneratorDevice? dieselGenerator = null,
+            string? dieselHostBusId = null)
         {
             Network = network;
             _pccCfg = pccCfg;
@@ -56,6 +58,16 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             StationSectionBuses = sectionBuses;
             Bus35 = sectionBuses[0];
             Bus35Mains = BusRegistry.Add(RuntimeBusIds.Station35Mains, "市电检测等值母线（主断上游）", pccCfg.StationBusNominalLineVoltage, RuntimeBusRole.EquivalentMains);
+            _dieselHostBusId = string.IsNullOrWhiteSpace(dieselHostBusId)
+                ? RuntimeBusIds.Station35
+                : RuntimeBusIds.Canonicalize(dieselHostBusId);
+            if (_dieselHostBusId is not (RuntimeBusIds.Station35 or RuntimeBusIds.Station35Mains))
+                throw new ArgumentException(
+                    $"柴油机 HostBusId 仅支持 {RuntimeBusIds.Station35}（站用母线）或 {RuntimeBusIds.Station35Mains}（直连 STS A 的专用分区），当前为 {dieselHostBusId}",
+                    nameof(dieselHostBusId));
+            DieselGeneratorBus = dieselGenerator == null
+                ? null
+                : _dieselHostBusId == RuntimeBusIds.Station35Mains ? Bus35Mains : Bus35;
 
             var unitBuses = new List<ElectricalBusNode>();
             var extraBuses = new List<ElectricalBusNode>();
@@ -109,6 +121,11 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public bool HasMultipleStationSections => _stationSections.Count > 1;
         /// <summary>市电侧 35 kV 等值点：仅用于 STS A 区与汇总，不是新的一次设备。</summary>
         public ElectricalBusNode Bus35Mains { get; }
+        /// <summary>柴油机实际注入/建压的运行时母线；直连 STS A 时为 BUS_35_MAINS 专用分区，否则为 BUS_35。</summary>
+        public ElectricalBusNode? DieselGeneratorBus { get; }
+        public string DieselHostBusId => _dieselHostBusId;
+        public bool DieselOnDedicatedStsSourceBus =>
+            DieselGeneratorBus != null && _dieselHostBusId == RuntimeBusIds.Station35Mains;
         public IReadOnlyList<ElectricalBusNode> UnitBuses690 { get; }
         public IReadOnlyList<ElectricalBusNode> ExtraUnitBuses690 { get; }
         public IEnumerable<ElectricalBusNode> AllUnit690Buses => UnitBuses690.Concat(ExtraUnitBuses690);
@@ -270,13 +287,15 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 BusGrid.FrequencyHz,
                 sweep);
             ApplyLocalVoltageSources(sweep);
-            Bus35Mains.SetVoltage(Bus35.LineVoltageV, Bus35.FrequencyHz, sweep, notifyCouplers: false);
+            if (!DieselOnDedicatedStsSourceBus)
+                Bus35Mains.SetVoltage(Bus35.LineVoltageV, Bus35.FrequencyHz, sweep, notifyCouplers: false);
         }
 
         /// <summary>离网/主断分：直接设定 35kV 母线并传播至各单元 690V。</summary>
         public void PropagateVoltageIsland(PropagationSweepContext sweep, double bus35LineVoltageV)
         {
-            Bus35Mains.SetVoltage(0, 0, sweep, notifyCouplers: false);
+            if (!DieselOnDedicatedStsSourceBus)
+                Bus35Mains.SetVoltage(0, 0, sweep, notifyCouplers: false);
             foreach (var stationBus in StationSectionBuses)
             {
                 stationBus.SetVoltage(
@@ -294,6 +313,9 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 stationBus.ApplyLocalVoltageSources(sweep);
             foreach (var bus690 in AllUnit690Buses)
                 bus690.ApplyLocalVoltageSources(sweep);
+            // 直连 STS A 的柴发独占 BUS_35_MAINS 电源分区，其建压源只作用于该分区。
+            if (DieselOnDedicatedStsSourceBus)
+                Bus35Mains.ApplyLocalVoltageSources(sweep);
         }
 
         internal AcInternalQuantities ResolveStationSecondaryCurrent(PropagationSweepContext sweep)
@@ -393,8 +415,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                     foreach (var pv in pvUnits)
                         Bus35.RegisterContributor(new PvUnitBusContributor(pv));
                 }
-                if (dieselGenerator != null)
-                    Bus35.RegisterContributor(new DieselGeneratorBusContributor(dieselGenerator));
+                if (dieselGenerator != null && DieselGeneratorBus != null)
+                    DieselGeneratorBus.RegisterContributor(new DieselGeneratorBusContributor(dieselGenerator));
             }
             else
             {
@@ -408,8 +430,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                     for (int i = 0; i < pvUnits.Count; i++)
                         StationBusForPv(i).RegisterContributor(new PvUnitBusContributor(pvUnits[i]));
                 }
-                if (dieselGenerator != null)
-                    Bus35.RegisterContributor(new DieselGeneratorBusContributor(dieselGenerator));
+                if (dieselGenerator != null && DieselGeneratorBus != null)
+                    DieselGeneratorBus.RegisterContributor(new DieselGeneratorBusContributor(dieselGenerator));
             }
 
             for (int u = 0; u < UnitBuses690.Count; u++)
@@ -428,8 +450,9 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
 
         private void RegisterVoltageSources(ElectricalNetwork network, DieselGeneratorDevice? dieselGenerator)
         {
-            if (dieselGenerator != null)
-                Bus35.RegisterVoltageSource(new DieselGeneratorBusVoltageSource(dieselGenerator));
+            if (dieselGenerator != null && DieselGeneratorBus != null)
+                DieselGeneratorBus.RegisterVoltageSource(
+                    new DieselGeneratorBusVoltageSource(dieselGenerator, DieselOnDedicatedStsSourceBus));
 
             for (int u = 0; u < UnitBuses690.Count; u++)
             {

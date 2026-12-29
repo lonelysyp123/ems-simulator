@@ -1326,8 +1326,43 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
     assert.equal(dg.busId, null)
     assert.equal(dg.busY, null)
     assert.equal(dg.connectedStsId, 'sts1')
+    assert.equal(dg.directStsInput, 'B')
     assert.equal(s.sourceBText, '直连柴发')
     assert.ok(s.x - s.w / 2 >= dg.x + dg.w / 2 + 16, 'diesel card must not overlap STS card')
+    assert.equal(layout.unknowns.length, 0)
+  })
+
+  it('draws a diesel generator directly wired to STS A input and labels the A side', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+      { ...node('bus35', 'ac_bus', '35kV 站用母线', 120, { nominalVoltage: 35000 }), y: 120 },
+      {
+        ...node('sts1', 'sts', '35kV STS', 700, { voltageProfileId: 'mv-35k' }),
+        y: 420
+      },
+      { ...node('load1', 'load', '关键负荷', 720, { ratedVoltage: 35000, activePowerKw: -600 }), y: 560 },
+      {
+        ...node('dg1', 'diesel_generator', '直连A路柴发', 980, {
+          name: '直连A路柴发', ratedPowerKw: 800, acNominalLineVoltageV: 35000
+        }),
+        y: 560
+      }
+    ]
+    const edges = [{ fromNodeId: 'grid', toNodeId: 'bus35', fromPortId: 'a', toPortId: 'a' }]
+    for (const phase of ['a', 'b', 'c']) {
+      edges.push({ fromNodeId: 'sts1', toNodeId: 'bus35', fromPortId: `b_in_${phase}`, toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'dg1', toNodeId: 'sts1', fromPortId: `ac_${phase}`, toPortId: `a_in_${phase}` })
+      edges.push({ fromNodeId: 'sts1', toNodeId: 'load1', fromPortId: `out_${phase}`, toPortId: phase })
+    }
+
+    const layout = buildTopologyMainLineLayout({ nodes, edges }, [])
+    const dg = layout.diesels.find(d => d.id === 'dg1')
+    const s = layout.stses[0]
+    assert.ok(dg)
+    assert.equal(dg.directToSts, true)
+    assert.equal(dg.directStsInput, 'A')
+    assert.equal(s.sourceAText, '直连A路柴发')
+    assert.equal(s.sourceBText, '35kV 站用母线')
     assert.equal(layout.unknowns.length, 0)
   })
 

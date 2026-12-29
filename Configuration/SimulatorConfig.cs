@@ -496,6 +496,11 @@ namespace EssSimulator.Configuration
         public string Name { get; set; } = "柴发1";
         public double AcNominalLineVoltageV { get; set; } = 35000;
         public double FrequencyNominalHz { get; set; } = 50;
+        /// <summary>
+        /// 柴油机建立电压/注入功率的运行时母线。默认 BUS_35（站用母线）；
+        /// 直连 35 kV STS A 路时为 BUS_35_MAINS 专用电源分区，不再注入站用 BUS_35。
+        /// </summary>
+        public string HostBusId { get; set; } = "BUS_35";
         public double RatedPowerKw { get; set; } = 1000;
         public double RatedPowerFactor { get; set; } = 0.8;
         /// <summary>允许调度的有功下限（kW）；仅约束并网出力，不阻断空载运行。</summary>
