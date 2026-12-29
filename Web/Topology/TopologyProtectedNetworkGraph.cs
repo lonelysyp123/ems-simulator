@@ -59,6 +59,29 @@ namespace EssSimulator.Web.Topology
             return BuildBusLevel(project, rootBus, excluded, path, out graph, out error);
         }
 
+        /// <summary>为直接挂在 STS 输出端（或其输出断路器后）的通用变压器构建二次侧支路。</summary>
+        public static bool TryBuildDirectTransformerBranch(
+            TopologyProject project,
+            TopologyNode transformer,
+            out TopologyProtectedBusLink? link,
+            out StsPortConnectionError? error)
+        {
+            link = null;
+            error = null;
+            if (!IsGenericTransformer(transformer))
+            {
+                error = new StsPortConnectionError("STS_OUTPUT_ASSET_UNSUPPORTED",
+                    $"变压器「{transformer.Label}」不是独立通用受保护变压器");
+                return false;
+            }
+            var branch = new TopologyProtectedBusLink { Asset = transformer, Active = true };
+            if (!AttachTransformerSubtree(
+                    project, transformer, new HashSet<string>(StringComparer.Ordinal), branch, out error))
+                return false;
+            link = branch;
+            return true;
+        }
+
         private static bool BuildBusLevel(
             TopologyProject project,
             TopologyNode bus,
