@@ -370,6 +370,7 @@ public class StsTopologyIntegrationTests
         var project = TopologyScaffold.BuildRadial(1);
         var (sts, _, stationBus) = AddPortWiredSts(project);
         var diesel = AddDirectDieselToStsA(project, sts, ratedKw: 800);
+        diesel.Parameters["enableIslandMode"] = true;
 
         Assert.DoesNotContain(project.Edges, e =>
             (e.FromNodeId == diesel.Id || e.ToNodeId == diesel.Id)
@@ -388,6 +389,34 @@ public class StsTopologyIntegrationTests
         Assert.Equal(800, overlay.DieselGenerator.RatedPowerKw);
         Assert.Equal(stationBus.Id, project.Nodes.Single(n => n.TemplateId == "ac_bus"
             && TopologyElectricalMapper.Map(project).BusRuntimeIds[n.Id] == RuntimeBusIds.Station35).Id);
+    }
+
+    [Fact]
+    public void DieselDirectToStsA_IsRejectedUntilSelfVoltageIsEnabled_AndRequires35kProfile()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, _, _) = AddPortWiredSts(project);
+        var diesel = AddDirectDieselToStsA(project, sts);
+        Assert.False(TopologyParamHelper.GetBool(diesel.Parameters, "enableIslandMode"));
+
+        var missingSelfVoltage = TopologyValidator.ValidateProjectForSave(project);
+        Assert.False(missingSelfVoltage.Ok);
+        Assert.Equal("DIESEL_DIRECT_A_ISLAND_MODE_REQUIRED", missingSelfVoltage.Code);
+        Assert.Contains(diesel.Id, missingSelfVoltage.ProblemNodeIds);
+
+        diesel.Parameters["enableIslandMode"] = true;
+        var enabled = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(enabled.Ok, enabled.Code + ": " + enabled.Message);
+
+        var wrongProfile = TopologyScaffold.BuildRadial(1);
+        var (wrongSts, _, _) = AddPortWiredSts(wrongProfile);
+        var wrongDiesel = AddDirectDieselToStsA(wrongProfile, wrongSts);
+        wrongDiesel.Parameters["enableIslandMode"] = true;
+        wrongSts.Parameters["voltageProfileId"] = StsVoltageProfileCatalog.Lv690Id;
+        var profileResult = TopologyValidator.ValidateDieselGeneratorNodes(wrongProfile);
+        Assert.NotNull(profileResult);
+        Assert.Equal("DIESEL_STS_PROFILE_UNSUPPORTED", profileResult!.Code);
+        Assert.Contains(wrongSts.Id, profileResult.ProblemNodeIds);
     }
 
     [Fact]
