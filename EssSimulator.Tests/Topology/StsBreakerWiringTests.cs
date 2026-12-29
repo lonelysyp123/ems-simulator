@@ -137,4 +137,93 @@ public class StsBreakerWiringTests
         Assert.Equal(RuntimeBusIds.Station35Mains, overlay!.DieselGenerator!.HostBusId);
         Assert.Equal(RuntimeBusIds.Station35Mains, Assert.Single(overlay.StsBranches).SourceABusId);
     }
+
+    [Fact]
+    public void TransformerSecondaryThroughClosedBreakerToStsB_UsesPortContractAndMapsRuntimeBus()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, _, _) = AddPortWiredSts(project);
+        project.Edges.RemoveAll(e => e.FromNodeId == sts.Id && e.FromPortId.StartsWith("b_in_", StringComparison.Ordinal));
+        var busHv = project.Nodes.Single(n => n.TemplateId == "ac_bus"
+            && TopologyParamHelper.GetDouble(n.Parameters, "nominalVoltage", 0) == 220000);
+        var xf = AddNode(project, "sts-feed-transformer", "transformer", "35kV供电主变", 900, 420);
+        xf.Parameters["primaryVoltage"] = 220000d;
+        xf.Parameters["secondaryVoltage"] = 35000d;
+        xf.Parameters["ratedPowerKva"] = 31500d;
+        var breaker = AddNode(project, "sts-feed-breaker", "ac_breaker", "35kV输入断路器", 900, 380);
+        breaker.Parameters["ratedVoltage"] = 35000d;
+        foreach (var phase in new[] { "a", "b", "c" })
+        {
+            project.Edges.Add(new TopologyEdge { Id = $"feed-xf-pri-{phase}", FromNodeId = busHv.Id, FromPortId = $"{phase}2", ToNodeId = xf.Id, ToPortId = $"pri_{phase}" });
+            project.Edges.Add(new TopologyEdge { Id = $"feed-xf-brk-{phase}", FromNodeId = xf.Id, FromPortId = $"sec_{phase}", ToNodeId = breaker.Id, ToPortId = phase });
+            project.Edges.Add(new TopologyEdge { Id = $"feed-brk-sts-{phase}", FromNodeId = breaker.Id, FromPortId = $"{phase}2", ToNodeId = sts.Id, ToPortId = $"b_in_{phase}" });
+        }
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var branch = Assert.Single(overlay!.StsBranches);
+        Assert.Equal(RuntimeBusIds.Station35Mains, branch.SourceABusId);
+        Assert.Equal(RuntimeBusIds.StationSection(1), branch.SourceBBusId);
+        Assert.Contains(overlay.StationSections, s => s.BusId == branch.SourceBBusId);
+
+        // 输入开关分闸时明确提示，不把已连好的变压器路径误报成“另一端类型不允许”。
+        breaker.Parameters["closed"] = false;
+        var open = TopologyValidator.ValidateProjectForSave(project);
+        Assert.False(open.Ok);
+        Assert.Equal("STS_INPUT_BREAKER_OPEN", open.Code);
+    }
+
+    [Fact]
+    public void TransformerSecondaryDirectlyWiredToStsB_IsAcceptedAndUsesSameRuntimeBinding()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, _, _) = AddPortWiredSts(project);
+        project.Edges.RemoveAll(e => e.FromNodeId == sts.Id && e.FromPortId.StartsWith("b_in_", StringComparison.Ordinal));
+        var busHv = project.Nodes.Single(n => n.TemplateId == "ac_bus"
+            && TopologyParamHelper.GetDouble(n.Parameters, "nominalVoltage", 0) == 220000);
+        var xf = AddNode(project, "sts-direct-transformer", "transformer", "直接供电主变", 900, 420);
+        xf.Parameters["primaryVoltage"] = 220000d;
+        xf.Parameters["secondaryVoltage"] = 35000d;
+        xf.Parameters["ratedPowerKva"] = 31500d;
+        foreach (var phase in new[] { "a", "b", "c" })
+        {
+            project.Edges.Add(new TopologyEdge { Id = $"direct-xf-pri-{phase}", FromNodeId = busHv.Id, FromPortId = $"{phase}2", ToNodeId = xf.Id, ToPortId = $"pri_{phase}" });
+            project.Edges.Add(new TopologyEdge { Id = $"direct-xf-sts-{phase}", FromNodeId = xf.Id, FromPortId = $"sec_{phase}", ToNodeId = sts.Id, ToPortId = $"b_in_{phase}" });
+        }
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var branch = Assert.Single(overlay!.StsBranches);
+        Assert.Equal(RuntimeBusIds.StationSection(1), branch.SourceBBusId);
+        Assert.Contains(overlay.StationSections, s => s.BusId == branch.SourceBBusId);
+    }
+
+    [Fact]
+    public void TransformerPrimaryThroughBreakerToStsInput_IsRejectedBySupplyDirectionContract()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, _, _) = AddPortWiredSts(project);
+        project.Edges.RemoveAll(e => e.FromNodeId == sts.Id && e.FromPortId.StartsWith("b_in_", StringComparison.Ordinal));
+        var xf = AddNode(project, "wrong-side-transformer", "transformer", "反向接入变压器", 900, 420);
+        xf.Parameters["primaryVoltage"] = 220000d;
+        xf.Parameters["secondaryVoltage"] = 35000d;
+        xf.Parameters["ratedPowerKva"] = 31500d;
+        var breaker = AddNode(project, "wrong-side-breaker", "ac_breaker", "反向输入断路器", 900, 380);
+        breaker.Parameters["ratedVoltage"] = 35000d;
+        foreach (var phase in new[] { "a", "b", "c" })
+        {
+            project.Edges.Add(new TopologyEdge { Id = $"wrong-xf-pri-{phase}", FromNodeId = xf.Id, FromPortId = $"pri_{phase}", ToNodeId = breaker.Id, ToPortId = phase });
+            project.Edges.Add(new TopologyEdge { Id = $"wrong-brk-sts-{phase}", FromNodeId = breaker.Id, FromPortId = $"{phase}2", ToNodeId = sts.Id, ToPortId = $"b_in_{phase}" });
+        }
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.False(save.Ok);
+        Assert.Equal("STS_PORT_BUS", save.Code);
+        Assert.Contains("一次侧", save.Message);
+        Assert.Contains("二次侧", save.Message);
+    }
 }
