@@ -475,7 +475,7 @@ namespace EssSimulator.Web.Topology
                 return null;
 
             var node = nodes[0];
-            var config = TopologyRuntimeConverter.BuildDieselGeneratorConfig(node);
+            var config = TopologyRuntimeConverter.BuildDieselGeneratorConfig(project, node);
             try
             {
                 _ = new EssSimulator.EssDeviceSimModel.Devices.DieselGeneratorDevice("dg1", config);
@@ -527,7 +527,8 @@ namespace EssSimulator.Web.Topology
                 && mapping.BusRuntimeIds.TryGetValue(connectedBusIds.First(), out var runtimeBus)
                 && runtimeBus == EssSimulator.EssDeviceSimModel.Model.RuntimeBusIds.Station35;
             bool busMode = allPhases && sameBus && station35;
-            var directSts = TopologyStsConnections.FindDirectStsBInput(project, node);
+            var directInput = TopologyStsConnections.FindDirectStsInput(project, node);
+            var directSts = directInput?.Sts;
             var directProfile = directSts != null
                 && StsVoltageProfileCatalog.TryGet(
                     TopologyParamHelper.GetString(directSts.Parameters, "voltageProfileId"),
@@ -538,14 +539,14 @@ namespace EssSimulator.Web.Topology
                 && string.Equals(directProfile.Id, StsVoltageProfileCatalog.Mv35kId, StringComparison.OrdinalIgnoreCase)
                 && directVoltage35k;
 
-            // 直连 STS B 的电压/频率错误应归因为设备与连接点不匹配，而不是笼统地报“没接 BUS35”。
+            // 直连 STS A/B 的电压/频率错误应归因为设备与连接点不匹配，而不是笼统地报“没接 BUS35”。
             if (directSts != null && directProfile != null
                 && string.Equals(directProfile.Id, StsVoltageProfileCatalog.Mv35kId, StringComparison.OrdinalIgnoreCase)
                 && !directVoltage35k)
             {
                 return Fail(
                     "DIESEL_BUS_MISMATCH",
-                    $"柴发「{node.Label}」额定线电压 {config.AcNominalLineVoltageV:0.##} V 与其直连的 35 kV STS B 路不匹配",
+                    $"柴发「{node.Label}」额定线电压 {config.AcNominalLineVoltageV:0.##} V 与其直连的 35 kV STS 输入不匹配",
                     problemNodeIds: new List<string> { node.Id });
             }
 
@@ -567,7 +568,7 @@ namespace EssSimulator.Web.Topology
                 return Fail(
                     "DIESEL_BUS35_ONLY",
                     $"柴发「{node.Label}」的 A/B/C 三相必须接到同一台 35 kV 站用母线（BUS_35），" +
-                    "或按相直连一台 35 kV STS 的 B 路输入端子 b_in_a/b_in_b/b_in_c",
+                    "或按相直连一台 35 kV STS 的 A/B 输入端子（a_in_a/b/c 或 b_in_a/b/c）",
                     problemNodeIds: new List<string> { node.Id });
             }
 

@@ -68,7 +68,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             RefreshSeriesDevicesAfterLeafStep(context, step);
 
             RunQuvRefinementIterations(context, step);
-            SystemFrequencyResolver.Refresh(_network, context, _ess.DieselGenerator);
+            SystemFrequencyResolver.Refresh(_network, context, StationFrequencyDiesel);
             SamplePccMeter(meterIntegrationStep);
 
             NetworkStepOrchestrator.ApplyGridResultsToEnergyStorageSystem(
@@ -147,7 +147,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             _grid.Activate(context, step);
 
             _graph.BusGrid.LineVoltageV = _network.Grid.Port.Output.Ac?.Internal.LineVoltageV ?? 0;
-            SystemFrequencyResolver.Refresh(_network, context, _ess.DieselGenerator);
+            SystemFrequencyResolver.Refresh(_network, context, StationFrequencyDiesel);
             _graph.BusGrid.FrequencyHz = _network.SystemFrequencyHz;
         }
 
@@ -475,7 +475,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
 
         private double EstimateBus35WhenMainOpen()
         {
-            if (_ess.DieselGenerator is { } diesel
+            if (!_graph.DieselOnDedicatedStsSourceBus
+                && _ess.DieselGenerator is { } diesel
                 && diesel.TryGetIslandVoltageInjection(out var dieselV, out _)
                 && dieselV > 1.0)
                 return dieselV;
@@ -498,6 +499,10 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             double ratio = _pccCfg.StationBusNominalLineVoltage / Math.Max(_pcsCfg.AcVoltageNominal, 1.0);
             return max690 * ratio;
         }
+
+        /// <summary>直连 STS A 的柴油机独占 BUS_35_MAINS，不应把孤立分区频率强加给站用网络。</summary>
+        private DieselGeneratorDevice? StationFrequencyDiesel =>
+            _graph.DieselOnDedicatedStsSourceBus ? null : _ess.DieselGenerator;
 
         /// <summary>
         /// 主断分闸：Coupler 不再驱动主断。无反送则二次为 0；有 35kV 反送则二次为岛压，一次仍跟电网。

@@ -287,7 +287,8 @@ namespace EssSimulator.EssDeviceSimModel
             }
 
             RadialGraph = new RadialNetworkGraph(
-                _electricalNetwork, pccCfg, pcsCfg, PvUnits, Svg, DieselGenerator);
+                _electricalNetwork, pccCfg, pcsCfg, PvUnits, Svg, DieselGenerator,
+                simCfg.DieselGenerator?.HostBusId);
             StationCoordinator = stationCoordinatorFactory?.Invoke(this)
                 ?? new DieselStsStationCoordinator(this);
             InitializeIslandLoads(simCfg);
@@ -318,6 +319,18 @@ namespace EssSimulator.EssDeviceSimModel
             StationCoordinator.RegisterStsSourceBAcceptance(branchId, acceptance);
         }
 
+        /// <summary>注册/撤销某条 STS 的 A 路进程内接载许可；用于替代默认电源分区协调策略。</summary>
+        public void RegisterStsSourceAAcceptance(string branchId, Func<bool>? acceptance)
+        {
+            if (string.IsNullOrWhiteSpace(branchId)
+                || !_stsBranches.Any(b => string.Equals(b.BranchId, branchId, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"未配置 STS 支路：{branchId}", nameof(branchId));
+            if (StationCoordinator is DieselStsStationCoordinator dieselCoordinator)
+                dieselCoordinator.RegisterStsSourceAAcceptance(branchId, acceptance);
+            else if (acceptance == null)
+                throw new ArgumentException("当前站级协调器不支持 A 路接载许可注册", nameof(acceptance));
+        }
+
         public bool TryGetStsBranch(string branchId, out StsProtectedLoadBranch branch)
         {
             branch = _stsBranches.FirstOrDefault(
@@ -346,7 +359,21 @@ namespace EssSimulator.EssDeviceSimModel
                     cfg.SourceBBusId,
                     cfg.ProtectedLoadActivePowerKw,
                     cfg.ProtectedLoadReactivePowerKvar,
-                    sourceAAcceptsLoad: () => true,
+                    sourceAAcceptsLoad: () =>
+                    {
+                        if (StationCoordinator is DieselStsStationCoordinator dieselCoordinator
+                            && dieselCoordinator.IsStsBranchDieselManagedOnSide(branchId, StsSourceId.A))
+                        {
+                            var dg = DieselGenerator?.GetSnapshot();
+                            bool dieselIslandForming = dg != null
+                                && dg.EnableIslandMode
+                                && dg.IslandGridForming
+                                && dg.RunState is DieselGeneratorRunState.IslandForming
+                                    or DieselGeneratorRunState.Islanded;
+                            return !dieselIslandForming || dieselCoordinator.IsStsSourceAAccepted(branchId);
+                        }
+                        return true;
+                    },
                     sourceBAcceptsLoad: () =>
                     {
                         if (hasOutputNetwork)
@@ -355,7 +382,7 @@ namespace EssSimulator.EssDeviceSimModel
                             // 变成 B 路只能由柴发许可的固定角色。只有柴发确实处于孤岛建压/带载
                             // 并托管该 B 支路时，才由柴油机容量许可约束合闸。
                             if (StationCoordinator is not DieselStsStationCoordinator dieselCoordinator
-                                || !dieselCoordinator.IsStsBranchDieselManaged(branchId))
+                                || !dieselCoordinator.IsStsBranchDieselManagedOnSide(branchId, StsSourceId.B))
                                 return true;
                             var dg = DieselGenerator?.GetSnapshot();
                             bool dieselIslandForming = dg != null

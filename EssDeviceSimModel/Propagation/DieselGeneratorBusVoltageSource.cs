@@ -10,16 +10,23 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
     internal sealed class DieselGeneratorBusVoltageSource : IBusVoltageSource
     {
         private readonly DieselGeneratorDevice _generator;
+        private readonly bool _dedicatedStsSourceZone;
 
-        public DieselGeneratorBusVoltageSource(DieselGeneratorDevice generator) => _generator = generator;
+        public DieselGeneratorBusVoltageSource(DieselGeneratorDevice generator, bool dedicatedStsSourceZone = false)
+        {
+            _generator = generator;
+            _dedicatedStsSourceZone = dedicatedStsSourceZone;
+        }
 
         public string SourceId => $"{_generator.DeviceId}:island-vf";
 
         public bool IsInjecting(DeviceStepContext context) =>
-            !context.MainBreakerClosed && _generator.TryGetIslandVoltageInjection(out _, out _);
+            (!context.MainBreakerClosed || _dedicatedStsSourceZone)
+            && _generator.TryGetIslandVoltageInjection(out _, out _);
 
         public (double LineVoltageV, double FrequencyHz) GetInjection(DeviceStepContext context) =>
-            !context.MainBreakerClosed && _generator.TryGetIslandVoltageInjection(out var v, out var f)
+            (!context.MainBreakerClosed || _dedicatedStsSourceZone)
+            && _generator.TryGetIslandVoltageInjection(out var v, out var f)
                 ? (v, f)
                 : (0, 0);
     }
