@@ -296,21 +296,22 @@ public class StsTopologyIntegrationTests
         Assert.Equal("STS_LOAD_VOLTAGE_MISMATCH", voltage.Code);
     }
 
-    private static TopologyNode AddDirectDieselToStsB(
-        TopologyProject project, TopologyNode sts, double ratedKw = 800, double voltage = 35000)
+    private static TopologyNode AddDirectDieselToSts(
+        TopologyProject project, TopologyNode sts, string inputSide, double ratedKw = 800, double voltage = 35000)
     {
-        project.Edges.RemoveAll(e => e.FromNodeId == sts.Id && e.FromPortId.StartsWith("b_in_", StringComparison.Ordinal));
+        string portPrefix = inputSide == "A" ? "a_in_" : "b_in_";
+        project.Edges.RemoveAll(e => e.FromNodeId == sts.Id && e.FromPortId.StartsWith(portPrefix, StringComparison.Ordinal));
         var diesel = new TopologyNode
         {
-            Id = "dg-direct-b",
+            Id = $"dg-direct-{inputSide.ToLowerInvariant()}",
             TemplateId = TopologyTemplates.DieselGeneratorId,
-            Label = "直连B路柴发",
+            Label = $"直连{inputSide}路柴发",
             X = 980,
             Y = 560
         };
         foreach (var kv in TopologyTemplates.Get(TopologyTemplates.DieselGeneratorId)!.DefaultParameters)
             diesel.Parameters[kv.Key] = kv.Value;
-        diesel.Parameters["name"] = "直连B路柴发";
+        diesel.Parameters["name"] = $"直连{inputSide}路柴发";
         diesel.Parameters["ratedPowerKw"] = ratedKw;
         diesel.Parameters["acNominalLineVoltageV"] = voltage;
         project.Nodes.Add(diesel);
@@ -322,11 +323,19 @@ public class StsTopologyIntegrationTests
                 FromNodeId = diesel.Id,
                 FromPortId = $"ac_{phase}",
                 ToNodeId = sts.Id,
-                ToPortId = $"b_in_{phase}"
+                ToPortId = $"{portPrefix}{phase}"
             });
         }
         return diesel;
     }
+
+    private static TopologyNode AddDirectDieselToStsB(
+        TopologyProject project, TopologyNode sts, double ratedKw = 800, double voltage = 35000) =>
+        AddDirectDieselToSts(project, sts, "B", ratedKw, voltage);
+
+    private static TopologyNode AddDirectDieselToStsA(
+        TopologyProject project, TopologyNode sts, double ratedKw = 800, double voltage = 35000) =>
+        AddDirectDieselToSts(project, sts, "A", ratedKw, voltage);
 
     [Fact]
     public void DieselDirectlyWiredTo35kStsBInput_ResolvesAsStation35WithoutPhysicalBus()
@@ -349,9 +358,36 @@ public class StsTopologyIntegrationTests
         Assert.Equal(RuntimeBusIds.Station35Mains, branch.SourceABusId);
         Assert.Equal(RuntimeBusIds.Station35, branch.SourceBBusId);
         Assert.Equal("直连B路柴发", overlay.DieselGenerator!.Name);
+        Assert.Equal(RuntimeBusIds.Station35, overlay.DieselGenerator.HostBusId);
         Assert.Equal(800, overlay.DieselGenerator.RatedPowerKw);
         Assert.Equal(35000, overlay.DieselGenerator.AcNominalLineVoltageV);
         Assert.Equal(600, branch.ProtectedLoadActivePowerKw);
+    }
+
+    [Fact]
+    public void DieselDirectlyWiredTo35kStsAInput_UsesDedicatedMainsSourceZone()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (sts, _, stationBus) = AddPortWiredSts(project);
+        var diesel = AddDirectDieselToStsA(project, sts, ratedKw: 800);
+
+        Assert.DoesNotContain(project.Edges, e =>
+            (e.FromNodeId == diesel.Id || e.ToNodeId == diesel.Id)
+            && project.Nodes.FirstOrDefault(n => n.Id == (e.FromNodeId == diesel.Id ? e.ToNodeId : e.FromNodeId))?.TemplateId == "ac_bus");
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        var branch = Assert.Single(overlay!.StsBranches);
+        // A 路直连柴发独占 Mains 电源分区；B 路仍是实际站用 BUS_35，两者不冲突。
+        Assert.Equal(RuntimeBusIds.Station35Mains, branch.SourceABusId);
+        Assert.Equal(RuntimeBusIds.Station35, branch.SourceBBusId);
+        Assert.Equal(RuntimeBusIds.Station35Mains, overlay.DieselGenerator!.HostBusId);
+        Assert.Equal("直连A路柴发", overlay.DieselGenerator.Name);
+        Assert.Equal(800, overlay.DieselGenerator.RatedPowerKw);
+        Assert.Equal(stationBus.Id, project.Nodes.Single(n => n.TemplateId == "ac_bus"
+            && TopologyElectricalMapper.Map(project).BusRuntimeIds[n.Id] == RuntimeBusIds.Station35).Id);
     }
 
     [Fact]
