@@ -53,8 +53,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             _outputNetwork = outputNetwork;
             if (outputNetworkConfig != null || _outputNetwork != null)
             {
-                loadActivePowerKw = outputNetworkConfig?.Loads.Sum(l => l.ActivePowerKw) ?? 0;
-                loadReactivePowerKvar = outputNetworkConfig?.Loads.Sum(l => l.ReactivePowerKvar) ?? 0;
+                loadActivePowerKw = outputNetworkConfig?.AllLoads().Sum(l => l.ActivePowerKw) ?? 0;
+                loadReactivePowerKvar = outputNetworkConfig?.AllLoads().Sum(l => l.ReactivePowerKvar) ?? 0;
             }
             _loadActivePowerKw = loadActivePowerKw;
             _loadReactivePowerKvar = loadReactivePowerKvar;
