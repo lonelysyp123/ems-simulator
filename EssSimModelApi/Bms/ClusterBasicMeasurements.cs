@@ -13,6 +13,9 @@ public class ClusterBasicMeasurements
         public float MaxCRate { get; set; } = 0.5f;
 
         public float? TotalVoltage { get; set; } // 簇端总电压
+        /// <summary>簇平衡总电压：仅由 SOC 决定，用于把允许功率换算成允许电流，避免端电压随电流变化的代数反馈。</summary>
+        [System.Runtime.Serialization.IgnoreDataMember]
+        public float? TotalOpenCircuitVoltage { get; set; }
         public float? Current { get; set; } // 簇端电流
         public float? Power { get; set; } // 簇端功率
         public float? SOC { get; set; } // 荷电状态
@@ -23,8 +26,14 @@ public class ClusterBasicMeasurements
         public int? OperationStatus { get; set; } // 运行状态码
         // 电压相关
         public float? MaxCellVoltage { get; set; } // 最大单体电压
+        /// <summary>最大单体平衡开路电压：用于充电限值的电压降额，不含充电电流引起的瞬时极化与内阻压升。</summary>
+        [System.Runtime.Serialization.IgnoreDataMember]
+        public float? MaxCellOpenCircuitVoltage { get; set; }
         public int? MaxCellVoltageId { get; set; } // 最大单体编号
         public float? MinCellVoltage { get; set; } // 最小单体电压
+        /// <summary>最小单体平衡开路电压：用于放电限值的电压降额。</summary>
+        [System.Runtime.Serialization.IgnoreDataMember]
+        public float? MinCellOpenCircuitVoltage { get; set; }
         public int? MinCellVoltageId { get; set; } // 最小单体编号
         public float? AvgCellVoltage { get; set; } // 单体平均电压
         public float? CellVoltageSum { get; set; } // 单体累加和总压
@@ -48,8 +57,9 @@ public class ClusterBasicMeasurements
             {
                 if (!SOC.HasValue) return null;
                 float basePower = Math.Max(0f, NominalEnergyKWh) * Math.Max(0f, MaxCRate);
+                float? limitVoltage = MaxCellOpenCircuitVoltage is > 0 ? MaxCellOpenCircuitVoltage : MaxCellVoltage;
                 float factor = BmsCurrentLimitDerating.ChargeLimitFactor(
-                    SOC.Value, MinCellTemp, MaxCellTemp, MaxCellVoltage);
+                    SOC.Value, MinCellTemp, MaxCellTemp, limitVoltage);
                 return basePower * factor;
             }
         } 
@@ -60,8 +70,9 @@ public class ClusterBasicMeasurements
             {
                 if (!SOC.HasValue) return null;
                 float basePower = Math.Max(0f, NominalEnergyKWh) * Math.Max(0f, MaxCRate);
+                float? limitVoltage = MinCellOpenCircuitVoltage is > 0 ? MinCellOpenCircuitVoltage : MinCellVoltage;
                 float factor = BmsCurrentLimitDerating.DischargeLimitFactor(
-                    SOC.Value, MinCellTemp, MaxCellTemp, MinCellVoltage);
+                    SOC.Value, MinCellTemp, MaxCellTemp, limitVoltage);
                 return basePower * factor;
             }
         } 
@@ -70,10 +81,11 @@ public class ClusterBasicMeasurements
         { 
             get
             {
-                // 根据最大充电功率和当前总电压计算最大充电电流
-                if (MaxChargePower.HasValue && TotalVoltage.HasValue && TotalVoltage.Value > 0)
+                // 用平衡总电压换算，避免充电电流抬高端电压后反向压低“最大充电电流”的代数振荡。
+                float? voltage = TotalOpenCircuitVoltage is > 0 ? TotalOpenCircuitVoltage : TotalVoltage;
+                if (MaxChargePower.HasValue && voltage.HasValue && voltage.Value > 0)
                 {
-                    return MaxChargePower.Value * 1000 / TotalVoltage.Value;
+                    return MaxChargePower.Value * 1000 / voltage.Value;
                 }
                 else
                 {
@@ -86,10 +98,10 @@ public class ClusterBasicMeasurements
         { 
             get
             {
-                // 根据最大放电功率和当前总电压计算最大放电电流
-                if (MaxDischargePower.HasValue && TotalVoltage.HasValue && TotalVoltage.Value > 0)
+                float? voltage = TotalOpenCircuitVoltage is > 0 ? TotalOpenCircuitVoltage : TotalVoltage;
+                if (MaxDischargePower.HasValue && voltage.HasValue && voltage.Value > 0)
                 {
-                    return MaxDischargePower.Value * 1000 / TotalVoltage.Value;
+                    return MaxDischargePower.Value * 1000 / voltage.Value;
                 }
                 else
                 {

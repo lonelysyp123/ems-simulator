@@ -20,6 +20,8 @@ namespace EssSimulator.EssDeviceSimModel
     public class ClusterState
     {
         public double TotalVoltage { get; set; }             // 簇总电压(V)
+        /// <summary>簇平衡总电压 (V)：各 pack 平衡开路电压之和，不含倍率极化与内阻压降。</summary>
+        public double TotalOpenCircuitVoltage { get; set; }
         public double TotalCurrent { get; set; }             // 簇总电流(A)
         public double MaxPackVoltage { get; set; }           // 最大模组电压(V)
         public double MinPackVoltage { get; set; }           // 最小模组电压(V)
@@ -33,6 +35,8 @@ namespace EssSimulator.EssDeviceSimModel
         public bool EquivalentCells { get; set; }
         /// <summary>等效单体电压 (V)。仅 <see cref="EquivalentCells"/> 时有效。</summary>
         public double EquivalentCellVoltage { get; set; }
+        /// <summary>等效单体平衡开路电压 (V)。仅由 SOC 决定，用于稳态限值降额。</summary>
+        public double EquivalentCellOpenCircuitVoltage { get; set; }
         /// <summary>等效单体温度 (°C)。仅 <see cref="EquivalentCells"/> 时有效。</summary>
         public double EquivalentCellTemp { get; set; }
         public double MaxPackSOC { get; set; }              // 最大模组SOC
@@ -154,6 +158,7 @@ namespace EssSimulator.EssDeviceSimModel
             {
                 pack.ApplyEquivalentState(
                     cell.Voltage,
+                    cell.OpenCircuitVoltage,
                     cell.SOC,
                     cell.Temperature,
                     soh,
@@ -165,6 +170,7 @@ namespace EssSimulator.EssDeviceSimModel
             UpdateClusterState(clusterCurrent, nodeTempC, timeStamp);
             _currentState.EquivalentCells = true;
             _currentState.EquivalentCellVoltage = cell.Voltage;
+            _currentState.EquivalentCellOpenCircuitVoltage = cell.OpenCircuitVoltage;
             _currentState.EquivalentCellTemp = cell.Temperature;
         }
 
@@ -175,6 +181,7 @@ namespace EssSimulator.EssDeviceSimModel
 
             // 计算电压相关参数
             double totalVoltage = packStates.Sum(p => p.TotalVoltage);
+            double totalOpenCircuitVoltage = packStates.Sum(p => p.TotalOpenCircuitVoltage);
             var packVoltages = packStates.Select(p => p.TotalVoltage).ToList();
             double voltageImbalance = packVoltages.Max() - packVoltages.Min();
 
@@ -196,6 +203,7 @@ namespace EssSimulator.EssDeviceSimModel
             _currentState = new ClusterState
             {
                 TotalVoltage = totalVoltage,
+                TotalOpenCircuitVoltage = totalOpenCircuitVoltage,
                 TotalCurrent = clusterCurrent,
                 MaxPackVoltage = packVoltages.Max(),
                 MinPackVoltage = packVoltages.Min(),
