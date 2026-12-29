@@ -370,7 +370,15 @@ public class StsTopologyIntegrationTests
         AddDirectDieselToStsB(wrongVoltage, stsWrong, voltage: 10000);
         var mismatch = TopologyValidator.ValidateProjectForSave(wrongVoltage);
         Assert.False(mismatch.Ok);
-        Assert.Equal("DIESEL_BUS35_ONLY", mismatch.Code);
+        Assert.Equal("DIESEL_BUS_MISMATCH", mismatch.Code);
+
+        var wrongFrequency = TopologyScaffold.BuildRadial(1);
+        var (stsFrequency, _, _) = AddPortWiredSts(wrongFrequency);
+        var dieselFrequency = AddDirectDieselToStsB(wrongFrequency, stsFrequency);
+        dieselFrequency.Parameters["frequencyNominalHz"] = 60d;
+        var frequency = TopologyValidator.ValidateProjectForSave(wrongFrequency);
+        Assert.False(frequency.Ok);
+        Assert.Equal("DIESEL_FREQUENCY_MISMATCH", frequency.Code);
     }
 
     private static (TopologyNode Bus, TopologyNode Load1, TopologyNode Load2) AddProtectedBus(

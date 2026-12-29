@@ -192,9 +192,12 @@ namespace EssSimulator.Web.Topology
             {
                 if (!otherIsSource && !otherIsBreaker)
                 {
+                    string topHint = other.TemplateId == TopologyTemplates.DieselGeneratorId
+                        ? "柴发机组按注入式发电支路建模，请接到母线的非电源侧（下侧 A'/B'/C'）三相端子；上侧仅保留给电网、主变进线或三相断路器"
+                        : $"母线「{bus.Label}」上侧拐角只能连接电压源（电网，或变压器二次侧）或三相断路器，不能接入「{other.Label}」。负荷设备请接到下侧拐角。";
                     return Fail(
                         "BUS_TOP_SOURCE_ONLY",
-                        $"母线「{bus.Label}」上侧拐角只能连接电压源（电网，或变压器二次侧）或三相断路器，不能接入「{other.Label}」。负荷设备请接到下侧拐角。",
+                        topHint,
                         newEdge.Id);
                 }
 
@@ -525,18 +528,98 @@ namespace EssSimulator.Web.Topology
                 && runtimeBus == EssSimulator.EssDeviceSimModel.Model.RuntimeBusIds.Station35;
             bool busMode = allPhases && sameBus && station35;
             var directSts = TopologyStsConnections.FindDirectStsBInput(project, node);
-            bool directStsMode = directSts != null
-                && string.Equals(
+            var directProfile = directSts != null
+                && StsVoltageProfileCatalog.TryGet(
                     TopologyParamHelper.GetString(directSts.Parameters, "voltageProfileId"),
-                    StsVoltageProfileCatalog.Mv35kId,
-                    StringComparison.OrdinalIgnoreCase)
-                && Math.Abs(config.AcNominalLineVoltageV - 35000) <= 1.0;
+                    out var resolvedProfile)
+                ? resolvedProfile : null;
+            bool directVoltage35k = Math.Abs(config.AcNominalLineVoltageV - 35000) <= 1.0;
+            bool directStsMode = directProfile != null
+                && string.Equals(directProfile.Id, StsVoltageProfileCatalog.Mv35kId, StringComparison.OrdinalIgnoreCase)
+                && directVoltage35k;
+
+            // 直连 STS B 的电压/频率错误应归因为设备与连接点不匹配，而不是笼统地报“没接 BUS35”。
+            if (directSts != null && directProfile != null
+                && string.Equals(directProfile.Id, StsVoltageProfileCatalog.Mv35kId, StringComparison.OrdinalIgnoreCase)
+                && !directVoltage35k)
+            {
+                return Fail(
+                    "DIESEL_BUS_MISMATCH",
+                    $"柴发「{node.Label}」额定线电压 {config.AcNominalLineVoltageV:0.##} V 与其直连的 35 kV STS B 路不匹配",
+                    problemNodeIds: new List<string> { node.Id });
+            }
+
+            // 部分接线/接到非 35 kV 站用段的场景保持原有 BUS35_ONLY 诊断；已完整接到后续站用分段时明确指出未支持边界。
+            if (!busMode && !directStsMode
+                && allPhases && sameBus
+                && mapping.BusRuntimeIds.TryGetValue(connectedBusIds.First(), out var otherRuntime)
+                && RuntimeBusIds.TryParseStationSection(otherRuntime, out int sectionIndex)
+                && sectionIndex > 0)
+            {
+                return Fail(
+                    "DIESEL_SECTION_UNSUPPORTED",
+                    $"柴发「{node.Label}」当前只支持第一段站用母线 BUS_35；多主变分段下的 {otherRuntime} 尚未纳入柴发建压/孤岛范围",
+                    problemNodeIds: new List<string> { node.Id });
+            }
+
             if (!busMode && !directStsMode)
             {
                 return Fail(
                     "DIESEL_BUS35_ONLY",
                     $"柴发「{node.Label}」的 A/B/C 三相必须接到同一台 35 kV 站用母线（BUS_35），" +
                     "或按相直连一台 35 kV STS 的 B 路输入端子 b_in_a/b_in_b/b_in_c",
+                    problemNodeIds: new List<string> { node.Id });
+            }
+
+            // 运行时柴油机模型固定为 35 kV 设备；不能用母线 nominalVoltage 为 0 或后续通用回放漏掉这一约束。
+            if (!directVoltage35k)
+            {
+                var voltageProblems = new List<string> { node.Id };
+                if (sameBus) voltageProblems.Add(connectedBusIds.First());
+                return Fail(
+                    "DIESEL_BUS_MISMATCH",
+                    $"柴发「{node.Label}」额定线电压 {config.AcNominalLineVoltageV:0.##} V，当前组态校验只支持 35 kV 并网柴发",
+                    problemNodeIds: voltageProblems);
+            }
+            if (busMode)
+            {
+                var busNode = FindNode(project, connectedBusIds.First());
+                double busNominal = busNode == null
+                    ? 0
+                    : TopologyParamHelper.GetDouble(busNode.Parameters, "nominalVoltage", 0);
+                if (busNominal > 1 && Math.Abs(busNominal - config.AcNominalLineVoltageV) > 1.0)
+                {
+                    return Fail(
+                        "DIESEL_BUS_MISMATCH",
+                        $"柴发「{node.Label}」额定线电压 {config.AcNominalLineVoltageV:0.##} V 与母线「{busNode?.Label}」额定电压 {busNominal:0.##} V 不匹配",
+                        problemNodeIds: new List<string> { node.Id, connectedBusIds.First() });
+                }
+            }
+
+            double targetFrequencyHz;
+            if (busMode)
+            {
+                var grid = project.Nodes.FirstOrDefault(n => n.TemplateId == "grid");
+                targetFrequencyHz = TopologyParamHelper.GetDouble(grid?.Parameters, "frequencyHz", 50);
+                if (!double.IsFinite(targetFrequencyHz) || targetFrequencyHz <= 0)
+                    targetFrequencyHz = 50;
+            }
+            else
+            {
+                targetFrequencyHz = directProfile!.NominalFrequencyHz;
+            }
+            double frequencyToleranceHz = Math.Max(0, config.SyncFrequencyToleranceHz);
+            bool directFrequencyWindow = directProfile == null
+                || (config.FrequencyNominalHz >= directProfile.QualifyFrequencyMinHz
+                    && config.FrequencyNominalHz <= directProfile.QualifyFrequencyMaxHz);
+            if (!double.IsFinite(config.FrequencyNominalHz)
+                || Math.Abs(config.FrequencyNominalHz - targetFrequencyHz) > frequencyToleranceHz + 1e-9
+                || !directFrequencyWindow)
+            {
+                return Fail(
+                    "DIESEL_FREQUENCY_MISMATCH",
+                    $"柴发「{node.Label}」额定频率 {config.FrequencyNominalHz:0.###} Hz 与其并网电源目标 {targetFrequencyHz:0.###} Hz " +
+                    $"不匹配（允许同期频差 {frequencyToleranceHz:0.###} Hz）",
                     problemNodeIds: new List<string> { node.Id });
             }
 
