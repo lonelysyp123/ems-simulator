@@ -213,6 +213,57 @@ describe('buildTopologyMainLineLayout pv units', () => {
   })
 })
 
+describe('buildTopologyMainLineLayout protected transformer branches', () => {
+  it('aggregates loads, storage and PV behind a protected transformer and skips open feeder branches', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+      { ...node('bus35', 'ac_bus', '35kV 电源母线', 120, { nominalVoltage: 35000 }), y: 120 },
+      {
+        ...node('sts1', 'sts', '关键负荷STS', 700, {
+          name: '关键负荷STS', voltageProfileId: 'mv-35k'
+        }),
+        y: 420
+      },
+      { ...node('protectedBus', 'ac_bus', '受保护35kV母线', 760, { nominalVoltage: 35000 }), y: 560 },
+      { ...node('stepdown', 'transformer', '2级变压器', 760, {
+        primaryVoltage: 35000, secondaryVoltage: 690, ratedPowerKva: 1600
+      }), y: 650 },
+      { ...node('bus690', 'ac_bus', '受保护690V母线', 760, { nominalVoltage: 690 }), y: 760 },
+      { ...node('load1', 'load', '690V负载', 660, { activePowerKw: -420, reactivePowerKvar: 50 }), y: 860 },
+      { ...node('feedBrk', 'ac_breaker', '备用馈线开关', 760, { closed: false }), y: 830 },
+      { ...node('load2', 'load', '分闸支路负载', 760, { activePowerKw: -300, reactivePowerKvar: 30 }), y: 920 },
+      { ...node('pcs1', 'pcs', '690V储能', 840, { acVoltage: 690 }), y: 860 },
+      { ...node('pv1', 'pv_unit', '690V光伏单元', 940, { acVoltage: 690 }), y: 860 }
+    ]
+    const edges = [
+      { fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus35', toPortId: 'a' }
+    ]
+    for (const phase of ['a', 'b', 'c']) {
+      edges.push({ fromNodeId: 'sts1', fromPortId: `a_in_${phase}`, toNodeId: 'bus35', toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'sts1', fromPortId: `b_in_${phase}`, toNodeId: 'bus35', toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'sts1', fromPortId: `out_${phase}`, toNodeId: 'protectedBus', toPortId: phase })
+      edges.push({ fromNodeId: 'protectedBus', fromPortId: `${phase}2`, toNodeId: 'stepdown', toPortId: `pri_${phase}` })
+      edges.push({ fromNodeId: 'stepdown', fromPortId: `sec_${phase}`, toNodeId: 'bus690', toPortId: phase })
+      edges.push({ fromNodeId: 'bus690', fromPortId: `${phase}2`, toNodeId: 'load1', toPortId: phase })
+      edges.push({ fromNodeId: 'bus690', fromPortId: `${phase}2`, toNodeId: 'feedBrk', toPortId: phase })
+      edges.push({ fromNodeId: 'feedBrk', fromPortId: `${phase}2`, toNodeId: 'load2', toPortId: phase })
+      edges.push({ fromNodeId: 'bus690', fromPortId: `${phase}2`, toNodeId: 'pcs1', toPortId: `ac_${phase}` })
+      edges.push({ fromNodeId: 'bus690', fromPortId: `${phase}2`, toNodeId: 'pv1', toPortId: `ac_${phase}` })
+    }
+
+    const layout = buildTopologyMainLineLayout({ nodes, edges }, [])
+    const sts = layout.stses[0]
+    assert.equal(sts.protectedLoadActivePowerKw, 420)
+    assert.equal(sts.protectedLoadLabel, '受保护35kV母线 · 1 台负载')
+    assert.equal(sts.protectedStorageCount, 1)
+    assert.equal(sts.protectedPvCount, 1)
+    assert.equal(layout.buses.some(b => b.id === 'protectedBus' || b.id === 'bus690'), false)
+    assert.equal(layout.transformers.some(t => t.id === 'stepdown'), false)
+    assert.equal(layout.loads.length, 0)
+    assert.equal(layout.unknowns.length, 0)
+  })
+})
+
 describe('buildTopologyMainLineLayout follows topology graph', () => {
   it('does not invent a station transformer when the project has none', () => {
     const topology = {
