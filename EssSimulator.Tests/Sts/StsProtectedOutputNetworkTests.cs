@@ -417,4 +417,179 @@ public class StsProtectedOutputNetworkTests
         Assert.Equal(600, predictedNoBalance.NetExchangeActivePowerKw, 3);
         Assert.Equal(0, predictedNoBalance.StorageDischargePowerKw, 3);
     }
+
+    private static SimulatorConfig ConfigWithTransformerBranch(
+        bool withGridFormingStorage, StsOutputPvConfig? pvOnSecondary = null)
+    {
+        var transformer = new StsOutputTransformerConfig
+        {
+            Id = "stepdown-xf",
+            Name = "2级变压器",
+            PrimaryBusId = "protected-bus",
+            SecondaryBusId = "protected-bus-690",
+            SecondaryBusName = "保护690母线",
+            PrimaryVoltageV = 35000,
+            SecondaryVoltageV = 690,
+            RatedPowerKva = 1000,
+            NoLoadLossKw = 0.1,
+            LoadLossKw = 1.0,
+            ImpedancePercent = 5,
+            Loads =
+            {
+                new StsOutputLoadConfig
+                {
+                    Id = "load690", Name = "690V负载", ActivePowerKw = 600, ReactivePowerKvar = 100
+                }
+            }
+        };
+        if (withGridFormingStorage)
+        {
+            transformer.Storages.Add(new StsOutputStorageConfig
+            {
+                Id = "storage690",
+                Name = "690V构网储能",
+                RatedPowerKw = 1000,
+                MaxPowerKw = 1000,
+                MaxChargePowerKw = 1000,
+                MaxDischargePowerKw = 1000,
+                RatedEnergyKwh = 1000,
+                InitialSoc = 0.6,
+                MinSoc = 0.1,
+                MaxSoc = 0.95,
+                Efficiency = 1.0,
+                MaxChargeRate = 2.0,
+                GridFormingEnabled = true
+            });
+        }
+        if (pvOnSecondary != null)
+            transformer.PvUnits.Add(pvOnSecondary);
+        return new SimulatorConfig
+        {
+            Devices = { new EssUnitConfig(), new EssUnitConfig() },
+            StsBranches =
+            {
+                new StsBranchRuntimeConfig
+                {
+                    Id = "sts1",
+                    SourceABusId = RuntimeBusIds.Station35Mains,
+                    SourceBBusId = RuntimeBusIds.Station35,
+                    ProtectedLoadActivePowerKw = 600,
+                    ProtectedLoadReactivePowerKvar = 100,
+                    Device = new StsDeviceConfig
+                    {
+                        Name = "关键负荷 STS",
+                        VoltageProfileId = StsVoltageProfileCatalog.Mv35kId,
+                        RatedCurrentA = 2000
+                    },
+                    OutputNetwork = new StsProtectedOutputNetworkConfig
+                    {
+                        BusId = "protected-bus",
+                        Name = "关键负荷保护母线",
+                        Transformers = { transformer }
+                    }
+                }
+            }
+        };
+    }
+
+    [Fact]
+    public void TransformerBranch_SecondaryLoadAndLossesParticipateInExternalExchange()
+    {
+        using var ess = CreateEss(ConfigWithTransformerBranch(withGridFormingStorage: false));
+        var busA = ess.RadialGraph.Bus35Mains;
+        var busB = ess.RadialGraph.Bus35;
+        busA.LineVoltageV = 35000;
+        busA.FrequencyHz = 50;
+        busB.LineVoltageV = 0;
+        busB.FrequencyHz = 0;
+        var branch = Assert.Single(ess.StsBranches);
+        Assert.Equal(600, branch.ProtectedLoadActivePowerKw, 3);
+
+        ess.RadialGraph.StepStsBranches(T0, TimeSpan.FromSeconds(1));
+        var output = branch.GetSnapshot().ProtectedOutput!;
+        var transformer = Assert.Single(output.Transformers);
+        Assert.Equal("stepdown-xf", transformer.Id);
+        Assert.True(transformer.SecondaryBusEnergized);
+        Assert.Equal(690, transformer.SecondaryLineVoltageV, 3);
+        Assert.Equal(600, transformer.SecondaryActivePowerKw, 3);
+        Assert.True(transformer.LossActivePowerKw > 0.3 && transformer.LossActivePowerKw < 0.8);
+        Assert.True(transformer.LossReactivePowerKvar > 10);
+        Assert.Equal(transformer.SecondaryActivePowerKw + transformer.LossActivePowerKw,
+            transformer.PrimaryActivePowerKw, 3);
+        Assert.Equal(600 + transformer.LossActivePowerKw, output.LoadActivePowerKw + output.TransformerLossActivePowerKw, 3);
+        Assert.Equal(transformer.PrimaryActivePowerKw, output.NetExchangeActivePowerKw, 3);
+        Assert.True(transformer.LoadingPercent > 60 && transformer.LoadingPercent < 62);
+    }
+
+    [Fact]
+    public void TransformerBranch_StorageOnSecondaryCanGridFormAndServeLocalLoad()
+    {
+        using var ess = CreateEss(ConfigWithTransformerBranch(withGridFormingStorage: true));
+        var busA = ess.RadialGraph.Bus35Mains;
+        var busB = ess.RadialGraph.Bus35;
+        busA.LineVoltageV = 0;
+        busA.FrequencyHz = 0;
+        busB.LineVoltageV = 0;
+        busB.FrequencyHz = 0;
+
+        ess.RadialGraph.StepStsBranches(T0, TimeSpan.FromSeconds(1));
+        var branch = Assert.Single(ess.StsBranches);
+        var output = branch.GetSnapshot().ProtectedOutput!;
+        Assert.True(output.OutputBusEnergized);
+        Assert.True(output.LocalGridFormingActive);
+        Assert.Equal("LocalGridForming", output.SupplyMode);
+        Assert.Equal(600, output.ServedLoadActivePowerKw, 3);
+        Assert.Equal(0, output.UnservedLoadActivePowerKw, 3);
+        var transformer = Assert.Single(output.Transformers);
+        Assert.True(transformer.SecondaryBusEnergized);
+        Assert.Equal(690, transformer.SecondaryLineVoltageV, 3);
+        Assert.True(transformer.LossActivePowerKw > 0);
+        Assert.Equal(0, transformer.PrimaryActivePowerKw, 3);
+        Assert.Equal(-transformer.LossActivePowerKw, transformer.SecondaryActivePowerKw, 3);
+        Assert.Equal(600 + transformer.LossActivePowerKw, output.StorageDischargePowerKw, 3);
+        Assert.Equal(0, output.NetExchangeActivePowerKw, 3);
+    }
+
+    [Fact]
+    public void TransformerBranch_PvOnSecondaryReducesTransformerFlowAndLosses()
+    {
+        var pv = new StsOutputPvConfig
+        {
+            Id = "pv690",
+            Name = "690V光伏",
+            Unit = new PvUnitRuntimeConfig
+            {
+                Name = "690V光伏",
+                InverterCount = 1,
+                StringCount = 16,
+                ModulesPerString = 30,
+                InverterRatedPowerKw = 320,
+                InverterMaxPowerKw = 320,
+                InverterRatedReactivePowerKvar = 0
+            }
+        };
+        using var ess = CreateEss(ConfigWithTransformerBranch(
+            withGridFormingStorage: false, pvOnSecondary: pv));
+        var branch = Assert.Single(ess.StsBranches);
+        var device = Assert.Single(branch.OutputNetwork!.PvDevices);
+        device.SetPlaneIrradianceWm2(200);
+        device.ArrayA.SetAmbientTemperatureC(25);
+        device.ArrayB.SetAmbientTemperatureC(25);
+        var busA = ess.RadialGraph.Bus35Mains;
+        var busB = ess.RadialGraph.Bus35;
+        busA.LineVoltageV = 35000;
+        busA.FrequencyHz = 50;
+        busB.LineVoltageV = 0;
+        busB.FrequencyHz = 0;
+
+        ess.RadialGraph.StepStsBranches(T0, TimeSpan.FromSeconds(1));
+        var output = branch.GetSnapshot().ProtectedOutput!;
+        Assert.True(output.PvAvailableActivePowerKw > 0);
+        Assert.Equal(output.PvAvailableActivePowerKw, output.PvUsedActivePowerKw, 3);
+        var transformer = Assert.Single(output.Transformers);
+        Assert.Equal(600 - output.PvUsedActivePowerKw, transformer.SecondaryActivePowerKw, 3);
+        Assert.Equal(transformer.SecondaryActivePowerKw + transformer.LossActivePowerKw,
+            transformer.PrimaryActivePowerKw, 3);
+        Assert.Equal(transformer.PrimaryActivePowerKw, output.NetExchangeActivePowerKw, 3);
+    }
 }
