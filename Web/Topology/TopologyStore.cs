@@ -33,6 +33,7 @@ namespace EssSimulator.Web.Topology
         private readonly string _projectsDir;
         private readonly string _modePath;
         private readonly string _overlayPath;
+        private readonly string _runtimeTopologyPath;
 
         public TopologyStore(IWebHostEnvironment env)
         {
@@ -42,6 +43,7 @@ namespace EssSimulator.Web.Topology
             _projectsDir = Path.Combine(_rootDir, "projects");
             _modePath = Path.Combine(_rootDir, "runtime-mode.json");
             _overlayPath = Path.Combine(_rootDir, "generated", "runtime-overlay.json");
+            _runtimeTopologyPath = Path.Combine(_rootDir, "generated", "runtime-topology.json");
             Directory.CreateDirectory(_libraryDir);
             Directory.CreateDirectory(_projectsDir);
             Directory.CreateDirectory(Path.GetDirectoryName(_overlayPath)!);
@@ -72,6 +74,7 @@ namespace EssSimulator.Web.Topology
 
         public string RootDirectory => _rootDir;
         public string OverlayPath => _overlayPath;
+        public string RuntimeTopologyPath => _runtimeTopologyPath;
 
         public TopologyProject LoadProject()
         {
@@ -359,6 +362,45 @@ namespace EssSimulator.Web.Topology
             {
                 if (File.Exists(_overlayPath))
                     File.Delete(_overlayPath);
+                if (File.Exists(_runtimeTopologyPath))
+                    File.Delete(_runtimeTopologyPath);
+            }
+        }
+
+        /// <summary>读取当前已应用到仿真的工程快照（与编辑中的草稿隔离）。</summary>
+        public TopologyProject? LoadRuntimeTopology()
+        {
+            lock (_gate)
+            {
+                if (!File.Exists(_runtimeTopologyPath)) return null;
+                try
+                {
+                    var p = JsonSerializer.Deserialize<TopologyProject>(File.ReadAllText(_runtimeTopologyPath), JsonOpts);
+                    if (p != null) PrepareLoaded(p);
+                    return p;
+                }
+                catch { return null; }
+            }
+        }
+
+        /// <summary>在应用工程到仿真时写入一份冻结的拓扑快照，供主接线图与当前运行态对齐。</summary>
+        public TopologyProject SaveRuntimeTopology(TopologyProject project)
+        {
+            if (project == null) throw new ArgumentNullException(nameof(project));
+            lock (_gate)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_runtimeTopologyPath)!);
+                File.WriteAllText(_runtimeTopologyPath, JsonSerializer.Serialize(project, JsonOpts));
+                return project;
+            }
+        }
+
+        public void ClearRuntimeTopology()
+        {
+            lock (_gate)
+            {
+                if (File.Exists(_runtimeTopologyPath))
+                    File.Delete(_runtimeTopologyPath);
             }
         }
 

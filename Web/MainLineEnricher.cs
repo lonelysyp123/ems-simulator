@@ -14,22 +14,28 @@ namespace EssSimulator.Web
     {
         public static MainLineViewModel Build(TopologyStore? topologyStore = null, SimulatorConfig? simCfg = null)
         {
+            var ess = SimulatorHost.Instance.TryGetEss();
+            bool hasStsOrDieselOnly = (ess?.StsBranches.Count ?? 0) > 0
+                || ess?.DieselGenerator != null
+                || (simCfg?.StsBranches?.Count ?? 0) > 0
+                || simCfg?.DieselGenerator != null;
             int channelCount = ResolveEssChannelCount(
                 GuiSimDataAccess.GetEssUnitCount(),
-                GuiSimDataAccess.GetPvUnitCount());
+                GuiSimDataAccess.GetPvUnitCount(),
+                hasStsOrDieselOnly);
             int unitCount = channelCount <= 0 ? 0 : GuiSimDataAccess.GetPhysicalUnitCount();
             var snap = GuiElectricalReader.ReadMainLine(0, unitCount);
             return Build(snap, channelCount, topologyStore, simCfg);
         }
 
         /// <summary>
-        /// 主接线储能支路数：纯光伏为 0（不伪造 PCS/BMS）；
+        /// 主接线储能支路数：纯光伏或仅含 STS/柴发的工程为 0（不伪造 PCS/BMS）；
         /// 全空配置回退 1，兼容旧 appsettings。
         /// </summary>
-        public static int ResolveEssChannelCount(int pcsCount, int pvCount)
+        public static int ResolveEssChannelCount(int pcsCount, int pvCount, bool hasStsOrDiesel = false)
         {
             if (pcsCount > 0) return pcsCount;
-            if (pvCount > 0) return 0;
+            if (pvCount > 0 || hasStsOrDiesel) return 0;
             return 1;
         }
 
@@ -42,9 +48,15 @@ namespace EssSimulator.Web
             TopologyStore? topologyStore = null,
             SimulatorConfig? simCfg = null)
         {
+            var ess = SimulatorHost.Instance.TryGetEss();
+            bool hasStsOrDieselOnly = (ess?.StsBranches.Count ?? 0) > 0
+                || ess?.DieselGenerator != null
+                || (simCfg?.StsBranches?.Count ?? 0) > 0
+                || simCfg?.DieselGenerator != null;
             int channelCount = channelCountOverride ?? ResolveEssChannelCount(
                 GuiSimDataAccess.GetEssUnitCount(),
-                GuiSimDataAccess.GetPvUnitCount());
+                GuiSimDataAccess.GetPvUnitCount(),
+                hasStsOrDieselOnly);
             var vm = new MainLineViewModel
             {
                 PropagationEnabled = snap.PropagationEnabled,
@@ -95,8 +107,16 @@ namespace EssSimulator.Web
                 var mode = store.LoadRuntimeMode();
                 if (!mode.EngineeringMode) return;
 
-                TopologyProject? project = null;
-                if (!string.IsNullOrWhiteSpace(mode.ActiveProjectId))
+                // 优先使用「应用到仿真时」冻结的运行态拓扑快照，避免组态编辑保存草稿直接篡改正在运行的主接线图；
+                // 旧环境尚未生成快照时再回退读取命名工程 / 当前工程。
+                TopologyProject? project = store.LoadRuntimeTopology();
+                if (project != null
+                    && !string.IsNullOrWhiteSpace(mode.ActiveProjectId)
+                    && !string.Equals(project.Id, mode.ActiveProjectId, StringComparison.OrdinalIgnoreCase))
+                {
+                    project = null;
+                }
+                if (project == null && !string.IsNullOrWhiteSpace(mode.ActiveProjectId))
                     project = store.LoadNamedProject(mode.ActiveProjectId!);
                 project ??= store.LoadProject();
                 if (project == null || project.Nodes.Count == 0) return;

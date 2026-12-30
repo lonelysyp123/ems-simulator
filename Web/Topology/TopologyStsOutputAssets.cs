@@ -9,8 +9,10 @@ namespace EssSimulator.Web.Topology
         public HashSet<string> LoadIds { get; } = new(StringComparer.Ordinal);
         public HashSet<string> PcsIds { get; } = new(StringComparer.Ordinal);
         public HashSet<string> PvUnitIds { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> PvPcsIds { get; } = new(StringComparer.Ordinal);
         public HashSet<string> PvGroupIds { get; } = new(StringComparer.Ordinal);
-        public bool HasAny => LoadIds.Count > 0 || PcsIds.Count > 0 || PvUnitIds.Count > 0 || PvGroupIds.Count > 0;
+        public HashSet<string> TransformerIds { get; } = new(StringComparer.Ordinal);
+        public bool HasAny => LoadIds.Count > 0 || PcsIds.Count > 0 || PvUnitIds.Count > 0 || PvPcsIds.Count > 0 || PvGroupIds.Count > 0;
 
         internal static TopologyStsOutputAssets Collect(TopologyProject project)
         {
@@ -54,6 +56,11 @@ namespace EssSimulator.Web.Topology
                 result.PvUnitIds.Add(target.Id);
                 return;
             }
+            if (target.TemplateId == "pv_pcs")
+            {
+                result.PvPcsIds.Add(target.Id);
+                return;
+            }
             if (target.TemplateId != "transformer") return;
             string pvuId = TopologyParamHelper.GetString(target.Parameters, "pvuId");
             if (!string.IsNullOrWhiteSpace(pvuId))
@@ -78,9 +85,13 @@ namespace EssSimulator.Web.Topology
                 if (asset.TemplateId == "load") result.LoadIds.Add(asset.Id);
                 else if (asset.TemplateId == "pcs") result.PcsIds.Add(asset.Id);
                 else if (asset.TemplateId == "pv_unit") result.PvUnitIds.Add(asset.Id);
-                else if (asset.TemplateId == "transformer"
-                    && !string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(asset.Parameters, "pvuId")))
-                    result.PvGroupIds.Add(TopologyParamHelper.GetString(asset.Parameters, "pvuId"));
+                else if (asset.TemplateId == "pv_pcs") result.PvPcsIds.Add(asset.Id);
+                else if (asset.TemplateId == "transformer")
+                {
+                    result.TransformerIds.Add(asset.Id);
+                    if (!string.IsNullOrWhiteSpace(TopologyParamHelper.GetString(asset.Parameters, "pvuId")))
+                        result.PvGroupIds.Add(TopologyParamHelper.GetString(asset.Parameters, "pvuId"));
+                }
                 if (link.TransformerSecondary != null)
                     CollectGraph(link.TransformerSecondary, result);
             }
@@ -140,7 +151,7 @@ namespace EssSimulator.Web.Topology
                 string fallback = direct.TemplateId switch
                 {
                     "load" => "受保护负载",
-                    "pv_unit" => "受保护光伏",
+                    "pv_unit" or "pv_pcs" => "受保护光伏",
                     "pcs" => "受保护储能",
                     _ => "受保护变压器"
                 };
@@ -216,6 +227,15 @@ namespace EssSimulator.Web.Topology
                         Id = asset.Id,
                         Name = DisplayName(asset, "受保护母线光伏"),
                         Unit = TopologyRuntimeConverter.ToPvUnit(asset, oneBasedIndex * 100 + assetIndex)
+                    });
+                }
+                else if (asset.TemplateId == "pv_pcs")
+                {
+                    pvUnits.Add(new StsOutputPvConfig
+                    {
+                        Id = asset.Id,
+                        Name = DisplayName(asset, "受保护母线光伏"),
+                        Unit = TopologyRuntimeConverter.ToDirectPvPcsUnit(project, asset, oneBasedIndex * 100 + assetIndex)
                     });
                 }
                 else if (asset.TemplateId == "pcs")

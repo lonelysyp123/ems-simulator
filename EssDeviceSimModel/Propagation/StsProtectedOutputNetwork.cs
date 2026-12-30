@@ -8,12 +8,49 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
     {
         public string Id { get; init; } = "";
         public string Name { get; init; } = "";
+        public bool Running { get; init; } = true;
         public double Soc { get; init; }
         public double EnergyKwh { get; init; }
+        public double RatedEnergyKwh { get; init; }
+        public double RatedPowerKw { get; init; }
+        public double MaxPowerKw { get; init; }
+        public double? TargetActivePowerKw { get; init; }
+        public double TargetReactivePowerKvar { get; init; }
         public double ChargePowerKw { get; init; }
         public double DischargePowerKw { get; init; }
         public bool GridFormingActive { get; init; }
         public bool GridFormingEnabled { get; init; }
+    }
+
+    public sealed class StsOutputPvArraySnapshot
+    {
+        public double PlaneOfArrayWm2 { get; init; }
+        public double AmbientTemperatureC { get; init; }
+        public double CellTemperatureC { get; init; }
+        public double IncidenceAngleDeg { get; init; }
+        public double Albedo { get; init; }
+        public double DcVoltageV { get; init; }
+        public double DcCurrentA { get; init; }
+        public double ActivePowerKw { get; init; }
+        public double AvailableAcPowerKw { get; init; }
+    }
+
+    public sealed class StsOutputPvSnapshot
+    {
+        public string Id { get; init; } = "";
+        public string Name { get; init; } = "";
+        public bool Running { get; init; }
+        public int OnOff { get; init; }
+        public bool Standby { get; init; }
+        public string StateText { get; init; } = "停机";
+        public double ActivePowerSettingKw { get; init; }
+        public double ActivePowerKw { get; init; }
+        public double ReactivePowerSettingKvar { get; init; }
+        public double ReactivePowerKvar { get; init; }
+        public double AvailableAcPowerKw { get; init; }
+        public bool DischargeCapEnabled { get; init; }
+        public double DischargeCapKw { get; init; }
+        public StsOutputPvArraySnapshot? ArrayA { get; init; }
     }
 
     public sealed class StsOutputTransformerSnapshot
@@ -68,6 +105,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public double TotalStorageRatedEnergyKwh { get; init; }
         public double WeightedSoc { get; init; }
         public IReadOnlyList<StsOutputStorageSnapshot> Storages { get; init; } = Array.Empty<StsOutputStorageSnapshot>();
+        public IReadOnlyList<StsOutputPvSnapshot> PvUnits { get; init; } = Array.Empty<StsOutputPvSnapshot>();
         public IReadOnlyList<StsOutputTransformerSnapshot> Transformers { get; init; } = Array.Empty<StsOutputTransformerSnapshot>();
     }
 
@@ -81,9 +119,11 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
     /// </summary>
     public sealed class StsProtectedOutputNetwork
     {
+        private readonly object _controlLock = new();
         private readonly StsProtectedOutputNetworkConfig _config;
         private readonly StsVoltageProfile _profile;
         private readonly List<PvUnitDevice> _pvDevices;
+        private readonly List<PvEntry> _pvEntries;
         private readonly List<StsOutputLoadConfig> _loads;
         private readonly List<StorageState> _storages;
         private readonly List<BranchRuntime> _transformerBranches;
@@ -102,6 +142,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 throw new ArgumentException("受保护输出网络资产列表不能为空", nameof(config));
 
             _pvDevices = new List<PvUnitDevice>();
+            _pvEntries = new List<PvEntry>();
             _loads = new List<StsOutputLoadConfig>();
             _storages = new List<StorageState>();
             _transformerBranches = new List<BranchRuntime>();
@@ -128,6 +169,190 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public IReadOnlyList<PvUnitDevice> PvDevices => _pvDevices;
         public bool HasGridFormingStorage =>
             _storages.Any(s => s.CanEstablishVoltage());
+
+        public bool TrySetStorageRunning(string storageId, bool running, out string message)
+        {
+            lock (_controlLock)
+            {
+                var st = _storages.FirstOrDefault(s => string.Equals(s.Config.Id, storageId, StringComparison.Ordinal));
+                if (st == null) { message = $"未找到受保护储能 {storageId}"; return false; }
+                st.SetRunning(running);
+                RefreshSnapshotAfterControl();
+                message = $"受保护储能 {st.Config.Name} 已{(running ? "启动" : "停机")}";
+                return true;
+            }
+        }
+
+        public bool TrySetStoragePower(string storageId, double? powerKw, out string message)
+        {
+            lock (_controlLock)
+            {
+                var st = _storages.FirstOrDefault(s => string.Equals(s.Config.Id, storageId, StringComparison.Ordinal));
+                if (st == null) { message = $"未找到受保护储能 {storageId}"; return false; }
+                if (powerKw.HasValue && !double.IsFinite(powerKw.Value))
+                {
+                    message = "有功设定值无效";
+                    return false;
+                }
+                st.SetPowerSetpoint(powerKw);
+                RefreshSnapshotAfterControl();
+                message = powerKw.HasValue
+                    ? $"受保护储能 {st.Config.Name} 有功设定 {powerKw.Value:0.#} kW"
+                    : $"受保护储能 {st.Config.Name} 已切回自动平衡";
+                return true;
+            }
+        }
+
+        public bool TrySetStorageReactive(string storageId, double reactiveKvar, out string message)
+        {
+            lock (_controlLock)
+            {
+                var st = _storages.FirstOrDefault(s => string.Equals(s.Config.Id, storageId, StringComparison.Ordinal));
+                if (st == null) { message = $"未找到受保护储能 {storageId}"; return false; }
+                if (!double.IsFinite(reactiveKvar)) { message = "无功设定值无效"; return false; }
+                st.SetReactiveSetpoint(reactiveKvar);
+                RefreshSnapshotAfterControl();
+                message = $"受保护储能 {st.Config.Name} 无功设定 {reactiveKvar:0.#} kvar";
+                return true;
+            }
+        }
+
+        public bool TrySetStorageSoc(string storageId, double socPercent, out string message)
+        {
+            lock (_controlLock)
+            {
+                var st = _storages.FirstOrDefault(s => string.Equals(s.Config.Id, storageId, StringComparison.Ordinal));
+                if (st == null) { message = $"未找到受保护储能 {storageId}"; return false; }
+                if (!double.IsFinite(socPercent) || socPercent < 0 || socPercent > 100)
+                {
+                    message = "SOC 必须在 0~100% 之间";
+                    return false;
+                }
+                st.SetSoc(socPercent / 100.0);
+                RefreshSnapshotAfterControl();
+                message = $"受保护储能 {st.Config.Name} SOC 已设为 {socPercent:0.#}%";
+                return true;
+            }
+        }
+
+        public bool TrySetPvRunning(string pvId, bool running, out string message)
+        {
+            lock (_controlLock)
+            {
+                var entry = _pvEntries.FirstOrDefault(p => string.Equals(p.Id, pvId, StringComparison.Ordinal));
+                if (entry == null) { message = $"未找到受保护光伏 {pvId}"; return false; }
+                entry.Device.Logger.SubarrayOnOff = (ushort)(running ? 1 : 0);
+                foreach (var inv in entry.Device.Inverters)
+                    inv.SyncExternalRunCommand(running);
+                RefreshSnapshotAfterControl();
+                message = $"受保护光伏 {entry.Name} 已{(running ? "启动" : "停机")}";
+                return true;
+            }
+        }
+
+        public bool TrySetPvActivePower(string pvId, double powerKw, out string message)
+        {
+            lock (_controlLock)
+            {
+                var entry = _pvEntries.FirstOrDefault(p => string.Equals(p.Id, pvId, StringComparison.Ordinal));
+                if (entry == null) { message = $"未找到受保护光伏 {pvId}"; return false; }
+                if (!double.IsFinite(powerKw) || powerKw < 0) { message = "光伏有功设定值须为非负数"; return false; }
+                double perInv = powerKw / Math.Max(1, entry.Device.Inverters.Count);
+                foreach (var inv in entry.Device.Inverters)
+                    inv.SetPowerCommand(perInv, inv.ReactivePowerSettingKvar);
+                RefreshSnapshotAfterControl();
+                message = $"受保护光伏 {entry.Name} 有功设定 {powerKw:0.#} kW";
+                return true;
+            }
+        }
+
+        public bool TrySetPvReactivePower(string pvId, double reactiveKvar, out string message)
+        {
+            lock (_controlLock)
+            {
+                var entry = _pvEntries.FirstOrDefault(p => string.Equals(p.Id, pvId, StringComparison.Ordinal));
+                if (entry == null) { message = $"未找到受保护光伏 {pvId}"; return false; }
+                if (!double.IsFinite(reactiveKvar)) { message = "光伏无功设定值无效"; return false; }
+                double perInv = reactiveKvar / Math.Max(1, entry.Device.Inverters.Count);
+                foreach (var inv in entry.Device.Inverters)
+                    inv.SetPowerCommand(inv.ActivePowerSettingKw, perInv);
+                RefreshSnapshotAfterControl();
+                message = $"受保护光伏 {entry.Name} 无功设定 {reactiveKvar:0.#} kvar";
+                return true;
+            }
+        }
+
+        public bool TrySetPvMaxDischarge(string pvId, bool enabled, double powerKw, out string message)
+        {
+            lock (_controlLock)
+            {
+                var entry = _pvEntries.FirstOrDefault(p => string.Equals(p.Id, pvId, StringComparison.Ordinal));
+                if (entry == null) { message = $"未找到受保护光伏 {pvId}"; return false; }
+                if (enabled && (!double.IsFinite(powerKw) || powerKw < 0))
+                {
+                    message = "最大放电设定值须为非负数";
+                    return false;
+                }
+                entry.DischargeCapEnabled = enabled;
+                entry.DischargeCapKw = enabled ? powerKw : 0;
+                if (enabled)
+                {
+                    double perInv = powerKw / Math.Max(1, entry.Device.Inverters.Count);
+                    foreach (var inv in entry.Device.Inverters)
+                    {
+                        if (inv.ActivePowerSettingKw > perInv)
+                            inv.SetPowerCommand(perInv, inv.ReactivePowerSettingKvar);
+                    }
+                }
+                RefreshSnapshotAfterControl();
+                message = enabled
+                    ? $"受保护光伏 {entry.Name} 最大放电限制 {powerKw:0.#} kW"
+                    : $"受保护光伏 {entry.Name} 已清除最大放电限制";
+                return true;
+            }
+        }
+
+        public bool TrySetPvClimate(string pvId, double? temperatureC, double? angleDeg, out string message)
+        {
+            lock (_controlLock)
+            {
+                var entry = _pvEntries.FirstOrDefault(p => string.Equals(p.Id, pvId, StringComparison.Ordinal));
+                if (entry == null) { message = $"未找到受保护光伏 {pvId}"; return false; }
+                if (temperatureC.HasValue)
+                {
+                    if (!double.IsFinite(temperatureC.Value)) { message = "环境温度无效"; return false; }
+                    entry.Device.ArrayA.SetAmbientTemperatureC(temperatureC.Value);
+                    entry.Device.ArrayB.SetAmbientTemperatureC(temperatureC.Value);
+                }
+                if (angleDeg.HasValue)
+                {
+                    if (!double.IsFinite(angleDeg.Value)) { message = "入射角无效"; return false; }
+                    entry.Device.ArrayA.SetIncidenceAngleDeg(angleDeg.Value);
+                    entry.Device.ArrayB.SetIncidenceAngleDeg(angleDeg.Value);
+                }
+                RefreshSnapshotAfterControl();
+                message = $"受保护光伏 {entry.Name} 气候参数已更新";
+                return true;
+            }
+        }
+
+        /// <summary>控制命令写入后立即同步刷新 LastSnapshot，确保前端紧跟的 GET /api/mainline 一次即看到最新状态。</summary>
+        private void RefreshSnapshotAfterControl()
+        {
+            var prev = LastSnapshot;
+            var storageSnaps = _storages.Select(s => s.BuildSnapshot(prev.OutputBusEnergized && prev.LocalGridFormingActive)).ToList();
+            var pvSnaps = _pvEntries.Select(p => p.BuildSnapshot()).ToList();
+            double rated = _storages.Sum(s => s.Config.RatedEnergyKwh);
+            double totalEnergy = _storages.Sum(s => s.EnergyKwh);
+            LastSnapshot = prev with
+            {
+                TotalStorageEnergyKwh = totalEnergy,
+                TotalStorageRatedEnergyKwh = rated,
+                WeightedSoc = rated > 1e-9 ? totalEnergy / rated : 0,
+                Storages = storageSnaps,
+                PvUnits = pvSnaps
+            };
+        }
 
         /// <summary>
         /// 只预测“若现在把受保护输出接到一个同档外部电源”时的净有功/无功需求（含本地 PV 与储能计划），
@@ -374,11 +599,43 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             chargeTotal = 0;
             dischargeTotal = 0;
             double hours = Math.Max(0, elapsed.TotalHours);
+
+            // 1) 响应处于运行态且已人工设定手动功率的储能（正=放电，负=充电）
+            foreach (var storage in _storages)
+            {
+                if (!storage.Running || !storage.ManualActivePowerKw.HasValue) continue;
+                double req = storage.ManualActivePowerKw.Value;
+                if (req > 1e-9)
+                {
+                    double take = Math.Min(Math.Max(0, storage.MaxDischargeAcKw(hours)), req);
+                    if (take > 1e-9)
+                    {
+                        storage.AllocatedDischargeKw = take;
+                        if (commit) storage.ApplyDischarge(take, hours);
+                        dischargeTotal += take;
+                        balance -= take;
+                    }
+                }
+                else if (req < -1e-9)
+                {
+                    double take = Math.Min(Math.Max(0, storage.MaxChargeAcKw(hours)), -req);
+                    if (take > 1e-9)
+                    {
+                        storage.AllocatedChargeKw = take;
+                        if (commit) storage.ApplyCharge(take, hours);
+                        chargeTotal += take;
+                        balance += take;
+                    }
+                }
+            }
+
+            // 2) 其余处于自动平衡模式的运行中储能按净差额自动充放电
             if (balance < -1e-9)
             {
                 double remaining = -balance;
                 foreach (var storage in _storages)
                 {
+                    if (!storage.Running || storage.ManualActivePowerKw.HasValue) continue;
                     double limit = storage.MaxChargeAcKw(hours);
                     double take = Math.Min(Math.Max(0, limit), remaining);
                     if (take <= 1e-9) continue;
@@ -395,6 +652,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 double remaining = balance;
                 foreach (var storage in _storages)
                 {
+                    if (!storage.Running || storage.ManualActivePowerKw.HasValue) continue;
                     double limit = storage.MaxDischargeAcKw(hours);
                     double take = Math.Min(Math.Max(0, limit), remaining);
                     if (take <= 1e-9) continue;
@@ -435,6 +693,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 pvIndex++;
                 var device = PvUnitDevice.FromRuntime($"sts_pv_{pv.Id}_{pvIndex}", pv.Unit);
                 _pvDevices.Add(device);
+                _pvEntries.Add(new PvEntry(pv.Id, string.IsNullOrWhiteSpace(pv.Name) ? $"光伏{pvIndex}" : pv.Name, device));
                 branch.PvDevices.Add(device);
             }
             foreach (var storage in storages ?? Enumerable.Empty<StsOutputStorageConfig>())
@@ -538,6 +797,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             double unservedP, double unservedQ, double curtailed = double.NaN)
         {
             var storageSnaps = _storages.Select(s => s.BuildSnapshot(energized && localGf)).ToList();
+            var pvSnaps = _pvEntries.Select(p => p.BuildSnapshot()).ToList();
             double rated = _storages.Sum(s => s.Config.RatedEnergyKwh);
             double totalEnergy = _storages.Sum(s => s.EnergyKwh);
             var transformerSnaps = _transformerBranches.Select(b => new StsOutputTransformerSnapshot
@@ -589,6 +849,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 TotalStorageRatedEnergyKwh = rated,
                 WeightedSoc = rated > 1e-9 ? totalEnergy / rated : 0,
                 Storages = storageSnaps,
+                PvUnits = pvSnaps,
                 Transformers = transformerSnaps
             };
         }
@@ -630,6 +891,64 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             }
         }
 
+        private sealed class PvEntry
+        {
+            public PvEntry(string id, string name, PvUnitDevice device)
+            {
+                Id = id;
+                Name = name;
+                Device = device;
+            }
+
+            public string Id { get; }
+            public string Name { get; }
+            public PvUnitDevice Device { get; }
+            public bool DischargeCapEnabled { get; set; }
+            public double DischargeCapKw { get; set; }
+
+            public StsOutputPvSnapshot BuildSnapshot()
+            {
+                var invs = Device.Inverters;
+                bool running = invs.Any(i => i.IsExternalRunCommand);
+                double setP = invs.Sum(i => i.ActivePowerSettingKw);
+                double setQ = invs.Sum(i => i.ReactivePowerSettingKvar);
+                double actP = Device.ActivePowerKw;
+                double actQ = Device.ReactivePowerKvar;
+                double avail = invs.Sum(i => Math.Min(i.AvailableAcPowerKw, i.RatedPowerKw));
+                if (DischargeCapEnabled) avail = Math.Min(avail, DischargeCapKw);
+                bool standby = running && Math.Abs(setP) <= 0.01 && Math.Abs(actP) <= 0.01;
+                var a = Device.ArrayA;
+                return new StsOutputPvSnapshot
+                {
+                    Id = Id,
+                    Name = Name,
+                    Running = running,
+                    OnOff = running ? 1 : 0,
+                    Standby = standby,
+                    StateText = !running ? "停机" : (standby ? "待机" : "运行"),
+                    ActivePowerSettingKw = setP,
+                    ActivePowerKw = actP,
+                    ReactivePowerSettingKvar = setQ,
+                    ReactivePowerKvar = actQ,
+                    AvailableAcPowerKw = avail,
+                    DischargeCapEnabled = DischargeCapEnabled,
+                    DischargeCapKw = DischargeCapKw,
+                    ArrayA = new StsOutputPvArraySnapshot
+                    {
+                        PlaneOfArrayWm2 = a.PlaneOfArrayWm2,
+                        AmbientTemperatureC = a.AmbientTemperatureC,
+                        CellTemperatureC = a.CellTemperatureC,
+                        IncidenceAngleDeg = a.IncidenceAngleDeg,
+                        Albedo = a.Albedo,
+                        DcVoltageV = a.DcVoltageV,
+                        DcCurrentA = a.DcCurrentA,
+                        ActivePowerKw = a.ActivePowerKw,
+                        AvailableAcPowerKw = a.AvailableAcPowerKw
+                    }
+                };
+            }
+        }
+
         private sealed class StorageState
         {
             private double _soc;
@@ -655,9 +974,17 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             }
 
             public StsOutputStorageConfig Config { get; }
+            public bool Running { get; private set; } = true;
+            public double? ManualActivePowerKw { get; private set; }
+            public double ManualReactivePowerKvar { get; private set; }
             public double EnergyKwh => Config.RatedEnergyKwh * _soc;
             public double AllocatedChargeKw { get; set; }
             public double AllocatedDischargeKw { get; set; }
+
+            public void SetRunning(bool running) => Running = running;
+            public void SetPowerSetpoint(double? kw) => ManualActivePowerKw = kw;
+            public void SetReactiveSetpoint(double kvar) => ManualReactivePowerKvar = kvar;
+            public void SetSoc(double socFraction) => _soc = Math.Clamp(socFraction, Config.MinSoc, Config.MaxSoc);
 
             public void ClearAllocation()
             {
@@ -666,7 +993,8 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             }
 
             public bool CanEstablishVoltage() =>
-                Config.GridFormingEnabled
+                Running
+                && Config.GridFormingEnabled
                 && _soc > Config.MinSoc + 1e-9
                 && MaxDischargeAcKw(0) > 1e-9;
 
@@ -718,9 +1046,17 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             {
                 Id = Config.Id,
                 Name = Config.Name,
+                Running = Running,
                 Soc = _soc,
                 EnergyKwh = EnergyKwh,
-                GridFormingActive = islandGridForming && Config.GridFormingEnabled,
+                RatedEnergyKwh = Config.RatedEnergyKwh,
+                RatedPowerKw = Config.RatedPowerKw,
+                MaxPowerKw = Config.MaxPowerKw,
+                TargetActivePowerKw = ManualActivePowerKw,
+                TargetReactivePowerKvar = ManualReactivePowerKvar,
+                ChargePowerKw = AllocatedChargeKw,
+                DischargePowerKw = AllocatedDischargeKw,
+                GridFormingActive = Running && islandGridForming && Config.GridFormingEnabled,
                 GridFormingEnabled = Config.GridFormingEnabled
             };
         }

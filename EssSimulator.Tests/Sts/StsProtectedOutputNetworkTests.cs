@@ -592,4 +592,64 @@ public class StsProtectedOutputNetworkTests
             transformer.PrimaryActivePowerKw, 3);
         Assert.Equal(transformer.PrimaryActivePowerKw, output.NetExchangeActivePowerKw, 3);
     }
+
+    [Fact]
+    public void ProtectedStorageAndPv_ExposeDetailedSnapshots_AndRespondToControls()
+    {
+        var pv = new StsOutputPvConfig
+        {
+            Id = "pv-direct-1",
+            Name = "受保护光伏1",
+            Unit = new PvUnitRuntimeConfig
+            {
+                Name = "受保护光伏1",
+                InverterCount = 1,
+                StringCount = 16,
+                ModulesPerString = 30,
+                InverterRatedPowerKw = 320,
+                InverterMaxPowerKw = 352,
+                InverterRatedReactivePowerKvar = 320
+            }
+        };
+        using var ess = CreateEss(ConfigWithNetwork(
+            loadKw: 100, storageSoc: 0.5, autoBalance: true, allowReverse: true, pvs: pv));
+        var branch = Assert.Single(ess.StsBranches);
+        var net = branch.OutputNetwork!;
+        var busA = ess.RadialGraph.UnitBuses690[0];
+        busA.LineVoltageV = 690;
+        busA.FrequencyHz = 50;
+
+        string storageId = Assert.Single(net.LastSnapshot.Storages).Id;
+        Assert.True(net.TrySetStorageSoc(storageId, 65, out _));
+        Assert.True(net.TrySetStoragePower(storageId, 50, out _));
+        Assert.True(net.TrySetStorageReactive(storageId, 10, out _));
+        Assert.True(net.TrySetPvClimate("pv-direct-1", 30, 80, out _));
+        Assert.True(net.TrySetPvMaxDischarge("pv-direct-1", true, 120, out _));
+
+        ess.RadialGraph.StepStsBranches(T0, TimeSpan.FromSeconds(1));
+        var snap = branch.GetSnapshot().ProtectedOutput!;
+        var storageSnap = Assert.Single(snap.Storages);
+        Assert.True(storageSnap.Running);
+        Assert.Equal(50, storageSnap.DischargePowerKw, 1);
+        Assert.Equal(50, storageSnap.TargetActivePowerKw!.Value, 1);
+        Assert.Equal(10, storageSnap.TargetReactivePowerKvar, 1);
+        Assert.InRange(storageSnap.Soc, 0.64, 0.66);
+
+        var pvSnap = Assert.Single(snap.PvUnits);
+        Assert.Equal("pv-direct-1", pvSnap.Id);
+        Assert.True(pvSnap.Running);
+        Assert.True(pvSnap.DischargeCapEnabled);
+        Assert.Equal(120, pvSnap.DischargeCapKw, 1);
+        Assert.NotNull(pvSnap.ArrayA);
+        Assert.Equal(30, pvSnap.ArrayA!.AmbientTemperatureC, 1);
+        Assert.Equal(80, pvSnap.ArrayA.IncidenceAngleDeg, 1);
+
+        Assert.True(net.TrySetStorageRunning(storageId, false, out _));
+        Assert.True(net.TrySetPvRunning("pv-direct-1", false, out _));
+        ess.RadialGraph.StepStsBranches(T0.AddSeconds(1), TimeSpan.FromSeconds(1));
+        var stopped = branch.GetSnapshot().ProtectedOutput!;
+        Assert.False(Assert.Single(stopped.Storages).Running);
+        Assert.Equal(0, Assert.Single(stopped.Storages).DischargePowerKw, 3);
+        Assert.False(Assert.Single(stopped.PvUnits).Running);
+    }
 }
