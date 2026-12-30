@@ -220,14 +220,14 @@ namespace EssSimulator.Web.Topology
             if (peers.Any(x => x.Node.Id != peers[0].Node.Id))
             {
                 error = new StsPortConnectionError("STS_OUTPUT_ASSET_INCOMPLETE",
-                    $"受保护变压器「{transformer.Label}」二次侧三相必须接同一台负载、PCS 或光伏单元，若需多支路请先接二次母线");
+                    $"受保护变压器「{transformer.Label}」二次侧三相必须接同一台负载、PCS、光伏 PCS 或光伏单元，若需多支路请先接二次母线");
                 return false;
             }
             var direct = peers[0].Node;
-            if (direct.TemplateId is not ("load" or "pcs" or "pv_unit"))
+            if (direct.TemplateId is not ("load" or "pcs" or "pv_unit" or "pv_pcs"))
             {
                 error = new StsPortConnectionError("STS_OUTPUT_ASSET_UNSUPPORTED",
-                    $"受保护变压器「{transformer.Label}」二次侧不能直接连接「{direct.Label}」；请先接一台二次侧三相母线，或直接接负载、PCS、光伏单元");
+                    $"受保护变压器「{transformer.Label}」二次侧不能直接连接「{direct.Label}」；请先接一台二次侧三相母线，或直接接负载、PCS、光伏 PCS、光伏单元");
                 return false;
             }
             link.TransformerSecondary = new TopologyProtectedBusGraph

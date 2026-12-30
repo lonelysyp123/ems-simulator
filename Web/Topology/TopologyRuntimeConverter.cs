@@ -44,7 +44,7 @@ namespace EssSimulator.Web.Topology
                 .ToDictionary(x => x.Id, x => x.index, StringComparer.Ordinal);
             var pvUnits = project.Nodes.Where(n => n.TemplateId == "pv_unit" && !stsAssets.PvUnitIds.Contains(n.Id))
                 .OrderBy(n => n.Y).ThenBy(n => n.X).ToList();
-            var pvBranches = TopologyValidator.ListPvBranches(project)
+            var pvBranches = TopologyValidator.ListPvBranches(project, stsAssets.PvPcsIds)
                 .Where(g => !stsAssets.PvGroupIds.Contains(g.Unit.Id))
                 .ToList();
             var emusWithPcs = emus
@@ -53,7 +53,7 @@ namespace EssSimulator.Web.Topology
                 .OrderBy(g => pcsCanvasRank[g.Pcs[0].Id])
                 .ToList();
             var branchDetails = new List<string>();
-            var branchCheck = TopologyValidator.ValidatePvBranches(project, branchDetails);
+            var branchCheck = TopologyValidator.ValidatePvBranches(project, branchDetails, stsAssets.PvPcsIds);
             if (branchCheck != null)
                 return (null, branchCheck);
             if (emusWithPcs.Count == 0 && pvUnits.Count == 0 && pvBranches.Count == 0 && !stsAssets.HasAny)
@@ -903,6 +903,41 @@ namespace EssSimulator.Web.Topology
                 PackInternalResistance = TopologyParamHelper.GetDouble(p, "packInternalResistance", 0.05),
                 ClusterInternalResistance = TopologyParamHelper.GetDouble(p, "clusterInternalResistance", 0.1),
                 RackInternalResistance = TopologyParamHelper.GetDouble(p, "rackInternalResistance", 0.02)
+            };
+        }
+
+        internal static PvUnitRuntimeConfig ToDirectPvPcsUnit(
+            TopologyProject project, TopologyNode pcs, int index)
+        {
+            var array = TopologyValidator.DirectNeighbors(project, pcs.Id)
+                .FirstOrDefault(n => n.TemplateId == "pv_array");
+            double ratedKw = TopologyParamHelper.GetDouble(pcs.Parameters, "pcsRatedPowerKw", 320);
+            double acV = TopologyParamHelper.GetDouble(pcs.Parameters, "acVoltage", 690);
+            return new PvUnitRuntimeConfig
+            {
+                Name = string.IsNullOrWhiteSpace(pcs.Label) ? $"PV-{index}" : pcs.Label,
+                InverterCount = 1,
+                StringCount = array == null ? 16 : (int)Math.Max(1, TopologyParamHelper.GetDouble(array.Parameters, "stringCount", 16)),
+                ModulesPerString = array == null ? 30 : (int)Math.Max(1, TopologyParamHelper.GetDouble(array.Parameters, "modulesPerString", 30)),
+                InverterRatedPowerKw = ratedKw,
+                InverterRatedReactivePowerKvar = TopologyParamHelper.GetDouble(pcs.Parameters, "pcsRatedReactivePowerKvar", ratedKw),
+                InverterMaxPowerKw = TopologyParamHelper.GetDouble(pcs.Parameters, "pcsMaxPowerKw", Math.Max(ratedKw, 352)),
+                InverterEfficiency = TopologyParamHelper.GetDouble(pcs.Parameters, "pcsEfficiency", 0.99),
+                InverterAcVoltageV = acV,
+                UnitXfPrimaryV = acV,
+                UnitXfSecondaryV = acV,
+                UnitXfRatedKva = ratedKw,
+                UnitXfNoLoadLossW = 0,
+                UnitXfLoadLossW = 0,
+                UnitXfImpedancePercent = 5,
+                UnitXfNoLoadCurrentPercent = 2,
+                DcVoltageMin = TopologyParamHelper.GetDouble(pcs.Parameters, "dcVoltageMin", 500),
+                DcVoltageMax = TopologyParamHelper.GetDouble(pcs.Parameters, "dcVoltageMax", 1500),
+                ModuleModel = array == null
+                    ? "TSM-NEG21C.20Q"
+                    : TopologyParamHelper.GetString(array.Parameters, "moduleModel", "TSM-NEG21C.20Q"),
+                GroundAlbedo = array == null ? 0 : Math.Clamp(TopologyParamHelper.GetDouble(array.Parameters, "groundAlbedo", 0), 0, 1),
+                OperatingYears = array == null ? 0 : Math.Max(0, TopologyParamHelper.GetDouble(array.Parameters, "operatingYears", 0))
             };
         }
 

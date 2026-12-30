@@ -1271,13 +1271,13 @@ namespace EssSimulator.Web.Topology
                     TopologyParamHelper.GetString(p.Parameters, "emuId") == e.Id))
                 .ToList();
             var pvUnits = project.Nodes.Where(n => n.TemplateId == "pv_unit" && !protectedOutputAssets.PvUnitIds.Contains(n.Id)).ToList();
-            var branchCheck = ValidatePvBranches(project, details);
+            var branchCheck = ValidatePvBranches(project, details, protectedOutputAssets.PvPcsIds);
             if (branchCheck != null)
                 return branchCheck;
             var moduleCheck = ValidatePvModuleModels(project, details);
             if (moduleCheck != null)
                 return moduleCheck;
-            var pvuWithPcs = ListPvBranches(project);
+            var pvuWithPcs = ListPvBranches(project, protectedOutputAssets.PvPcsIds);
             if (emusWithPcs.Count == 0 && pvUnits.Count == 0 && pvuWithPcs.Count == 0 && !protectedOutputAssets.HasAny)
             {
                 details.Add("工程中至少需要一个含 PCS 的 EMU 储能单元或光伏单元");
@@ -1661,13 +1661,16 @@ namespace EssSimulator.Web.Topology
         }
 
         /// <summary>含至少一条光伏 PCS 支路的光伏单元。次序见 <see cref="ComparePvu"/>，支路按 Y/X。</summary>
-        internal static List<PvBranchGroup> ListPvBranches(TopologyProject project)
+        internal static List<PvBranchGroup> ListPvBranches(
+            TopologyProject project, IReadOnlySet<string>? excludeBranchIds = null)
         {
             var groups = new List<PvBranchGroup>();
             foreach (var unit in project.Nodes.Where(n => n.TemplateId == "pvu").OrderBy(n => n, PvuOrder))
             {
                 var branches = project.Nodes
-                    .Where(n => n.TemplateId == "pv_pcs" && TopologyParamHelper.GetString(n.Parameters, "pvuId") == unit.Id)
+                    .Where(n => n.TemplateId == "pv_pcs"
+                        && !(excludeBranchIds != null && excludeBranchIds.Contains(n.Id))
+                        && TopologyParamHelper.GetString(n.Parameters, "pvuId") == unit.Id)
                     .OrderBy(n => n.Y).ThenBy(n => n.X).ThenBy(n => n.Id)
                     .ToList();
                 if (branches.Count == 0)
@@ -1697,11 +1700,13 @@ namespace EssSimulator.Web.Topology
         /// 光伏 PCS 必须归入 pvu，直流口直连恰好一个方阵。
         /// 同一单元内组件型号、串数和额定功率必须一致。
         /// </summary>
-        internal static TopologyValidationResult? ValidatePvBranches(TopologyProject project, List<string> details)
+        internal static TopologyValidationResult? ValidatePvBranches(
+            TopologyProject project, List<string> details, IReadOnlySet<string>? protectedPvPcsIds = null)
         {
             var pvuIds = project.Nodes.Where(n => n.TemplateId == "pvu").Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
             var branches = project.Nodes.Where(n => n.TemplateId == "pv_pcs").ToList();
             var unassigned = branches
+                .Where(n => !(protectedPvPcsIds != null && protectedPvPcsIds.Contains(n.Id)))
                 .Where(n => !pvuIds.Contains(TopologyParamHelper.GetString(n.Parameters, "pvuId")))
                 .ToList();
             if (unassigned.Count > 0)
@@ -1745,7 +1750,7 @@ namespace EssSimulator.Web.Topology
                     details: details, problemNodeIds: shared.Select(n => n.Id).ToList());
             }
 
-            foreach (var group in ListPvBranches(project))
+            foreach (var group in ListPvBranches(project, protectedPvPcsIds))
             {
                 var models = group.Arrays
                     .Select(a => TopologyParamHelper.GetString(a.Parameters, "moduleModel"))
@@ -1787,7 +1792,30 @@ namespace EssSimulator.Web.Topology
                 }
             }
 
-            return ValidatePvTransformers(project, pvuIds, details);
+            // 校验受保护网络直连 pv_pcs 所连方阵的组件型号
+            if (protectedPvPcsIds is { Count: > 0 })
+            {
+                var protectedArrays = branches
+                    .Where(b => protectedPvPcsIds.Contains(b.Id))
+                    .SelectMany(b => DirectNeighbors(project, b.Id).Where(n => n.TemplateId == "pv_array"))
+                    .Where(a =>
+                    {
+                        var model = TopologyParamHelper.GetString(a.Parameters, "moduleModel");
+                        return !string.IsNullOrWhiteSpace(model)
+                            && !EssDeviceSimModel.Pv.TrinaPvModuleCatalog.TryGet(model, out _);
+                    })
+                    .ToList();
+                if (protectedArrays.Count > 0)
+                {
+                    var known = string.Join("、", EssDeviceSimModel.Pv.TrinaPvModuleCatalog.KnownModels);
+                    foreach (var n in protectedArrays)
+                        details.Add($"{n.Label}：{TopologyParamHelper.GetString(n.Parameters, "moduleModel")}");
+                    return Fail("PV_UNKNOWN_MODULE", $"未知光伏组件型号。已知型号：{known}",
+                        details: details, problemNodeIds: protectedArrays.Select(n => n.Id).ToList());
+                }
+            }
+
+            return ValidatePvTransformers(project, pvuIds, details, protectedPvPcsIds);
         }
 
         /// <summary>归入指定光伏单元的普通变压器，按 Y/X 排序。</summary>
@@ -1803,7 +1831,8 @@ namespace EssSimulator.Web.Topology
         /// 变压器二次电压须与该单元光伏 PCS 的交流侧一致。
         /// </summary>
         private static TopologyValidationResult? ValidatePvTransformers(
-            TopologyProject project, HashSet<string> pvuIds, List<string> details)
+            TopologyProject project, HashSet<string> pvuIds, List<string> details,
+            IReadOnlySet<string>? protectedPvPcsIds = null)
         {
             var bound = project.Nodes
                 .Where(n => n.TemplateId == "transformer")
@@ -1846,7 +1875,7 @@ namespace EssSimulator.Web.Topology
                     details: details, problemNodeIds: dupGroups.SelectMany(g => g.Select(n => n.Id)).ToList());
             }
 
-            foreach (var group in ListPvBranches(project))
+            foreach (var group in ListPvBranches(project, protectedPvPcsIds))
             {
                 var xf = TransformersOfPvu(project, group.Unit.Id);
                 if (xf.Count == 0)

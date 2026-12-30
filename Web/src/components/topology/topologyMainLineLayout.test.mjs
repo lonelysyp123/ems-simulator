@@ -257,9 +257,11 @@ describe('buildTopologyMainLineLayout protected transformer branches', () => {
     assert.equal(sts.protectedLoadLabel, '受保护35kV母线 · 1 台负载')
     assert.equal(sts.protectedStorageCount, 1)
     assert.equal(sts.protectedPvCount, 1)
-    assert.equal(layout.buses.some(b => b.id === 'protectedBus' || b.id === 'bus690'), false)
-    assert.equal(layout.transformers.some(t => t.id === 'stepdown'), false)
-    assert.equal(layout.loads.length, 0)
+    // 受保护网络直接在 STS 下方按电气拓扑展开渲染
+    assert.equal(layout.buses.some(b => b.id === 'protectedBus'), true)
+    assert.equal(layout.buses.some(b => b.id === 'bus690'), true)
+    assert.equal(layout.transformers.some(t => t.id === 'stepdown'), true)
+    assert.ok(layout.buses.find(b => b.id === 'protectedBus').y > sts.y + sts.h)
     assert.equal(layout.unknowns.length, 0)
   })
 })
@@ -1332,8 +1334,9 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
     assert.equal(s.protectedLoadLabel, '受保护负荷A')
     assert.equal(s.protectedLoadActivePowerKw, 600)
     assert.equal(s.protectedLoadReactivePowerKvar, 100)
-    // 受保护负荷仅属于 STS，不应再作为站用 load 挂到母线上重复绘制。
-    assert.equal(layout.loads.length, 0)
+    // STS 内联于电源母线下方，直连受保护负荷展开在 STS 底部正下方。
+    assert.equal(layout.loads.length, 1)
+    assert.ok(layout.loads[0].busY > s.y + s.h)
     assert.equal(layout.unknowns.length, 0)
   })
 
@@ -1461,9 +1464,10 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
     assert.equal(s.protectedLoadReactivePowerKvar, 70)
     assert.equal(s.protectedPvCount, 1)
     assert.equal(s.protectedStorageCount, 1)
-    // 保护母线和下游负载已汇总在 STS 卡片里，不能再作为站用母线或普通负载重复绘制。
-    assert.equal(layout.loads.length, 0)
-    assert.equal(layout.buses.some(b => b.id === 'protectedBus'), false)
+    // 受保护母线与下游负载/光储在 STS 下方展开渲染。
+    assert.equal(layout.loads.length, 2)
+    assert.equal(layout.buses.some(b => b.id === 'protectedBus'), true)
+    assert.ok(layout.buses.find(b => b.id === 'protectedBus').y > s.y + s.h)
     assert.equal(layout.unknowns.length, 0)
   })
 
@@ -1506,8 +1510,9 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
     assert.equal(dg.directStsInput, 'A')
     assert.equal(s.protectedLoadActivePowerKw, 600)
     assert.equal(s.protectedLoadLabel, '关键负荷保护母线 · 2 台负载')
-    assert.equal(layout.loads.length, 0)
-    assert.equal(layout.buses.some(b => b.id === 'protectedBus'), false)
+    assert.equal(layout.loads.length, 2)
+    assert.equal(layout.buses.some(b => b.id === 'protectedBus'), true)
+    assert.ok(layout.branchBreakers.some(b => b.id === 'outBrk'), 'STS output series breaker is rendered')
     assert.equal(layout.unknowns.length, 0)
 
     nodes.find(n => n.id === 'feedBrk').parameters.closed = false
@@ -1573,9 +1578,128 @@ describe('buildTopologyMainLineLayout direct STS PV endpoint', () => {
     assert.equal(sts.protectedPvCount, 1)
     assert.equal(sts.protectedStorageCount, 0)
     assert.equal(sts.protectedLoadLabel, '直连光伏单元')
-    // 端口接线模式不能继续使用属性里的旧静态负载值。
+    // 端口接线模式不能继续使用属性里的旧静态负载值，且光伏单元展开在 STS 正下方。
     assert.equal(sts.protectedLoadActivePowerKw, 0)
-    assert.equal(layout.units.length, 0)
+    assert.equal(layout.units.length, 1)
+    assert.ok(layout.units[0].originY > sts.y + sts.h)
     assert.equal(layout.unknowns.length, 0)
+  })
+})
+
+describe('buildTopologyMainLineLayout layout regression fixes', () => {
+  it('attaches pv_pcs under its pvuId transformer when no explicit AC edge is drawn', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 200, { outputVoltage: 220000 }),
+      { ...node('bus220', 'ac_bus', '220kV母线', 200, { nominalVoltage: 220000 }), y: 120 },
+      { ...node('pvu1', 'pvu', '光伏单元', 600, { name: '光伏单元' }), y: 100 },
+      { ...node('pvXf', 'transformer', '光伏变', 400, { primaryVoltage: 220000, secondaryVoltage: 35000, pvuId: 'pvu1' }), y: 240 },
+      { ...node('pvPcs', 'pv_pcs', '光伏PCS', 400, { acVoltage: 35000, pcsRatedPowerKw: 320, pvuId: 'pvu1' }), y: 400 },
+      { ...node('pvArr', 'pv_array', '光伏方阵', 400, { stringCount: 16, modulesPerString: 30 }), y: 540 }
+    ]
+    const edges = [
+      { fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus220', toPortId: 'a' },
+      { fromNodeId: 'bus220', fromPortId: 'a2', toNodeId: 'pvXf', toPortId: 'pri_a' },
+      { fromNodeId: 'pvPcs', fromPortId: 'dc_pos', toNodeId: 'pvArr', toPortId: 'dc_pos' }
+    ]
+    const layout = buildTopologyMainLineLayout({ nodes, edges })
+    assert.equal(layout.units.length, 1)
+    assert.equal(layout.units[0].kind, 'pvChain')
+    assert.equal(layout.units[0].xfmrId, 'pvXf')
+    assert.ok(layout.units[0].originY > layout.transformers[0].y, 'pv_pcs must sit below its transformer, not at yRoot island')
+  })
+
+  it('keeps an STS source bus visible instead of omitting it when STS is its only load', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 200, { outputVoltage: 220000 }),
+      { ...node('bus220', 'ac_bus', '220kV母线', 200, { nominalVoltage: 220000 }), y: 120 },
+      { ...node('xf1', 'transformer', '主变', 200, { primaryVoltage: 220000, secondaryVoltage: 35000 }), y: 240 },
+      { ...node('bus35', 'ac_bus', '35kV母线', 200, { nominalVoltage: 35000 }), y: 360 },
+      { ...node('sts1', 'sts', 'STS', 200, { voltageProfileId: 'mv-35k' }), y: 500 },
+      { ...node('load1', 'load', '受保护负载', 200, { activePowerKw: -100 }), y: 640 }
+    ]
+    const edges = [
+      { fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus220', toPortId: 'a' },
+      { fromNodeId: 'bus220', fromPortId: 'a2', toNodeId: 'xf1', toPortId: 'pri_a' },
+      { fromNodeId: 'xf1', fromPortId: 'sec_a', toNodeId: 'bus35', toPortId: 'a' },
+      { fromNodeId: 'bus35', fromPortId: 'a2', toNodeId: 'sts1', toPortId: 'a_in_a' },
+      { fromNodeId: 'sts1', fromPortId: 'out_a', toNodeId: 'load1', toPortId: 'a' }
+    ]
+    const layout = buildTopologyMainLineLayout({ nodes, edges })
+    const bus35 = layout.buses.find(b => b.id === 'bus35')
+    assert.ok(bus35)
+    assert.equal(bus35.omit, false, 'STS source bus should be drawn so transformer lead is not dangling')
+  })
+
+  it('accounts for tap widths in frame.width so left taps stay inside viewBox and right taps do not overlap siblings', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 200, { outputVoltage: 220000 }),
+      { ...node('bus220', 'ac_bus', '220kV母线', 200, { nominalVoltage: 220000 }), y: 120 },
+      { ...node('mLeft', 'ac_meter', '左侧电表', 0, {}), y: 200 },
+      { ...node('mRight', 'ac_meter', '右侧电表', 500, {}), y: 200 },
+      { ...node('xf1', 'transformer', '主变', 200, { primaryVoltage: 220000, secondaryVoltage: 35000 }), y: 240 },
+      { ...node('bus35', 'ac_bus', '35kV母线', 200, { nominalVoltage: 35000 }), y: 360 },
+      { ...node('pcs1', 'pcs', 'PCS-1', 200, { acVoltage: 35000 }), y: 480 },
+      { ...node('loosePcs', 'pcs', '独立PCS', 900, { acVoltage: 35000 }), y: 480 }
+    ]
+    const edges = [
+      { fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus220', toPortId: 'a' },
+      { fromNodeId: 'bus220', fromPortId: 'a2', toNodeId: 'mLeft', toPortId: 'pt_a' },
+      { fromNodeId: 'bus220', fromPortId: 'a2', toNodeId: 'mRight', toPortId: 'pt_a' },
+      { fromNodeId: 'bus220', fromPortId: 'a2', toNodeId: 'xf1', toPortId: 'pri_a' },
+      { fromNodeId: 'xf1', fromPortId: 'sec_a', toNodeId: 'bus35', toPortId: 'a' },
+      { fromNodeId: 'bus35', fromPortId: 'a2', toNodeId: 'pcs1', toPortId: 'ac_a' }
+    ]
+    const layout = buildTopologyMainLineLayout({ nodes, edges })
+    const leftMeter = layout.meters.find(m => m.id === 'mLeft')
+    const rightMeter = layout.meters.find(m => m.id === 'mRight')
+    const looseUnit = layout.units.find(u => u.pcsNodes?.some(p => p.id === 'loosePcs'))
+    assert.ok(leftMeter && leftMeter.x - 32 >= 0, 'left tap must not be clipped at x < 0')
+    assert.ok(rightMeter && looseUnit && (looseUnit.cx - looseUnit.halfSpan) > (rightMeter.x + 32), 'right tap must not overlap adjacent island')
+  })
+
+  it('traverses up to 4 series breakers on a bus branch without dropping downstream equipment', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 200, { outputVoltage: 220000 }),
+      { ...node('bus35', 'ac_bus', '35kV母线', 200, { nominalVoltage: 35000 }), y: 120 },
+      { ...node('b1', 'ac_breaker', '开关1', 200, { closed: true }), y: 200 },
+      { ...node('b2', 'ac_breaker', '开关2', 200, { closed: true }), y: 280 },
+      { ...node('b3', 'ac_breaker', '开关3', 200, { closed: true }), y: 360 },
+      { ...node('b4', 'ac_breaker', '开关4', 200, { closed: true }), y: 440 },
+      { ...node('pcs1', 'pcs', 'PCS-1', 200, { acVoltage: 35000 }), y: 540 }
+    ]
+    const edges = [
+      edge('grid', 'bus35'),
+      edge('bus35', 'b1'),
+      edge('b1', 'b2'),
+      edge('b2', 'b3'),
+      edge('b3', 'b4'),
+      edge('b4', 'pcs1')
+    ]
+    const layout = buildTopologyMainLineLayout({ nodes, edges })
+    assert.equal(layout.units.length, 1)
+    assert.equal(layout.units[0].pcsNodes[0].id, 'pcs1')
+  })
+
+  it('counts pv_pcs wired directly to an STS protected bus inside the STS card', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+      { ...node('bus35', 'ac_bus', '35kV母线', 120, { nominalVoltage: 35000 }), y: 120 },
+      { ...node('sts1', 'sts', '关键负荷STS', 400, { voltageProfileId: 'mv-35k' }), y: 260 },
+      { ...node('pBus', 'ac_bus', '受保护母线', 400, { nominalVoltage: 35000 }), y: 400 },
+      { ...node('pvPcs1', 'pv_pcs', '光伏PCS支路', 460, { acVoltage: 35000, pcsRatedPowerKw: 320 }), y: 540 },
+      { ...node('pvArr1', 'pv_array', '光伏方阵', 460, { stringCount: 16, modulesPerString: 30 }), y: 680 }
+    ]
+    const edges = [{ fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus35', toPortId: 'a' }]
+    for (const phase of ['a', 'b', 'c']) {
+      edges.push({ fromNodeId: 'sts1', fromPortId: `a_in_${phase}`, toNodeId: 'bus35', toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'sts1', fromPortId: `out_${phase}`, toNodeId: 'pBus', toPortId: phase })
+      edges.push({ fromNodeId: 'pBus', fromPortId: `${phase}2`, toNodeId: 'pvPcs1', toPortId: `ac_${phase}` })
+    }
+    edges.push({ fromNodeId: 'pvPcs1', fromPortId: 'dc_pos', toNodeId: 'pvArr1', toPortId: 'dc_pos' })
+    const layout = buildTopologyMainLineLayout({ nodes, edges })
+    assert.equal(layout.stses[0].protectedPvCount, 1)
+    assert.equal(layout.units.length, 1)
+    assert.equal(layout.units[0].kind, 'pvChain')
+    assert.ok(layout.units[0].originY > layout.stses[0].y + layout.stses[0].h)
   })
 })

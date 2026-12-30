@@ -265,7 +265,7 @@ namespace EssSimulator
             if (topologyOverlay != null)
             {
                 Console.WriteLine(
-                    $"[Topology] 工程模式已启用：{topologyOverlay.SourceProjectName}（储能 {topologyOverlay.EssUnits.Count} / 光伏 {topologyOverlay.PvUnits.Count}）");
+                    $"[Topology] 工程模式已启用：{topologyOverlay.SourceProjectName}（储能 {topologyOverlay.EssUnits.Count} / 光伏 {topologyOverlay.PvUnits.Count} / 柴发 {(topologyOverlay.DieselGenerator != null ? 1 : 0)} / STS {topologyOverlay.StsBranches.Count}）");
             }
 
             // 绑定配置节

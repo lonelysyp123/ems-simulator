@@ -305,6 +305,17 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                     PropagationPortBinding.SetAcQuantitiesInput(section.Transformer.Secondary, sectionCurrent);
                     section.Transformer.Step(context, step);
                 }
+
+                // 多段模式下同步刷新主断路器二次侧全站合成电流，供 BUS_AFTER_MAIN_BRK 电表准确采样。
+                var totalSec = _graph.ResolveStationTotalSecondaryCurrent(sweep);
+                var referred = _network.MainBreaker.ReferToRated(totalSec);
+                PropagationPortBinding.SetAcVoltageInput(
+                    _network.MainBreaker.Primary,
+                    _graph.BusGrid.LineVoltageV,
+                    ThreePhaseConnection.Star,
+                    _network.SystemFrequencyHz);
+                PropagationPortBinding.SetAcQuantitiesInput(_network.MainBreaker.Secondary, referred);
+                _network.MainBreaker.Step(context, step);
             }
 
             for (int u = 0; u < _graph.UnitBuses690.Count; u++)

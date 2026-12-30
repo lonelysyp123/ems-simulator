@@ -21,6 +21,33 @@ namespace EssSimulator.Web
             public bool Enabled { get; set; }
         }
 
+        public sealed class StsPowerRequest
+        {
+            public double? PowerKw { get; set; }
+        }
+
+        public sealed class StsReactiveRequest
+        {
+            public double ReactiveKvar { get; set; }
+        }
+
+        public sealed class StsSocRequest
+        {
+            public double SocPercent { get; set; }
+        }
+
+        public sealed class StsMaxDischargeRequest
+        {
+            public bool Enabled { get; set; } = true;
+            public double PowerKw { get; set; }
+        }
+
+        public sealed class StsClimateRequest
+        {
+            public double? TemperatureC { get; set; }
+            public double? AngleDeg { get; set; }
+        }
+
         public static IEndpointRouteBuilder MapStsEndpoints(this IEndpointRouteBuilder app)
         {
             var g = app.MapGroup("/api/sts");
@@ -91,7 +118,104 @@ namespace EssSimulator.Web
                     : ToResult(
                         DeviceControlFacade.TrySetStsAutoRetransfer(id, req.Enabled, out var message),
                         message));
+
+            // 受保护输出网络下的储能控制
+            g.MapPost("/{id}/storages/{assetId}/start", (string id, string assetId) =>
+                WithProtectedNetwork(id, net =>
+                {
+                    bool ok = net.TrySetStorageRunning(assetId, true, out var msg);
+                    return (ok, msg);
+                }));
+            g.MapPost("/{id}/storages/{assetId}/stop", (string id, string assetId) =>
+                WithProtectedNetwork(id, net =>
+                {
+                    bool ok = net.TrySetStorageRunning(assetId, false, out var msg);
+                    return (ok, msg);
+                }));
+            g.MapPost("/{id}/storages/{assetId}/power", (string id, string assetId, StsPowerRequest? req) =>
+                req == null
+                    ? Results.Ok(CommandResult.Fail("请求体为空"))
+                    : WithProtectedNetwork(id, net =>
+                    {
+                        bool ok = net.TrySetStoragePower(assetId, req.PowerKw, out var msg);
+                        return (ok, msg);
+                    }));
+            g.MapPost("/{id}/storages/{assetId}/reactive", (string id, string assetId, StsReactiveRequest? req) =>
+                req == null
+                    ? Results.Ok(CommandResult.Fail("请求体为空"))
+                    : WithProtectedNetwork(id, net =>
+                    {
+                        bool ok = net.TrySetStorageReactive(assetId, req.ReactiveKvar, out var msg);
+                        return (ok, msg);
+                    }));
+            g.MapPost("/{id}/storages/{assetId}/soc", (string id, string assetId, StsSocRequest? req) =>
+                req == null
+                    ? Results.Ok(CommandResult.Fail("请求体为空"))
+                    : WithProtectedNetwork(id, net =>
+                    {
+                        bool ok = net.TrySetStorageSoc(assetId, req.SocPercent, out var msg);
+                        return (ok, msg);
+                    }));
+
+            // 受保护输出网络下的光伏控制
+            g.MapPost("/{id}/pvs/{assetId}/start", (string id, string assetId) =>
+                WithProtectedNetwork(id, net =>
+                {
+                    bool ok = net.TrySetPvRunning(assetId, true, out var msg);
+                    return (ok, msg);
+                }));
+            g.MapPost("/{id}/pvs/{assetId}/stop", (string id, string assetId) =>
+                WithProtectedNetwork(id, net =>
+                {
+                    bool ok = net.TrySetPvRunning(assetId, false, out var msg);
+                    return (ok, msg);
+                }));
+            g.MapPost("/{id}/pvs/{assetId}/power", (string id, string assetId, StsPowerRequest? req) =>
+                req == null || !req.PowerKw.HasValue
+                    ? Results.Ok(CommandResult.Fail("缺少有功设定值"))
+                    : WithProtectedNetwork(id, net =>
+                    {
+                        bool ok = net.TrySetPvActivePower(assetId, req.PowerKw.Value, out var msg);
+                        return (ok, msg);
+                    }));
+            g.MapPost("/{id}/pvs/{assetId}/reactive", (string id, string assetId, StsReactiveRequest? req) =>
+                req == null
+                    ? Results.Ok(CommandResult.Fail("请求体为空"))
+                    : WithProtectedNetwork(id, net =>
+                    {
+                        bool ok = net.TrySetPvReactivePower(assetId, req.ReactiveKvar, out var msg);
+                        return (ok, msg);
+                    }));
+            g.MapPost("/{id}/pvs/{assetId}/max-discharge", (string id, string assetId, StsMaxDischargeRequest? req) =>
+                req == null
+                    ? Results.Ok(CommandResult.Fail("请求体为空"))
+                    : WithProtectedNetwork(id, net =>
+                    {
+                        bool ok = net.TrySetPvMaxDischarge(assetId, req.Enabled, req.PowerKw, out var msg);
+                        return (ok, msg);
+                    }));
+            g.MapPost("/{id}/pvs/{assetId}/climate", (string id, string assetId, StsClimateRequest? req) =>
+                req == null
+                    ? Results.Ok(CommandResult.Fail("请求体为空"))
+                    : WithProtectedNetwork(id, net =>
+                    {
+                        bool ok = net.TrySetPvClimate(assetId, req.TemperatureC, req.AngleDeg, out var msg);
+                        return (ok, msg);
+                    }));
             return app;
+        }
+
+        private static IResult WithProtectedNetwork(
+            string branchId,
+            Func<EssSimulator.EssDeviceSimModel.Propagation.StsProtectedOutputNetwork, (bool Ok, string Message)> action)
+        {
+            var ess = SimulatorHost.Instance.TryGetEss();
+            var branch = ess?.StsBranches.FirstOrDefault(
+                b => string.Equals(b.BranchId, branchId, StringComparison.OrdinalIgnoreCase));
+            if (branch?.OutputNetwork == null)
+                return Results.Ok(CommandResult.Fail($"未找到 STS 受保护输出网络 {branchId}"));
+            var (ok, message) = action(branch.OutputNetwork);
+            return ToResult(ok, message);
         }
 
         private static IResult ToResult(bool ok, string message) =>
