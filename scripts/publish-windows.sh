@@ -108,6 +108,7 @@ mkdir -p "$OUT/runtimes/win-x64/native"
 cp -f "$ROOT/lib61850/native/win-x64/iec61850.dll" "$OUT/runtimes/win-x64/native/iec61850.dll"
 
 cp "$ROOT/scripts/windows/start.bat" "$OUT/start.bat"
+cp "$ROOT/scripts/windows/start.ps1" "$OUT/start.ps1"
 cp "$ROOT/scripts/windows/README-Windows.txt" "$OUT/README-Windows.txt"
 
 echo "==> Creating zip: $ZIP"
