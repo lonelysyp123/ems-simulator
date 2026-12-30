@@ -157,7 +157,7 @@ namespace EssSimulator.Web.Topology
                 aRuntime = RuntimeBusIds.Grid;
                 aV = TopologyParamHelper.GetDouble(a.Parameters, "outputVoltage", 0);
             }
-            else if (a.TemplateId is "pcs" or "pv_unit")
+            else if (a.TemplateId is "pcs" or "pv_unit" or "pv_pcs")
             {
                 return new StsPortConnectionError("STS_SOURCE_A_UNSUPPORTED",
                     $"A 路已识别到「{a.Label}」电源出口，但当前径向运行时仅支持经同压交流母线或 35 kV 变压器/柴发绑定输入；请把该电源连到母线后再接 STS");
@@ -192,7 +192,7 @@ namespace EssSimulator.Web.Topology
             {
                 bRaw = RuntimeBusIds.Grid;
             }
-            else if (b.TemplateId is "pcs" or "pv_unit")
+            else if (b.TemplateId is "pcs" or "pv_unit" or "pv_pcs")
             {
                 return new StsPortConnectionError("STS_SOURCE_B_UNSUPPORTED",
                     $"B 路已识别到「{b.Label}」电源出口，但当前径向运行时仅支持经同压交流母线或 35 kV 变压器/柴发绑定输入；请把该电源连到母线后再接 STS");
@@ -465,7 +465,7 @@ namespace EssSimulator.Web.Topology
                 project, sts, target!, outputBreaker, breakerTargetPorts);
             if (error != null) return null;
 
-            if (target!.TemplateId == "pv_unit")
+            if (target!.TemplateId is "pv_unit" or "pv_pcs")
             {
                 error = ValidateProtectedAcAsset(target, profile.NominalLineVoltageV);
                 return error == null ? target : null;
@@ -505,7 +505,7 @@ namespace EssSimulator.Web.Topology
             if (target.TemplateId != "load")
             {
                 error = new StsPortConnectionError("STS_PORT_LOAD",
-                    $"STS 输出端设备「{target.Label}」当前没有受保护运行适配器；光伏请使用 pv_unit 或绑定 pvu 的箱变，储能请使用 pcs");
+                    $"STS 输出端设备「{target.Label}」当前没有受保护运行适配器；光伏请使用 pv_pcs / pv_unit 或绑定 pvu 的箱变，储能请使用 pcs");
                 return null;
             }
             var load = target;
@@ -633,7 +633,7 @@ namespace EssSimulator.Web.Topology
                         var loadError = AccumulateProtectedLoad(asset, expectedVoltage, ref protectedP, ref protectedQ);
                         if (loadError != null) return loadError;
                     }
-                    else if (asset.TemplateId is "pcs" or "pv_unit")
+                    else if (asset.TemplateId is "pcs" or "pv_unit" or "pv_pcs")
                     {
                         var assetError = ValidateProtectedAcAsset(asset, expectedVoltage);
                         if (assetError != null) return assetError;
@@ -641,7 +641,7 @@ namespace EssSimulator.Web.Topology
                     else
                     {
                         return new StsPortConnectionError("STS_OUTPUT_ASSET_UNSUPPORTED",
-                            $"受保护变压器「{transformer.Label}」二次侧直挂设备「{asset.Label}」暂不支持；请接负载、PCS、光伏单元或二次母线");
+                            $"受保护变压器「{transformer.Label}」二次侧直挂设备「{asset.Label}」暂不支持；请接负载、PCS、光伏 PCS、光伏单元或二次母线");
                     }
                 }
                 return null;
@@ -666,7 +666,7 @@ namespace EssSimulator.Web.Topology
                             .SequenceEqual(link.AssetPorts ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase))
                     {
                         return new StsPortConnectionError("STS_OUTPUT_FEEDER_BREAKER_INVALID",
-                            $"馈线断路器「{link.FeederBreaker.Label}」另一侧必须按相连接负载、PCS、光伏单元、光伏箱变或通用变压器，当前为「{asset.Label}」");
+                            $"馈线断路器「{link.FeederBreaker.Label}」另一侧必须按相连接负载、PCS、光伏 PCS、光伏单元、光伏箱变或通用变压器，当前为「{asset.Label}」");
                     }
                 }
                 else if (expectedPorts.Length == 0)
@@ -688,7 +688,7 @@ namespace EssSimulator.Web.Topology
                     var loadError = AccumulateProtectedLoad(asset, expectedVoltage, ref protectedP, ref protectedQ);
                     if (loadError != null) return loadError;
                 }
-                else if (asset.TemplateId is "pcs" or "pv_unit")
+                else if (asset.TemplateId is "pcs" or "pv_unit" or "pv_pcs")
                 {
                     if (link.FeederBreaker == null)
                     {
@@ -744,7 +744,7 @@ namespace EssSimulator.Web.Topology
                         $"受保护光伏单元「{LoadLabel(asset)}」内部箱变一次电压 {unitPrimaryV:0.##} V 与所在母线 {expectedVoltage:0.##} V 不一致");
                 }
             }
-            if (asset.TemplateId == "pcs")
+            if (asset.TemplateId is "pcs" or "pv_pcs")
             {
                 double rated = TopologyParamHelper.GetDouble(asset.Parameters, "pcsRatedPowerKw", 0);
                 double max = TopologyParamHelper.GetDouble(asset.Parameters, "pcsMaxPowerKw", 0);
@@ -889,7 +889,7 @@ namespace EssSimulator.Web.Topology
             return asset.TemplateId switch
             {
                 "load" => new[] { ("a", "A"), ("b", "B"), ("c", "C") },
-                "pcs" or "pv_unit" => new[] { ("ac_a", "A"), ("ac_b", "B"), ("ac_c", "C") },
+                "pcs" or "pv_unit" or "pv_pcs" => new[] { ("ac_a", "A"), ("ac_b", "B"), ("ac_c", "C") },
                 "transformer" => new[] { ("pri_a", "A"), ("pri_b", "B"), ("pri_c", "C") },
                 _ => Array.Empty<(string, string)>()
             };

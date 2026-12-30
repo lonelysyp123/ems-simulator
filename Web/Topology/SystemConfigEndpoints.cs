@@ -216,6 +216,7 @@ namespace EssSimulator.Web.Topology
                     });
 
                 store.SaveOverlay(overlay);
+                store.SaveRuntimeTopology(project);
                 store.SaveRuntimeMode(new TopologyRuntimeMode
                 {
                     EngineeringMode = true,

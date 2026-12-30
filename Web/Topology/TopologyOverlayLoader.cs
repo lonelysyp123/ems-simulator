@@ -18,7 +18,9 @@ namespace EssSimulator.Web.Topology
 
             bool hasEss = overlay.EssUnits is { Count: > 0 };
             bool hasPv = overlay.PvUnits is { Count: > 0 };
-            if (!hasEss && !hasPv)
+            bool hasDiesel = overlay.DieselGenerator != null;
+            bool hasSts = overlay.StsBranches is { Count: > 0 };
+            if (!hasEss && !hasPv && !hasDiesel && !hasSts)
                 return false;
 
             if (hasEss)
@@ -66,7 +68,7 @@ namespace EssSimulator.Web.Topology
                 if (!IsUsable(overlay))
                 {
                     Console.WriteLine(
-                        $"[Topology] 工程 overlay 无效（缺少储能或光伏发电单元），已忽略，改用 appsettings：{overlayPath}");
+                        $"[Topology] 工程 overlay 无效（缺少储能、光伏、柴发或 STS 运行单元），已忽略，改用 appsettings：{overlayPath}");
                     return null;
                 }
 

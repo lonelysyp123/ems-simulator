@@ -49,6 +49,39 @@ export async function postStsOpen(id) {
 export async function postStsReset(id) {
   return (await api.post(`/sts/${encodeURIComponent(id)}/reset`)).data
 }
+export async function postStsStorageStart(branchId, assetId) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/storages/${encodeURIComponent(assetId)}/start`)).data
+}
+export async function postStsStorageStop(branchId, assetId) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/storages/${encodeURIComponent(assetId)}/stop`)).data
+}
+export async function postStsStoragePower(branchId, assetId, powerKw) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/storages/${encodeURIComponent(assetId)}/power`, { powerKw })).data
+}
+export async function postStsStorageReactive(branchId, assetId, reactiveKvar) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/storages/${encodeURIComponent(assetId)}/reactive`, { reactiveKvar })).data
+}
+export async function postStsStorageSoc(branchId, assetId, socPercent) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/storages/${encodeURIComponent(assetId)}/soc`, { socPercent })).data
+}
+export async function postStsPvStart(branchId, assetId) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/pvs/${encodeURIComponent(assetId)}/start`)).data
+}
+export async function postStsPvStop(branchId, assetId) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/pvs/${encodeURIComponent(assetId)}/stop`)).data
+}
+export async function postStsPvPower(branchId, assetId, powerKw) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/pvs/${encodeURIComponent(assetId)}/power`, { powerKw })).data
+}
+export async function postStsPvReactive(branchId, assetId, reactiveKvar) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/pvs/${encodeURIComponent(assetId)}/reactive`, { reactiveKvar })).data
+}
+export async function postStsPvMaxDischarge(branchId, assetId, enabled, powerKw = 0) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/pvs/${encodeURIComponent(assetId)}/max-discharge`, { enabled, powerKw })).data
+}
+export async function postStsPvClimate(branchId, assetId, body) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/pvs/${encodeURIComponent(assetId)}/climate`, body)).data
+}
 export async function postDieselStart() { return (await api.post('/diesel-generator/start')).data }
 export async function postDieselStop() { return (await api.post('/diesel-generator/stop')).data }
 export async function postDieselReset() { return (await api.post('/diesel-generator/reset')).data }

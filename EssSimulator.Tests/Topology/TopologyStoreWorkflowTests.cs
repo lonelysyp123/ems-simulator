@@ -213,6 +213,42 @@ public class TopologyStoreWorkflowTests : IDisposable
         Assert.Equal(Mw300EssStation.Id, loaded.SourceProjectId);
     }
 
+    [Fact]
+    public void Overlay_with_sts_and_diesel_only_is_usable_and_loaded()
+    {
+        var overlay = new TopologyRuntimeOverlay
+        {
+            SourceProjectId = "sts-only",
+            SourceProjectName = "STS微网工程",
+            HasStationGeneration = false,
+            HasStsProtectedOutputNetworks = true,
+            DieselGenerator = new EssSimulator.Configuration.DieselGeneratorConfig { Name = "柴发1" },
+            StsBranches =
+            {
+                new EssSimulator.Configuration.StsBranchRuntimeConfig
+                {
+                    Id = "sts1",
+                    TopologyNodeId = "sts-node-1"
+                }
+            }
+        };
+
+        Assert.True(TopologyOverlayLoader.IsUsable(overlay));
+
+        _store.SaveOverlay(overlay);
+        _store.SaveRuntimeMode(new TopologyRuntimeMode
+        {
+            EngineeringMode = true,
+            ActiveProjectId = overlay.SourceProjectId,
+            ActiveProjectName = overlay.SourceProjectName
+        });
+
+        var fromDisk = TopologyOverlayLoader.TryLoad(_root);
+        Assert.NotNull(fromDisk);
+        Assert.NotNull(fromDisk!.DieselGenerator);
+        Assert.Single(fromDisk.StsBranches);
+    }
+
     private sealed class FakeEnv : IWebHostEnvironment
     {
         public FakeEnv(string contentRoot) => ContentRootPath = contentRoot;

@@ -421,4 +421,53 @@ public class StsProtectedTransformerTests
         Assert.Equal(120, Assert.Single(output.AllLoads()).ActivePowerKw, 1);
         Assert.Equal(120, branch.ProtectedLoadActivePowerKw, 1);
     }
+
+    [Fact]
+    public void ProtectedBus_AllowsDirectPvPcsBranch_WithoutDedicatedPvTransformer()
+    {
+        var project = TopologyScaffold.BuildRadial(1);
+        var (_, protectedBus) = AddProtectedOutputSts(project);
+        var pvPcs = AddNode(project, "protected-pv-pcs", "pv_pcs", "光伏 PCS 支路", 960, 740);
+        pvPcs.Parameters["acVoltage"] = 35000d;
+        pvPcs.Parameters["pcsRatedPowerKw"] = 320d;
+        pvPcs.Parameters["pcsMaxPowerKw"] = 352d;
+        pvPcs.Parameters["pcsEfficiency"] = 0.99d;
+        var pvArray = AddNode(project, "protected-pv-array", "pv_array", "光伏方阵", 960, 880);
+        pvArray.Parameters["moduleModel"] = "TSM-NEG21C.20Q";
+        pvArray.Parameters["stringCount"] = 16d;
+        pvArray.Parameters["modulesPerString"] = 30d;
+
+        ConnectPhases(project, "bus-pvpcs",
+            protectedBus, new[] { "a2", "b2", "c2" },
+            pvPcs, new[] { "ac_a", "ac_b", "ac_c" });
+        project.Edges.Add(new TopologyEdge
+        {
+            Id = "pvpcs-arr-pos",
+            FromNodeId = pvPcs.Id,
+            FromPortId = "dc_pos",
+            ToNodeId = pvArray.Id,
+            ToPortId = "dc_pos"
+        });
+        project.Edges.Add(new TopologyEdge
+        {
+            Id = "pvpcs-arr-neg",
+            FromNodeId = pvPcs.Id,
+            FromPortId = "dc_neg",
+            ToNodeId = pvArray.Id,
+            ToPortId = "dc_neg"
+        });
+
+        var save = TopologyValidator.ValidateProjectForSave(project);
+        Assert.True(save.Ok, save.Code + ": " + save.Message);
+        var (overlay, validation) = TopologyRuntimeConverter.ConvertForApply(project);
+        Assert.True(validation.Ok, validation.Code + ": " + validation.Message);
+        Assert.Empty(overlay!.PvUnits);
+        var output = Assert.IsType<EssSimulator.Configuration.StsProtectedOutputNetworkConfig>(
+            Assert.Single(overlay.StsBranches).OutputNetwork);
+        var pv = Assert.Single(output.PvUnits);
+        Assert.Equal(pvPcs.Id, pv.Id);
+        Assert.Equal(1, pv.Unit.InverterCount);
+        Assert.Equal(320d, pv.Unit.InverterRatedPowerKw, 1);
+        Assert.Equal(35000d, pv.Unit.InverterAcVoltageV, 1);
+    }
 }

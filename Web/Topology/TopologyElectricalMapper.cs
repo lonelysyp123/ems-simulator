@@ -119,12 +119,15 @@ namespace EssSimulator.Web.Topology
             }
         }
 
-        /// <summary>站用主变按画布 <c>(Y, X, Id)</c> 的稳定顺序；即分段序号顺序。</summary>
-        public static IReadOnlyList<TopologyNode> OrderedStationTransformers(TopologyProject project) =>
-            project.Nodes
-                .Where(IsStationTransformer)
+        /// <summary>站用主变按画布 <c>(Y, X, Id)</c> 的稳定顺序；即分段序号顺序（排除 STS 受保护侧降压变）。</summary>
+        public static IReadOnlyList<TopologyNode> OrderedStationTransformers(TopologyProject project)
+        {
+            var protectedXfmrs = TopologyStsOutputAssets.Collect(project).TransformerIds;
+            return project.Nodes
+                .Where(n => IsStationTransformer(n) && !protectedXfmrs.Contains(n.Id))
                 .OrderBy(n => n.Y).ThenBy(n => n.X).ThenBy(n => n.Id, StringComparer.Ordinal)
                 .ToList();
+        }
 
         /// <summary>
         /// 沿交流连线向上游追溯，解析一个设备/EMU 所接的站用母线分段序号。

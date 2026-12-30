@@ -182,7 +182,7 @@
                 :x="d.x - (d.w || 168) / 2"
                 :y="d.y"
                 :w="d.w || 168"
-                :h="d.h || 110"
+                :h="d.h || 156"
                 @diesel-start="$emit('diesel-start')"
                 @diesel-stop="$emit('diesel-stop')"
                 @diesel-reset="$emit('diesel-reset')"
@@ -207,10 +207,10 @@
               <LoadSymbol :x="load.x" :y="load.busY + load.stub" />
               <text :x="load.x + 16" :y="load.busY + load.stub + 12" class="label-text">{{ load.label }}</text>
               <text :x="load.x + 16" :y="load.busY + load.stub + 28" class="value-text">
-                P {{ fmtKw(li === 0 ? snap.loadActivePowerKw : null) }}
+                P {{ fmtKw(loadActivePower(load, li)) }}
               </text>
               <text :x="load.x + 16" :y="load.busY + load.stub + 42" class="value-text">
-                Q {{ fmtKvar(li === 0 ? snap.loadReactivePowerKvar : null) }}
+                Q {{ fmtKvar(loadReactivePower(load, li)) }}
               </text>
             </g>
 
@@ -289,8 +289,8 @@
               </template>
               <template v-for="c in u.cards" :key="`card-${c.id}`">
                 <PcsCard
-                  v-if="c.tone === 'pcs' && pcsChannelOf(c)"
-                  :channel="pcsChannelOf(c)"
+                  v-if="c.tone === 'pcs' && pcsChannelOf(c, u)"
+                  :channel="pcsChannelOf(c, u)"
                   :card="c"
                   :x="c.x"
                   :y="c.y"
@@ -301,8 +301,8 @@
                   @pcs-set-reactive="p => $emit('pcs-set-reactive', p)"
                 />
                 <BmsCard
-                  v-else-if="c.tone === 'bms' && bmsChannelOf(c)"
-                  :channel="bmsChannelOf(c)"
+                  v-else-if="c.tone === 'bms' && bmsChannelOf(c, u)"
+                  :channel="bmsChannelOf(c, u)"
                   :card="c"
                   :x="c.x"
                   :y="c.y"
@@ -591,13 +591,44 @@ function dgAlarmCompact(bits) {
   if (!value) return ''
   return DG_ALARM_LABELS.filter(([bit]) => value & bit).map(([, label]) => label).join('、')
 }
+/** STS 受保护输出网络下的储能与光伏资产实时索引（按组态节点 Id 匹配）。 */
+const protectedAssetsMap = computed(() => {
+  const storages = new Map()
+  const pvs = new Map()
+  for (const b of props.snap?.stsBranches || []) {
+    const net = b?.snapshot?.protectedOutput
+    if (!net) continue
+    for (const s of net.storages || []) {
+      if (s?.id) storages.set(s.id, { branchId: b.branchId, storage: s, net })
+    }
+    for (const p of net.pvUnits || []) {
+      if (p?.id) pvs.set(p.id, { branchId: b.branchId, pv: p, net })
+    }
+  }
+  return { storages, pvs }
+})
+function protectedPvEntryOf(u, card) {
+  const map = protectedAssetsMap.value.pvs
+  if (!map.size) return null
+  const cardNodeId = String(card?.id || '').replace(/^pv-pcs-/, '')
+  if (cardNodeId && map.has(cardNodeId)) return map.get(cardNodeId)
+  const firstPcsId = u?.pcsNodes?.[0]?.id
+  if (firstPcsId && map.has(firstPcsId)) return map.get(firstPcsId)
+  const pvuId = u?.pcsNodes?.[0]?.parameters?.pvuId
+  if (pvuId && map.has(pvuId)) return map.get(pvuId)
+  return null
+}
 function pvLive(u) {
+  const entry = protectedPvEntryOf(u, null)
+  if (entry) return { ...entry.pv, stsBranchId: entry.branchId, stsAssetId: entry.pv.id }
   const list = props.snap.pvUnits || []
   const idx = u?.pvIndex
   if (Number.isInteger(idx) && idx >= 0 && list[idx]) return list[idx]
   return list.find(p => p.pvNumber === (idx + 1)) || null
 }
 function pvInverterLive(u, card) {
+  const entry = protectedPvEntryOf(u, card)
+  if (entry) return { ...entry.pv, stsBranchId: entry.branchId, stsAssetId: entry.pv.id }
   const list = pvLive(u)?.inverters || []
   const idx = card?.inverterIndex
   if (Number.isInteger(idx) && list[idx]) return list[idx]
@@ -605,7 +636,7 @@ function pvInverterLive(u, card) {
 }
 function pvArrayLive(u, side) {
   const live = pvLive(u) || {}
-  return side === 'B' ? (live.arrayB || null) : (live.arrayA || null)
+  return side === 'B' ? (live.arrayB || live.arrayA || null) : (live.arrayA || null)
 }
 const capPanels = reactive({})
 function capPanel(pvNumber, inverterIndex, inverterLive) {
@@ -640,8 +671,57 @@ const runtimeChannelMaps = computed(() => {
   }
   return { pcsMap, bmsMap }
 })
-function pcsChannelOf(card) { return runtimeChannelMaps.value.pcsMap.get(card?.num) || null }
-function bmsChannelOf(card) { return runtimeChannelMaps.value.bmsMap.get(card?.num) || null }
+function protectedStorageEntryOf(card, u) {
+  const map = protectedAssetsMap.value.storages
+  if (!map.size) return null
+  const cardNodeId = String(card?.id || '').replace(/^pcs-/, '')
+  if (cardNodeId && map.has(cardNodeId)) return map.get(cardNodeId)
+  const firstPcsId = u?.pcsNodes?.[0]?.id
+  if (firstPcsId && map.has(firstPcsId)) return map.get(firstPcsId)
+  return null
+}
+function pcsChannelOf(card, u) {
+  const entry = protectedStorageEntryOf(card, u)
+  if (!entry) return runtimeChannelMaps.value.pcsMap.get(card?.num) || null
+  const s = entry.storage
+  const net = entry.net
+  const actP = (Number(s.dischargePowerKw) || 0) - (Number(s.chargePowerKw) || 0)
+  const targetP = s.targetActivePowerKw != null ? Number(s.targetActivePowerKw) : actP
+  const targetQ = Number(s.targetReactivePowerKvar) || 0
+  return {
+    stsBranchId: entry.branchId,
+    stsAssetId: s.id,
+    pcsNumber: card?.num ?? 1,
+    slotInUnit: 0,
+    pcsDeviceState: !s.running ? '状态:停机' : (s.gridFormingActive ? '状态:构网运行' : '状态:并网运行'),
+    pcsStartStop: `启停:${s.running ? '运行' : '停机'}`,
+    pcsTargetP: s.targetActivePowerKw != null ? `P设:${targetP.toFixed(1)} kW` : 'P设:自动平衡',
+    pcsActualP: `P实:${actP.toFixed(1)} kW`,
+    pcsTargetQ: `Q设:${targetQ.toFixed(1)} kvar`,
+    pcsActualQ: `Q实:${targetQ.toFixed(1)} kvar`,
+    pcsGridMode: s.gridFormingActive ? '构网' : (net?.outputBusEnergized ? '并网' : '失电'),
+    pcsBlackStart: s.gridFormingEnabled ? '构网:允许' : '构网:禁止',
+    targetActivePowerKw: targetP,
+    targetReactivePowerKvar: targetQ
+  }
+}
+function bmsChannelOf(card, u) {
+  const entry = protectedStorageEntryOf(null, u)
+  if (!entry) return runtimeChannelMaps.value.bmsMap.get(card?.num) || null
+  const s = entry.storage
+  const socPct = Number(s.soc || 0) * 100
+  const actP = (Number(s.dischargePowerKw) || 0) - (Number(s.chargePowerKw) || 0)
+  return {
+    stsBranchId: entry.branchId,
+    stsAssetId: s.id,
+    compartmentNumber: card?.num ?? 1,
+    socPercent: socPct,
+    bmsCompact: `SOC ${socPct.toFixed(1)}% · ${Number(s.energyKwh || 0).toFixed(1)} kWh`,
+    bmsRunStatus: !s.running ? '运行:停机' : (actP > 0.05 ? '运行:放电' : actP < -0.05 ? '运行:充电' : '运行:待机'),
+    bmsEnergy: `额定 ${Number(s.ratedEnergyKwh || 0).toFixed(1)} kWh`,
+    gridConnect: entry.net?.outputBusEnergized ? '带电' : '失电'
+  }
+}
 /** 储能支路绑定断路器的运行时状态：优先同索引运行时单元，未命中回落组态静态参数 */
 function emuBreakerLive(u) {
   const idx = u.unitIndex ?? u.index
@@ -682,7 +762,26 @@ function breakerClosed(node) {
   const v = node?.parameters?.closed
   return v === true || v === 'true' || v === 1
 }
+function loadActivePower(load, index) {
+  if (index === 0) return props.snap.loadActivePowerKw
+  const p = Number(load?.node?.parameters?.activePowerKw)
+  return Number.isFinite(p) ? p : null
+}
+function loadReactivePower(load, index) {
+  if (index === 0) return props.snap.loadReactivePowerKvar
+  const q = Number(load?.node?.parameters?.reactivePowerKvar)
+  return Number.isFinite(q) ? q : null
+}
 function busTelemetry(bus) {
+  const sections = props.snap.stationSections || []
+  if (bus?.id && sections.length) {
+    const sec = sections.find(s => s.topologyBusId === bus.id)
+    if (sec) {
+      const sv = Number(sec.busVoltageV || sec.secondaryVoltageV || 0)
+      const t = fmtVolt(sv)
+      return t === '—' ? '' : ` · ${t}`
+    }
+  }
   const v = Number(bus?.voltage || 0)
   if (v >= 100000) {
     const t = fmtVolt(props.snap.pccLineVoltageV)
@@ -1018,7 +1117,10 @@ const PvChainPcsCard = defineComponent({
                     e.stopPropagation()
                     const powerKw = Number(getDraft(draftHost, 'p', live?.activePowerSettingKw))
                     if (!Number.isFinite(powerKw) || powerKw < 0) return
-                    emit('pv-pcs-set-power', { pvNumber, inverterNumber, powerKw })
+                    emit('pv-pcs-set-power', {
+                      pvNumber, inverterNumber, powerKw,
+                      stsBranchId: live?.stsBranchId, stsAssetId: live?.stsAssetId
+                    })
                   }
                 }, '设定')
               ]),
@@ -1035,18 +1137,33 @@ const PvChainPcsCard = defineComponent({
                     e.stopPropagation()
                     const reactiveKvar = Number(getDraft(draftHost, 'q', live?.reactivePowerSettingKvar))
                     if (!Number.isFinite(reactiveKvar)) return
-                    emit('pv-pcs-set-reactive', { pvNumber, inverterNumber, reactiveKvar })
+                    emit('pv-pcs-set-reactive', {
+                      pvNumber, inverterNumber, reactiveKvar,
+                      stsBranchId: live?.stsBranchId, stsAssetId: live?.stsAssetId
+                    })
                   }
                 }, '设定')
               ]),
               h('div', { class: 'box-actions' }, [
                 h('button', {
                   type: 'button', class: 'act-btn act-on',
-                  onClick: (e) => { e.stopPropagation(); emit('pv-pcs-start', { pvNumber, inverterNumber }) }
+                  onClick: (e) => {
+                    e.stopPropagation()
+                    emit('pv-pcs-start', {
+                      pvNumber, inverterNumber,
+                      stsBranchId: live?.stsBranchId, stsAssetId: live?.stsAssetId
+                    })
+                  }
                 }, '启动'),
                 h('button', {
                   type: 'button', class: 'act-btn act-off',
-                  onClick: (e) => { e.stopPropagation(); emit('pv-pcs-stop', { pvNumber, inverterNumber }) }
+                  onClick: (e) => {
+                    e.stopPropagation()
+                    emit('pv-pcs-stop', {
+                      pvNumber, inverterNumber,
+                      stsBranchId: live?.stsBranchId, stsAssetId: live?.stsAssetId
+                    })
+                  }
                 }, '停机')
               ])
             ])
@@ -1095,7 +1212,10 @@ const PvChainArrayCard = defineComponent({
             if (climateLocked) return
             const value = Number(getDraft(draftHost, kind, fallback))
             if (!Number.isFinite(value)) return
-            emit(emitName, { pvNumber, side, [payloadKey]: value })
+            emit(emitName, {
+              pvNumber, side, [payloadKey]: value,
+              stsBranchId: inv?.stsBranchId, stsAssetId: inv?.stsAssetId
+            })
           }
         }, '设定')
       ])
@@ -1116,7 +1236,10 @@ const PvChainArrayCard = defineComponent({
                   checked: panel.open,
                   onChange: (e) => {
                     panel.open = !!e.target.checked
-                    if (!panel.open) emit('pv-clear-max', { pvNumber, inverterNumber })
+                    if (!panel.open) emit('pv-clear-max', {
+                      pvNumber, inverterNumber,
+                      stsBranchId: inv?.stsBranchId, stsAssetId: inv?.stsAssetId
+                    })
                   }
                 }),
                 '最大放电'
@@ -1135,7 +1258,10 @@ const PvChainArrayCard = defineComponent({
                       e.stopPropagation()
                       const powerKw = Number(panel.draft)
                       if (!Number.isFinite(powerKw) || powerKw < 0) return
-                      emit('pv-set-max', { pvNumber, inverterNumber, powerKw })
+                      emit('pv-set-max', {
+                        pvNumber, inverterNumber, powerKw,
+                        stsBranchId: inv?.stsBranchId, stsAssetId: inv?.stsAssetId
+                      })
                     }
                   }, '设定')
                 ])
@@ -1188,7 +1314,10 @@ const PcsCard = defineComponent({
                     e.stopPropagation()
                     const kw = Number(getDraft(ch, 'p', ch.targetActivePowerKw))
                     if (!Number.isFinite(kw)) return
-                    emit('pcs-set-power', { pcsNumber: ch.pcsNumber, emuUnit: ch.emuUnitNumber, ytPoint: ch.activePowerYtPoint, powerKw: kw })
+                    emit('pcs-set-power', {
+                      pcsNumber: ch.pcsNumber, emuUnit: ch.emuUnitNumber, ytPoint: ch.activePowerYtPoint, powerKw: kw,
+                      stsBranchId: ch.stsBranchId, stsAssetId: ch.stsAssetId
+                    })
                   }
                 }, '设定')
               ]),
@@ -1205,13 +1334,28 @@ const PcsCard = defineComponent({
                     e.stopPropagation()
                     const kvar = Number(getDraft(ch, 'q', ch.targetReactivePowerKvar))
                     if (!Number.isFinite(kvar)) return
-                    emit('pcs-set-reactive', { pcsNumber: ch.pcsNumber, emuUnit: ch.emuUnitNumber, ytPoint: ch.reactivePowerYtPoint, reactiveKvar: kvar })
+                    emit('pcs-set-reactive', {
+                      pcsNumber: ch.pcsNumber, emuUnit: ch.emuUnitNumber, ytPoint: ch.reactivePowerYtPoint, reactiveKvar: kvar,
+                      stsBranchId: ch.stsBranchId, stsAssetId: ch.stsAssetId
+                    })
                   }
                 }, '设定')
               ]),
               h('div', { class: 'box-actions' }, [
-                h('button', { type: 'button', class: 'act-btn act-on', onClick: (e) => { e.stopPropagation(); emit('pcs-start', ch.pcsNumber) } }, '启动'),
-                h('button', { type: 'button', class: 'act-btn act-off', onClick: (e) => { e.stopPropagation(); emit('pcs-stop', ch.pcsNumber) } }, '停机')
+                h('button', {
+                  type: 'button', class: 'act-btn act-on',
+                  onClick: (e) => {
+                    e.stopPropagation()
+                    emit('pcs-start', ch.stsBranchId ? { stsBranchId: ch.stsBranchId, stsAssetId: ch.stsAssetId } : ch.pcsNumber)
+                  }
+                }, '启动'),
+                h('button', {
+                  type: 'button', class: 'act-btn act-off',
+                  onClick: (e) => {
+                    e.stopPropagation()
+                    emit('pcs-stop', ch.stsBranchId ? { stsBranchId: ch.stsBranchId, stsAssetId: ch.stsAssetId } : ch.pcsNumber)
+                  }
+                }, '停机')
               ])
             ])
           ])
@@ -1259,7 +1403,10 @@ const BmsCard = defineComponent({
                       e.preventDefault()
                       const pct = Number(getDraft(ch, 'soc', ch.socPercent))
                       if (!Number.isFinite(pct)) return
-                      emit('bms-set-soc', { bmsNumber: ch.compartmentNumber, socPercent: pct })
+                      emit('bms-set-soc', {
+                        bmsNumber: ch.compartmentNumber, socPercent: pct,
+                        stsBranchId: ch.stsBranchId, stsAssetId: ch.stsAssetId
+                      })
                     }
                   }
                 }),
@@ -1269,13 +1416,28 @@ const BmsCard = defineComponent({
                     e.stopPropagation()
                     const pct = Number(getDraft(ch, 'soc', ch.socPercent))
                     if (!Number.isFinite(pct)) return
-                    emit('bms-set-soc', { bmsNumber: ch.compartmentNumber, socPercent: pct })
+                    emit('bms-set-soc', {
+                      bmsNumber: ch.compartmentNumber, socPercent: pct,
+                      stsBranchId: ch.stsBranchId, stsAssetId: ch.stsAssetId
+                    })
                   }
                 }, '设定')
               ]),
               h('div', { class: 'box-actions' }, [
-                h('button', { type: 'button', class: 'act-btn act-on', onClick: (e) => { e.stopPropagation(); emit('bms-power-on', ch.compartmentNumber) } }, '上电'),
-                h('button', { type: 'button', class: 'act-btn act-off', onClick: (e) => { e.stopPropagation(); emit('bms-power-off', ch.compartmentNumber) } }, '下电')
+                h('button', {
+                  type: 'button', class: 'act-btn act-on',
+                  onClick: (e) => {
+                    e.stopPropagation()
+                    emit('bms-power-on', ch.stsBranchId ? { stsBranchId: ch.stsBranchId, stsAssetId: ch.stsAssetId } : ch.compartmentNumber)
+                  }
+                }, '上电'),
+                h('button', {
+                  type: 'button', class: 'act-btn act-off',
+                  onClick: (e) => {
+                    e.stopPropagation()
+                    emit('bms-power-off', ch.stsBranchId ? { stsBranchId: ch.stsBranchId, stsAssetId: ch.stsAssetId } : ch.compartmentNumber)
+                  }
+                }, '下电')
               ]),
               h('div', { class: 'box-actions' }, [
                 h('button', { type: 'button', class: 'act-btn act-clear', onClick: (e) => { e.stopPropagation(); emit('bms-fault-clear', ch.compartmentNumber) } }, '故障清除')
@@ -1288,7 +1450,7 @@ const BmsCard = defineComponent({
   }
 })
 
-/** STS 主接线卡片：静态 A/B 绑定 + 运行时供电状态与受保护输出网络数据，运行时可用时可切换/分闸/复位。 */
+/** STS 主接线卡片：对齐全站设备卡规范（标题+状态徽标 / 分层数据行 / 贴底 .box-controls）。 */
 const StsCard = defineComponent({
   props: { card: Object, live: Object, x: Number, y: Number, w: Number, h: Number },
   emits: ['sts-transfer', 'sts-open', 'sts-reset'],
@@ -1298,68 +1460,85 @@ const StsCard = defineComponent({
       const live = p.live || null
       const dev = live?.snapshot?.device
       const net = live?.snapshot?.protectedOutput
+      const runState = dev != null ? Number(dev.runState) : null
+      const runLabel = runState != null ? (STS_RUN_LABELS[runState] ?? '—') : ''
+      const badgeClass = runState === 1 || runState === 2
+        ? 'state-badge badge-on'
+        : runState === 3
+          ? 'state-badge badge-fault'
+          : 'state-badge badge-off'
+      const srcAText = c.sourceAText || c.sourceAId || '未绑定'
+      const srcBText = c.sourceBText || c.sourceBId || '未绑定'
+
       const lines = [
-        `A 路 ${c.sourceAText || c.sourceAId || '未绑定'}`,
-        `B 路 ${c.sourceBText || c.sourceBId || '未绑定'}`,
-        `输出 ${c.protectedLoadLabel || '未接线'}`
+        { text: `A路:${srcAText}`, active: runState === 1 },
+        { text: `B路:${srcBText}`, active: runState === 2 }
       ]
       if (dev && net) {
-        const runLabel = STS_RUN_LABELS[Number(dev.runState)] ?? '—'
         const modeLabel = STS_MODE_LABELS[net.supplyMode] || net.supplyMode || '—'
-        lines.push(`状态 ${runLabel} · ${modeLabel}`)
-        lines.push(`母线 ${fmtVolt(net.lineVoltageV)} · ${fmtHz(net.frequencyHz)}`)
-        lines.push(`已供 ${fmtKw(net.servedLoadActivePowerKw)} / 未供 ${fmtKw(net.unservedLoadActivePowerKw)}`)
-        lines.push(`PV ${fmtKw(net.pvUsedActivePowerKw)} / 可发 ${fmtKw(net.pvAvailableActivePowerKw)}`)
-        const charge = Number(net.storageChargePowerKw) || 0
-        const discharge = Number(net.storageDischargePowerKw) || 0
-        const soc = Number(net.weightedSoc)
-        const storageText = charge > 0.05
-          ? `储能 充${charge.toFixed(1)} kW`
-          : discharge > 0.05
-            ? `储能 放${discharge.toFixed(1)} kW`
-            : '储能 待机'
-        lines.push(`${storageText}${Number.isFinite(soc) && soc > 0 ? ` · SOC ${(soc * 100).toFixed(0)}%` : ''}`)
-        if (Array.isArray(net.transformers) && net.transformers.length) {
-          lines.push(`变压器 ${net.transformers.length} 台 · 损耗 ${fmtKw(net.transformerLossActivePowerKw)}`)
-        }
+        lines.push({ text: `模式:${modeLabel}` })
+        lines.push({ text: `母线:${fmtVolt(net.lineVoltageV)} / ${fmtHz(net.frequencyHz)}` })
+        const unserved = Number(net.unservedLoadActivePowerKw) || 0
+        lines.push({
+          text: unserved > 0.05
+            ? `负荷:供${fmtKw(net.servedLoadActivePowerKw)} / 缺${fmtKw(unserved)}`
+            : `负荷:已供 ${fmtKw(net.servedLoadActivePowerKw)}`
+        })
       } else {
-        lines.push(`负载 P ${fmtKw(c.protectedLoadActivePowerKw)} / Q ${fmtKvar(c.protectedLoadReactivePowerKvar)}`)
+        lines.push({ text: `输出:${c.protectedLoadLabel || '未接线'}` })
+        lines.push({ text: `负荷:P ${fmtKw(c.protectedLoadActivePowerKw)} / Q ${fmtKvar(c.protectedLoadReactivePowerKvar)}` })
         if (c.protectedPvCount || c.protectedStorageCount) {
-          lines.push(`光伏 ${c.protectedPvCount || 0} · 储能 ${c.protectedStorageCount || 0}`)
+          lines.push({ text: `下挂:光伏 ${c.protectedPvCount || 0} · 储能 ${c.protectedStorageCount || 0}` })
         }
       }
-      const actions = live
-        ? h('div', { class: 'box-actions' }, [
-            h('button', {
-              type: 'button', class: 'act-btn act-on',
-              onClick: (e) => { e.stopPropagation(); emit('sts-transfer', 'A') }
-            }, '切A'),
-            h('button', {
-              type: 'button', class: 'act-btn act-on',
-              onClick: (e) => { e.stopPropagation(); emit('sts-transfer', 'B') }
-            }, '切B'),
-            h('button', {
-              type: 'button', class: 'act-btn act-off',
-              onClick: (e) => { e.stopPropagation(); emit('sts-open') }
-            }, '分闸'),
-            h('button', {
-              type: 'button', class: 'act-btn act-clear',
-              onClick: (e) => { e.stopPropagation(); emit('sts-reset') }
-            }, '复位')
+
+      const controls = live
+        ? h('div', { class: 'box-controls' }, [
+            h('div', { class: 'box-actions' }, [
+              h('button', {
+                type: 'button',
+                class: ['act-btn', 'act-on', runState === 1 ? 'act-active' : ''],
+                onClick: (e) => { e.stopPropagation(); emit('sts-transfer', 'A') }
+              }, '切 A 路'),
+              h('button', {
+                type: 'button',
+                class: ['act-btn', 'act-on', runState === 2 ? 'act-active' : ''],
+                onClick: (e) => { e.stopPropagation(); emit('sts-transfer', 'B') }
+              }, '切 B 路')
+            ]),
+            h('div', { class: 'box-actions' }, [
+              h('button', {
+                type: 'button', class: 'act-btn act-off',
+                onClick: (e) => { e.stopPropagation(); emit('sts-open') }
+              }, '分闸'),
+              h('button', {
+                type: 'button', class: 'act-btn act-clear',
+                onClick: (e) => { e.stopPropagation(); emit('sts-reset') }
+              }, '复位')
+            ])
           ])
-        : h('div', { class: 'box-line muted' }, '运行时未加载')
+        : h('div', { class: 'box-controls' }, [
+            h('div', { class: 'box-line muted' }, '运行时未加载')
+          ])
+
       return h('g', [
         h('foreignObject', { x: p.x, y: p.y, width: p.w, height: p.h }, [
           h('div', { xmlns: 'http://www.w3.org/1999/xhtml', class: 'svg-device-box sts-box' }, [
             h('div', {
-              class: 'box-title',
+              class: 'box-title box-title-flex',
               title: `${c.label || 'STS'} · ${c.profileLabel || ''}`
             }, [
-              c.label || 'STS',
-              h('span', { class: 'box-title-meta' }, ` · ${c.profileLabel || ''}`)
+              h('span', { class: 'box-title-main' }, [
+                c.label || 'STS',
+                c.profileLabel ? h('span', { class: 'box-title-meta' }, ` ${c.profileLabel}`) : null
+              ]),
+              runLabel ? h('span', { class: badgeClass }, runLabel) : null
             ]),
-            ...lines.map(t => h('div', { class: 'box-line' }, t)),
-            actions
+            ...lines.map(item => h('div', {
+              class: ['box-line', item.active ? 'line-active' : ''],
+              title: item.text
+            }, item.active ? `● ${item.text}` : item.text)),
+            controls
           ])
         ])
       ])
@@ -1367,7 +1546,7 @@ const StsCard = defineComponent({
   }
 })
 
-/** 柴发主接线卡片：运行时状态/出力/断路器/孤岛/告警 + 启停复位控制；无运行时回退静态铭牌。 */
+/** 柴发主接线卡片：对齐全站设备卡规范（标题+容量 / 分层遥测行 / 贴底 .box-controls）。 */
 const DieselCard = defineComponent({
   props: { card: Object, live: Object, x: Number, y: Number, w: Number, h: Number },
   emits: ['diesel-start', 'diesel-stop', 'diesel-reset'],
@@ -1375,46 +1554,80 @@ const DieselCard = defineComponent({
     return () => {
       const c = p.card || {}
       const live = p.live || null
+      const runState = live != null ? Number(live.runState) : null
+      const stateText = runState != null ? (DG_STATE_LABELS[runState] ?? '—') : ''
+      const ratedText = Number(c.ratedPowerKw) > 0 ? `${Number(c.ratedPowerKw).toFixed(0)}kW` : ''
+      const voltText = Number(c.voltageV) > 0 ? fmtVolt(c.voltageV) : '35.0 kV'
+      const badgeClass = runState === 3 || runState === 7 || runState === 8
+        ? 'state-badge badge-on'
+        : runState === 6
+          ? 'state-badge badge-fault'
+          : 'state-badge badge-off'
+
       const lines = []
       if (live) {
-        const state = DG_STATE_LABELS[Number(live.runState)] ?? '—'
-        lines.push(`${state} · P ${fmtKw(live.outputActivePowerKw)} / Q ${fmtKvar(live.outputReactivePowerKvar)}`)
-        let breaker = `断路器 ${live.breakerClosed ? '合' : '分'}`
+        let brkText = `断路器:${live.breakerClosed ? '合' : '分'}`
         if (live.enableIslandMode) {
-          breaker += live.islandGridForming
-            ? ' · 构网带载'
+          brkText += live.islandGridForming
+            ? ' · 构网'
             : live.reconnectReady ? ' · 可回并' : ''
         }
-        lines.push(breaker)
+        lines.push({ text: brkText })
+        lines.push({ text: `P实:${fmtKw(live.outputActivePowerKw)}` })
+        lines.push({ text: `Q实:${fmtKvar(live.outputReactivePowerKvar)}` })
         const alarmText = dgAlarmCompact(live.alarms)
-        if (alarmText) lines.push(`告警 ${alarmText}`)
+        if (alarmText) {
+          lines.push({ text: `告警:${alarmText}`, danger: true })
+        } else if (c.directToSts) {
+          lines.push({ text: `接入:直连 STS ${c.directStsInput || 'B'}路` })
+        } else {
+          lines.push({ text: `PF:${Number(live.powerFactor || 0).toFixed(2)} · ${voltText}` })
+        }
       } else {
-        lines.push(`额定 ${fmtKw(c.ratedPowerKw)} · 35 kV 并网`)
-        lines.push('运行时未加载')
+        lines.push({ text: `额定:${fmtKw(c.ratedPowerKw)}` })
+        lines.push({ text: `电压:${voltText}` })
+        if (c.directToSts) lines.push({ text: `接入:直连 STS ${c.directStsInput || 'B'}路` })
       }
-      if (c.directToSts) lines.push(`直连 STS ${c.directStsInput || 'B'}`)
-      const actions = live
-        ? h('div', { class: 'box-actions' }, [
-            h('button', {
-              type: 'button', class: 'act-btn act-on',
-              onClick: (e) => { e.stopPropagation(); emit('diesel-start') }
-            }, '启动'),
-            h('button', {
-              type: 'button', class: 'act-btn act-off',
-              onClick: (e) => { e.stopPropagation(); emit('diesel-stop') }
-            }, '停机'),
-            h('button', {
-              type: 'button', class: 'act-btn act-clear',
-              onClick: (e) => { e.stopPropagation(); emit('diesel-reset') }
-            }, '复位')
+
+      const controls = live
+        ? h('div', { class: 'box-controls' }, [
+            h('div', { class: 'box-actions' }, [
+              h('button', {
+                type: 'button', class: 'act-btn act-on',
+                onClick: (e) => { e.stopPropagation(); emit('diesel-start') }
+              }, '启动'),
+              h('button', {
+                type: 'button', class: 'act-btn act-off',
+                onClick: (e) => { e.stopPropagation(); emit('diesel-stop') }
+              }, '停机'),
+              h('button', {
+                type: 'button', class: 'act-btn act-clear',
+                onClick: (e) => { e.stopPropagation(); emit('diesel-reset') }
+              }, '复位')
+            ])
           ])
-        : null
+        : h('div', { class: 'box-controls' }, [
+            h('div', { class: 'box-line muted' }, '运行时未加载')
+          ])
+
       return h('g', [
         h('foreignObject', { x: p.x, y: p.y, width: p.w, height: p.h }, [
           h('div', { xmlns: 'http://www.w3.org/1999/xhtml', class: 'svg-device-box diesel-box' }, [
-            h('div', { class: 'box-title', title: c.label || '柴发机组' }, c.label || '柴发机组'),
-            ...lines.map(t => h('div', { class: 'box-line' }, t)),
-            actions
+            h('div', {
+              class: 'box-title box-title-flex',
+              title: `${c.label || '柴发机组'}${ratedText ? ` · ${ratedText}` : ''}`
+            }, [
+              h('span', { class: 'box-title-main' }, [
+                c.label || '柴发机组',
+                ratedText ? h('span', { class: 'box-title-meta' }, ` ${ratedText}`) : null
+              ]),
+              stateText ? h('span', { class: badgeClass }, stateText) : null
+            ]),
+            ...lines.map(item => h('div', {
+              class: ['box-line', item.danger ? 'line-danger' : ''],
+              title: item.text
+            }, item.text)),
+            controls
           ])
         ])
       ])
@@ -1535,33 +1748,40 @@ const DieselCard = defineComponent({
 .svg-device-box.svg-station-box .box-actions { margin-top: 3px; }
 .svg-device-box.sts-box {
   background: #f6f2fb; border: 1px solid #6c4bb6; color: #303133;
-  padding: 3px 5px; font-size: 10px; line-height: 1.2;
 }
-.svg-device-box.sts-box .box-title {
-  margin-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  color: #4c3a86;
-}
-.svg-device-box.sts-box .box-title-meta { font-weight: 500; color: #606266; font-size: 10px; }
-.svg-device-box.sts-box .box-line {
-  margin-bottom: 0; line-height: 1.2;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.svg-device-box.sts-box .box-controls { margin-top: 3px; padding-top: 0; }
-.svg-device-box.sts-box .box-actions { margin-top: 3px; }
+.svg-device-box.sts-box .box-title { color: #4c3a86; }
 .svg-device-box.diesel-box {
-  background: #fff4ef; border: 1px solid #b03a2e; color: #303133;
-  padding: 3px 5px; font-size: 10px; line-height: 1.2;
+  background: #fff5f2; border: 1px solid #b03a2e; color: #303133;
 }
-.svg-device-box.diesel-box .box-title {
-  margin-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  color: #8c3a2e;
+.svg-device-box.diesel-box .box-title { color: #8c3a2e; }
+.svg-device-box .box-title-flex {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
 }
+.svg-device-box .box-title-main {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.svg-device-box .state-badge {
+  flex: 0 0 auto; font-size: 9px; font-weight: 600; line-height: 1.2;
+  padding: 1px 4px; border-radius: 3px; white-space: nowrap;
+}
+.svg-device-box .state-badge.badge-on {
+  background: #f0f9eb; color: #529b2e; border: 1px solid #b3e19d;
+}
+.svg-device-box .state-badge.badge-off {
+  background: #f4f4f5; color: #606266; border: 1px solid #dcdfe6;
+}
+.svg-device-box .state-badge.badge-fault {
+  background: #fef0f0; color: #f56c6c; border: 1px solid #fbc4c4;
+}
+.svg-device-box.sts-box .box-line,
 .svg-device-box.diesel-box .box-line {
-  margin-bottom: 0; line-height: 1.2;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.svg-device-box.diesel-box .box-controls { margin-top: 3px; padding-top: 0; }
-.svg-device-box.diesel-box .box-actions { margin-top: 3px; }
+.svg-device-box .box-line.line-active { color: #4c3a86; font-weight: 600; }
+.svg-device-box .box-line.line-danger { color: #f56c6c; font-weight: 600; }
+.svg-device-box .act-btn.act-active {
+  background: #f0f9eb; border-color: #67c23a; color: #529b2e; font-weight: 600;
+}
 .svg-device-box .box-title { font-weight: 700; margin-bottom: 3px; color: #1e3a5f; }
 .svg-device-box.pcs-box .box-title,
 .svg-device-box.bms-box .box-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
