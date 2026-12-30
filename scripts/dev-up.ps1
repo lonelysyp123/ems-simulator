@@ -11,10 +11,10 @@
     - npm 通过 cmd.exe 调用，避开 PowerShell 对 npm.ps1 的执行策略限制。
 
 .EXAMPLE
-  .\scripts\dev-up.cmd
-  .\scripts\dev-up.cmd -Backend
-  .\scripts\dev-up.cmd -Frontend -NoOpen
-  $env:HTTP_PORT=5050; .\scripts\dev-up.cmd
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1 -Backend
+  .\scripts\dev-up.cmd   # 在新 PowerShell 窗口中运行
+  $env:HTTP_PORT=5050; powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1
 #>
 [CmdletBinding()]
 param(
@@ -32,14 +32,14 @@ function Show-Help {
 EssSimulator 开发态一键启动（Windows 原生版）
 
 用法:
-  .\scripts\dev-up.cmd                 # 启动前后端，Ctrl+C 一起退出
-  .\scripts\dev-up.cmd -Backend        # 仅后端
-  .\scripts\dev-up.cmd -Frontend       # 仅前端（需后端已在跑）
-  .\scripts\dev-up.cmd -NoOpen         # 不自动打开浏览器
-  $env:HTTP_PORT=5050; $env:VITE_PORT=5173; .\scripts\dev-up.cmd
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1            # 启动前后端，Ctrl+C 一起退出
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1 -Backend   # 仅后端
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1 -Frontend  # 仅前端（需后端已在跑）
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1 -NoOpen    # 不自动打开浏览器
+  $env:HTTP_PORT=5050; $env:VITE_PORT=5173; powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1
 
-直接运行 PowerShell 脚本（执行策略为 Restricted 时需要 Bypass）:
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1
+也可以双击或运行 .\scripts\dev-up.cmd：它会在新的 PowerShell 窗口中执行本脚本，
+停止时在该窗口按 Ctrl+C 即可，不再询问 Y/N。
 '@
 }
 
