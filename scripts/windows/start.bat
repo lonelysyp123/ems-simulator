@@ -1,22 +1,5 @@
 @echo off
+rem Hand off to a dedicated PowerShell window so Ctrl+C never triggers Cmd's Y/N prompt.
 cd /d "%~dp0"
-title EssSimulator (B/S)
-echo Starting EssSimulator (B/S architecture)...
-echo Web UI: http://localhost:5050
-echo Modbus TCP ports: see appsettings.json -^> Simulator.Protocol
-echo.
-start "" http://localhost:5050
-
-:run
-EssSimulator.exe
-echo.
-
-if exist "%~dp0.restart" (
-    echo [Restart] Reinitialize requested, restarting backend...
-    del "%~dp0.restart" 2>nul
-    timeout /t 2 /nobreak >nul
-    goto run
-)
-
-echo Program exited. Press any key to close.
-pause >nul
+start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0start.ps1"
+exit /b 0
