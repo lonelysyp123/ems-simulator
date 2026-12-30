@@ -9,6 +9,8 @@ namespace EssSimulator.Configuration
     public sealed class StsBranchRuntimeConfig
     {
         public string Id { get; set; } = "sts1";
+        /// <summary>来源组态的 STS 节点 Id；端口接线工程由转换器写入，供主接线卡片与运行时支路对应。</summary>
+        public string TopologyNodeId { get; set; } = "";
         public string SourceABusId { get; set; } = "";
         public string SourceBBusId { get; set; } = "";
         public double ProtectedLoadActivePowerKw { get; set; }

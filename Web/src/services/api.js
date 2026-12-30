@@ -40,6 +40,18 @@ export async function postCommand(input) { return (await api.post('/command', { 
 export async function postLink(target, state) { return (await api.post(`/link/${target}/${state}`)).data }
 export async function postMainBreaker(closed) { return (await api.post(`/breaker/main/${closed}`)).data }
 export async function postUnitBreaker(unit, closed) { return (await api.post(`/breaker/unit/${unit}/${closed}`)).data }
+export async function postStsTransfer(id, source) {
+  return (await api.post(`/sts/${encodeURIComponent(id)}/transfer`, { source })).data
+}
+export async function postStsOpen(id) {
+  return (await api.post(`/sts/${encodeURIComponent(id)}/open`)).data
+}
+export async function postStsReset(id) {
+  return (await api.post(`/sts/${encodeURIComponent(id)}/reset`)).data
+}
+export async function postDieselStart() { return (await api.post('/diesel-generator/start')).data }
+export async function postDieselStop() { return (await api.post('/diesel-generator/stop')).data }
+export async function postDieselReset() { return (await api.post('/diesel-generator/reset')).data }
 export async function postDpcTest(name) { return (await api.post(`/dpctest/${name}`)).data }
 
 export async function getDroopSliceStatus() { return (await api.get('/droop-slices/status')).data }

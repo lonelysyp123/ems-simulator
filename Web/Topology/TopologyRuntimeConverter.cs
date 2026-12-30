@@ -582,6 +582,7 @@ namespace EssSimulator.Web.Topology
             TopologyProject project, TopologyNode node, int oneBasedIndex)
         {
             var cfg = BuildStsBranchConfig(node, oneBasedIndex);
+            cfg.TopologyNodeId = node.Id;
             if (!TopologyStsConnections.UsesPortConnections(project, node))
                 return cfg;
 

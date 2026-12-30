@@ -79,6 +79,7 @@ namespace EssSimulator.Web
                 StationSections = ReadStationSections(),
                 PvUnits = ReadPvUnits(),
                 DieselGenerator = SimulatorHost.Instance.TryGetEss()?.DieselGenerator?.GetSnapshot(),
+                StsBranches = ReadStsBranches(simCfg),
                 MvBreakerClosed = MvBreakerProtocolState.Copy()
             };
 
@@ -352,6 +353,31 @@ namespace EssSimulator.Web
             return list;
         }
 
+        /// <summary>组态 STS 支路实时快照（含受保护输出网络），按拓扑节点 Id 与主接线卡片对应。</summary>
+        private static List<MainLineStsBranchViewModel> ReadStsBranches(SimulatorConfig? simCfg)
+        {
+            var list = new List<MainLineStsBranchViewModel>();
+            var ess = SimulatorHost.Instance.TryGetEss();
+            if (ess == null)
+                return list;
+            foreach (var branch in ess.StsBranches)
+            {
+                var cfg = simCfg?.StsBranches?.FirstOrDefault(
+                    c => string.Equals(c.Id, branch.BranchId, StringComparison.Ordinal));
+                list.Add(new MainLineStsBranchViewModel
+                {
+                    BranchId = branch.BranchId,
+                    TopologyNodeId = cfg?.TopologyNodeId ?? "",
+                    SourceABusId = branch.SourceABusId,
+                    SourceBBusId = branch.SourceBBusId,
+                    ProtectedLoadActivePowerKw = branch.ProtectedLoadActivePowerKw,
+                    ProtectedLoadReactivePowerKvar = branch.ProtectedLoadReactivePowerKvar,
+                    Snapshot = branch.GetSnapshot()
+                });
+            }
+            return list;
+        }
+
         private static List<MainLinePvInverterViewModel> ReadPvInverters(int pv1Based)
         {
             var ess = SimulatorHost.Instance.TryGetEss();
@@ -485,6 +511,8 @@ namespace EssSimulator.Web
         public List<MainLinePvUnitViewModel> PvUnits { get; set; } = new();
         /// <summary>单台并网柴发快照；工程未配置时为 null。</summary>
         public DieselGeneratorSnapshot? DieselGenerator { get; set; }
+        /// <summary>组态 STS 支路实时快照（含受保护输出网络）；未配置时为空。</summary>
+        public List<MainLineStsBranchViewModel> StsBranches { get; set; } = new();
         /// <summary>未绑定储能单元的三相断路器协议合闸。键为组态节点 id。</summary>
         public Dictionary<string, bool> MvBreakerClosed { get; set; } = new();
 
@@ -495,6 +523,19 @@ namespace EssSimulator.Web
         public string? ActiveProjectName { get; set; }
         public TopologyProject? Topology { get; set; }
         public List<TopologyTemplate>? TopologyTemplates { get; set; }
+    }
+
+    public sealed class MainLineStsBranchViewModel
+    {
+        public string BranchId { get; set; } = "";
+        /// <summary>来源组态 STS 节点 Id；用于主接线卡片与运行时支路对应。</summary>
+        public string TopologyNodeId { get; set; } = "";
+        public string SourceABusId { get; set; } = "";
+        public string SourceBBusId { get; set; } = "";
+        public double ProtectedLoadActivePowerKw { get; set; }
+        public double ProtectedLoadReactivePowerKvar { get; set; }
+        /// <summary>STS 子系统快照：设备状态、A/B 分区潮流与受保护输出网络。</summary>
+        public EssSimulator.EssDeviceSimModel.Sts.StsSubsystemSnapshot? Snapshot { get; set; }
     }
 
     public sealed class MainLineUnitViewModel
