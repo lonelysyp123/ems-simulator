@@ -3,6 +3,7 @@ using EssSimulator.Core;
 using EssSimulator.Display;
 using EssSimulator.EssDeviceSimModel;
 using EssSimulator.EssDeviceSimModel.Model;
+using EssSimulator.EssDeviceSimModel.Sts;
 using EssSimulator.EssSimModelApi.EnergyManagementSystem;
 using EssSimulator.Web;
 using Xunit;
@@ -347,5 +348,62 @@ public class MainLineEnricherTests : SimulatorHostTestBase
             Assert.InRange(s.BusVoltageV, 33_000, 37_000);
             Assert.InRange(s.SecondaryVoltageV, 33_000, 37_000);
         });
+    }
+
+    [Fact]
+    public void Build_exposes_sts_branch_snapshots_with_topology_node_ids()
+    {
+        var cfg = new SimulatorConfig
+        {
+            Devices =
+            {
+                new EssUnitConfig(),
+                new EssUnitConfig()
+            },
+            StsBranches =
+            {
+                new StsBranchRuntimeConfig
+                {
+                    Id = "sts1",
+                    TopologyNodeId = "sts-node-1",
+                    SourceABusId = RuntimeBusIds.Unit690(0),
+                    SourceBBusId = RuntimeBusIds.Unit690(1),
+                    ProtectedLoadActivePowerKw = 600,
+                    ProtectedLoadReactivePowerKvar = 100,
+                    Device = new StsDeviceConfig
+                    {
+                        Name = "关键负荷 STS",
+                        VoltageProfileId = StsVoltageProfileCatalog.Lv690Id,
+                        RatedCurrentA = 2000
+                    },
+                    OutputNetwork = new EssSimulator.Configuration.StsProtectedOutputNetworkConfig
+                    {
+                        BusId = "protected-bus",
+                        Name = "关键负荷保护母线",
+                        Loads = { new EssSimulator.Configuration.StsOutputLoadConfig { Id = "l1", ActivePowerKw = 600, ReactivePowerKvar = 100 } }
+                    }
+                }
+            }
+        };
+        using var ess = new EnergyStorageSystem(
+            cfg,
+            new PcsPhysicalConfig { AcVoltageNominal = 690 },
+            new TransformerConfig(),
+            new UnitTransformerConfig(),
+            new LoadConfig(),
+            new PccConfig(),
+            new MeterConfig());
+        SimulatorHost.Instance.RegisterEss(ess);
+
+        var vm = MainLineEnricher.Build(new MainLineSnapshot(), channelCountOverride: 1, simCfg: cfg);
+
+        var branch = Assert.Single(vm.StsBranches);
+        Assert.Equal("sts1", branch.BranchId);
+        Assert.Equal("sts-node-1", branch.TopologyNodeId);
+        Assert.Equal(RuntimeBusIds.Unit690(0), branch.SourceABusId);
+        Assert.Equal(RuntimeBusIds.Unit690(1), branch.SourceBBusId);
+        Assert.NotNull(branch.Snapshot);
+        Assert.NotNull(branch.Snapshot!.ProtectedOutput);
+        Assert.Equal(600, branch.Snapshot.ProtectedOutput!.LoadActivePowerKw, 3);
     }
 }

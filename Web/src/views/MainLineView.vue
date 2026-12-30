@@ -178,6 +178,12 @@
         @bms-set-soc="onBmsSetSoc"
         @svg-run="onSvgRun"
         @svg-set-reactive="onSvgSetReactive"
+        @sts-transfer="onStsTransfer"
+        @sts-open="onStsOpen"
+        @sts-reset="onStsReset"
+        @diesel-start="onDieselStart"
+        @diesel-stop="onDieselStop"
+        @diesel-reset="onDieselReset"
       />
       <MainLineSvg
         v-else
@@ -312,7 +318,11 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { getMainLine, postMainBreaker, postUnitBreaker, postCommand } from '@/services/api.js'
+import {
+  getMainLine, postMainBreaker, postUnitBreaker, postCommand,
+  postStsTransfer, postStsOpen, postStsReset,
+  postDieselStart, postDieselStop, postDieselReset
+} from '@/services/api.js'
 import { useRealtime, RealtimeMethods, RealtimeChannels } from '@/services/useRealtime.js'
 import MainLineSvg from '@/components/MainLineSvg.vue'
 import TopologyMainLineSvg from '@/components/TopologyMainLineSvg.vue'
@@ -638,6 +648,48 @@ async function onToggleUnitBreaker(unitIndex) {
     ElMessage.error(e.message)
   }
 }
+
+async function runSimpleCommand(action) {
+  try {
+    const r = await action()
+    ElMessage[r.success ? 'success' : 'error'](r.message)
+    if (r.success) await refreshSnap()
+  } catch (e) {
+    ElMessage.error(e.message)
+  }
+}
+
+function onStsTransfer(payload = {}) {
+  const branchId = String(payload.branchId || '').trim()
+  const source = payload.source === 'B' ? 'B' : 'A'
+  if (!branchId) {
+    ElMessage.warning('该 STS 支路尚未关联运行时数据')
+    return
+  }
+  runSimpleCommand(() => postStsTransfer(branchId, source))
+}
+
+function onStsOpen(payload = {}) {
+  const branchId = String(payload.branchId || '').trim()
+  if (!branchId) {
+    ElMessage.warning('该 STS 支路尚未关联运行时数据')
+    return
+  }
+  runSimpleCommand(() => postStsOpen(branchId))
+}
+
+function onStsReset(payload = {}) {
+  const branchId = String(payload.branchId || '').trim()
+  if (!branchId) {
+    ElMessage.warning('该 STS 支路尚未关联运行时数据')
+    return
+  }
+  runSimpleCommand(() => postStsReset(branchId))
+}
+
+function onDieselStart() { runSimpleCommand(postDieselStart) }
+function onDieselStop() { runSimpleCommand(postDieselStop) }
+function onDieselReset() { runSimpleCommand(postDieselReset) }
 
 async function onPcsStart(pcsNumber) {
   await runChannelCommand(`esscmd pcs${pcsNumber} start`)
