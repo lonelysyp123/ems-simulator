@@ -17,9 +17,9 @@ import { comparePvu } from './pvuTree.js'
 const CARD_W = 132
 const CARD_GAP = 20
 const DIESEL_CARD_W = 168
-const DIESEL_CARD_H = 96
+const DIESEL_CARD_H = 110
 const STS_CARD_W = 232
-const STS_CARD_H = 132
+const STS_CARD_H = 168
 
 function truthy(v) {
   return v === true || v === 'true' || v === 1
@@ -176,20 +176,33 @@ function edgeAtExactPort(graph, nodeId, portId) {
     (e.toNodeId === nodeId && e.toPortId === portId)) || null
 }
 
-/** 从一个端口出发；若对端是三相断路器，则跨过它对侧同相端口，返回最终对端设备。 */
+/**
+ * 从一个端口出发；对端是三相断路器时逐级跨到对侧同相端口（最多 4 级，与保存校验一致），
+ * 返回最终对端设备。环或超出串联上限时返回空端点，调用方回落到相邻节点展示。
+ */
 function endpointThroughBreaker(graph, nodeId, portId) {
-  const first = edgeAtExactPort(graph, nodeId, portId)
-  if (!first) return { node: null, viaBreaker: null }
-  const firstOtherId = otherEnd(first, nodeId)
-  const firstOtherPort = first.fromNodeId === nodeId ? first.toPortId : first.fromPortId
-  const other = graph.byId.get(firstOtherId) || null
-  if (other?.templateId !== 'ac_breaker') return { node: other, portId: firstOtherPort, viaBreaker: null }
-  const opposite = oppositeBreakerPort(firstOtherPort)
-  if (!opposite) return { node: null, viaBreaker: other }
-  const exit = edgeAtExactPort(graph, other.id, opposite)
-  const endpointId = exit ? otherEnd(exit, other.id) : null
-  const endpointPort = exit ? (exit.fromNodeId === other.id ? exit.toPortId : exit.fromPortId) : null
-  return { node: endpointId ? graph.byId.get(endpointId) || null : null, portId: endpointPort, viaBreaker: other }
+  let fromId = nodeId
+  let fromPort = portId
+  let viaBreaker = null
+  const visitedBreakers = new Set()
+  for (let depth = 0; depth < 5; depth++) {
+    const edge = edgeAtExactPort(graph, fromId, fromPort)
+    if (!edge) return { node: null, portId: null, viaBreaker }
+    const otherId = otherEnd(edge, fromId)
+    const otherPort = edge.fromNodeId === fromId ? edge.toPortId : edge.fromPortId
+    const other = graph.byId.get(otherId) || null
+    if (other?.templateId !== 'ac_breaker') {
+      return { node: other, portId: otherPort, viaBreaker }
+    }
+    if (visitedBreakers.has(other.id)) return { node: null, portId: null, viaBreaker: other }
+    visitedBreakers.add(other.id)
+    viaBreaker = other
+    const opposite = oppositeBreakerPort(otherPort)
+    if (!opposite) return { node: null, portId: null, viaBreaker: other }
+    fromId = other.id
+    fromPort = opposite
+  }
+  return { node: null, portId: null, viaBreaker }
 }
 
 function endpointAcrossKnownBreakerEdge(graph, breaker, ownerEdge) {
@@ -1740,7 +1753,7 @@ export function buildTopologyMainLineLayout(topology) {
         directStsInput: direct.side,
         connectedStsId: n.id,
         targetX: x - STS_CARD_W / 2,
-        targetY: stsY + 54
+        targetY: stsY + 48
       })
       maxX = Math.max(maxX, dieselX + DIESEL_CARD_W / 2 + 16)
       maxY = Math.max(maxY, stsY + DIESEL_CARD_H + 16)
@@ -1767,13 +1780,18 @@ export function buildTopologyMainLineLayout(topology) {
     const sourceB = bBus?.id || paramStr(n, 'sourceBBusId', '')
     const sourceAText = aBus?.label || aBus?.parameters?.name || aBus?.id || sourceA
     const sourceBText = bBus?.label || bBus?.parameters?.name || bBus?.id || sourceB
-    const protectedLoadLabel = protectedTarget?.templateId === 'load'
+    const protectedTargetName = protectedTarget
       ? (protectedTarget.label || protectedTarget.parameters?.name || protectedTarget.id)
-      : protectedTarget?.templateId === 'ac_bus'
-        ? `${protectedTarget.label || protectedTarget.parameters?.name || protectedTarget.id} · ${protectedLoads.length} 台负载`
-        : protectedTarget && protectedLoads.length > 0
-          ? `${protectedTarget.label || protectedTarget.parameters?.name || protectedTarget.id} · ${protectedLoads.length} 台负载`
-        : ''
+      : ''
+    const protectedLoadLabel = !protectedTarget
+      ? ''
+      : protectedTarget.templateId === 'ac_bus'
+        ? `${protectedTargetName} · ${protectedLoads.length} 台负载`
+        : protectedTarget.templateId === 'load'
+          ? protectedTargetName
+          : protectedLoads.length > 0
+            ? `${protectedTargetName} · ${protectedLoads.length} 台负载`
+            : protectedTargetName
     const profileLabel = profile === 'mv-35k' ? '35 kV'
       : profile === 'lv-690' ? '690 V'
         : profile === 'lv-380' ? '380 V'

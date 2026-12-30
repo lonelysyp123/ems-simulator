@@ -89,6 +89,7 @@ public class StsTopologyIntegrationTests
         Assert.NotNull(overlay);
         var branch = Assert.Single(overlay!.StsBranches);
         Assert.Equal("sts1", branch.Id);
+        Assert.Equal(node.Id, branch.TopologyNodeId);
         Assert.Equal(RuntimeBusIds.Station35Mains, branch.SourceABusId);
         Assert.Equal(RuntimeBusIds.Station35, branch.SourceBBusId);
         Assert.Equal(600, branch.ProtectedLoadActivePowerKw);
@@ -275,6 +276,8 @@ public class StsTopologyIntegrationTests
         var branch = Assert.Single(overlay!.StsBranches);
         Assert.Equal(RuntimeBusIds.Station35Mains, branch.SourceABusId);
         Assert.Equal(RuntimeBusIds.Station35, branch.SourceBBusId);
+        // 主接线卡片按拓扑节点 Id 关联运行时支路快照。
+        Assert.Equal(sts.Id, branch.TopologyNodeId);
         Assert.Equal(600, branch.ProtectedLoadActivePowerKw);
         Assert.Equal(100, branch.ProtectedLoadReactivePowerKvar);
         // STS 输出端口连接的 load 归入受保护负载，不能再进入站用基础负荷造成双重计量。
