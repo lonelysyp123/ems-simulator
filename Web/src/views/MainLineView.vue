@@ -321,6 +321,8 @@ import { ElMessage } from 'element-plus'
 import {
   getMainLine, postMainBreaker, postUnitBreaker, postCommand,
   postStsTransfer, postStsOpen, postStsReset,
+  postStsStorageStart, postStsStorageStop, postStsStoragePower, postStsStorageReactive, postStsStorageSoc,
+  postStsPvStart, postStsPvStop, postStsPvPower, postStsPvReactive, postStsPvMaxDischarge, postStsPvClimate,
   postDieselStart, postDieselStop, postDieselReset
 } from '@/services/api.js'
 import { useRealtime, RealtimeMethods, RealtimeChannels } from '@/services/useRealtime.js'
@@ -612,7 +614,10 @@ async function runChannelCommand(input) {
   try {
     const r = await postCommand(input)
     ElMessage[r.success ? 'success' : 'error'](r.message)
-    if (r.success) await refreshSnap()
+    if (r.success) {
+      await refreshSnap()
+      setTimeout(() => refreshSnap(), 350)
+    }
   } catch (e) {
     ElMessage.error(e.message)
   }
@@ -653,7 +658,10 @@ async function runSimpleCommand(action) {
   try {
     const r = await action()
     ElMessage[r.success ? 'success' : 'error'](r.message)
-    if (r.success) await refreshSnap()
+    if (r.success) {
+      await refreshSnap()
+      setTimeout(() => refreshSnap(), 350)
+    }
   } catch (e) {
     ElMessage.error(e.message)
   }
@@ -692,36 +700,52 @@ function onDieselStop() { runSimpleCommand(postDieselStop) }
 function onDieselReset() { runSimpleCommand(postDieselReset) }
 
 async function onPcsStart(pcsNumber) {
+  if (pcsNumber && typeof pcsNumber === 'object' && pcsNumber.stsBranchId && pcsNumber.stsAssetId) {
+    await runSimpleCommand(() => postStsStorageStart(pcsNumber.stsBranchId, pcsNumber.stsAssetId))
+    return
+  }
   await runChannelCommand(`esscmd pcs${pcsNumber} start`)
 }
 
 async function onPcsStop(pcsNumber) {
+  if (pcsNumber && typeof pcsNumber === 'object' && pcsNumber.stsBranchId && pcsNumber.stsAssetId) {
+    await runSimpleCommand(() => postStsStorageStop(pcsNumber.stsBranchId, pcsNumber.stsAssetId))
+    return
+  }
   await runChannelCommand(`esscmd pcs${pcsNumber} stop`)
 }
 
 async function onPcsSetPower(payload = {}) {
-  const n = Number(payload.pcsNumber)
-  if (!Number.isFinite(n) || n < 1) {
-    ElMessage.error('无法解析 PCS 编号')
-    return
-  }
   const kw = Number(payload.powerKw)
   if (!Number.isFinite(kw)) {
     ElMessage.warning('请输入有效的有功功率')
+    return
+  }
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsStoragePower(payload.stsBranchId, payload.stsAssetId, kw))
+    return
+  }
+  const n = Number(payload.pcsNumber)
+  if (!Number.isFinite(n) || n < 1) {
+    ElMessage.error('无法解析 PCS 编号')
     return
   }
   await runChannelCommand(`esscmd pcs${n} power ${kw}`)
 }
 
 async function onPcsSetReactive(payload = {}) {
-  const n = Number(payload.pcsNumber)
-  if (!Number.isFinite(n) || n < 1) {
-    ElMessage.error('无法解析 PCS 编号')
-    return
-  }
   const kvar = Number(payload.reactiveKvar)
   if (!Number.isFinite(kvar)) {
     ElMessage.warning('请输入有效的无功功率')
+    return
+  }
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsStorageReactive(payload.stsBranchId, payload.stsAssetId, kvar))
+    return
+  }
+  const n = Number(payload.pcsNumber)
+  if (!Number.isFinite(n) || n < 1) {
+    ElMessage.error('无法解析 PCS 编号')
     return
   }
   await runChannelCommand(`esscmd pcs${n} reactive ${kvar}`)
@@ -784,30 +808,38 @@ function resolvePvSide(payload) {
 }
 
 async function onPvSetTemp(payload = {}) {
-  const n = resolvePvNumber(payload)
-  const side = resolvePvSide(payload)
   const temperatureC = Number(payload.temperatureC)
-  if (!n || !side) {
-    ElMessage.error('无法解析光伏方阵')
-    return
-  }
   if (!Number.isFinite(temperatureC)) {
     ElMessage.warning('请输入有效的温度')
+    return
+  }
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsPvClimate(payload.stsBranchId, payload.stsAssetId, { temperatureC }))
+    return
+  }
+  const n = resolvePvNumber(payload)
+  const side = resolvePvSide(payload)
+  if (!n || !side) {
+    ElMessage.error('无法解析光伏方阵')
     return
   }
   await runChannelCommand(`esscmd setpv${n} array ${side} temperature ${temperatureC}`)
 }
 
 async function onPvSetAngle(payload = {}) {
-  const n = resolvePvNumber(payload)
-  const side = resolvePvSide(payload)
   const angleDeg = Number(payload.angleDeg)
-  if (!n || !side) {
-    ElMessage.error('无法解析光伏方阵')
-    return
-  }
   if (!Number.isFinite(angleDeg)) {
     ElMessage.warning('请输入有效的入射角')
+    return
+  }
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsPvClimate(payload.stsBranchId, payload.stsAssetId, { angleDeg }))
+    return
+  }
+  const n = resolvePvNumber(payload)
+  const side = resolvePvSide(payload)
+  if (!n || !side) {
+    ElMessage.error('无法解析光伏方阵')
     return
   }
   await runChannelCommand(`esscmd setpv${n} array ${side} angle ${angleDeg}`)
@@ -819,36 +851,48 @@ function resolvePvInverterNumber(payload) {
 }
 
 async function onPvPcsSetPower(payload = {}) {
-  const n = resolvePvNumber(payload)
-  const m = resolvePvInverterNumber(payload)
   const kw = Number(payload.powerKw)
-  if (!n || !m) {
-    ElMessage.error('无法解析光伏 PCS')
-    return
-  }
   if (!Number.isFinite(kw) || kw < 0) {
     ElMessage.warning('请输入有效的有功功率（≥0）')
+    return
+  }
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsPvPower(payload.stsBranchId, payload.stsAssetId, kw))
+    return
+  }
+  const n = resolvePvNumber(payload)
+  const m = resolvePvInverterNumber(payload)
+  if (!n || !m) {
+    ElMessage.error('无法解析光伏 PCS')
     return
   }
   await runChannelCommand(`esscmd setpv${n} pcs ${m} power ${kw}`)
 }
 
 async function onPvPcsSetReactive(payload = {}) {
-  const n = resolvePvNumber(payload)
-  const m = resolvePvInverterNumber(payload)
   const kvar = Number(payload.reactiveKvar)
-  if (!n || !m) {
-    ElMessage.error('无法解析光伏 PCS')
-    return
-  }
   if (!Number.isFinite(kvar)) {
     ElMessage.warning('请输入有效的无功功率')
+    return
+  }
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsPvReactive(payload.stsBranchId, payload.stsAssetId, kvar))
+    return
+  }
+  const n = resolvePvNumber(payload)
+  const m = resolvePvInverterNumber(payload)
+  if (!n || !m) {
+    ElMessage.error('无法解析光伏 PCS')
     return
   }
   await runChannelCommand(`esscmd setpv${n} pcs ${m} reactive ${kvar}`)
 }
 
 async function onPvPcsStart(payload = {}) {
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsPvStart(payload.stsBranchId, payload.stsAssetId))
+    return
+  }
   const n = resolvePvNumber(payload)
   const m = resolvePvInverterNumber(payload)
   if (!n || !m) {
@@ -859,6 +903,10 @@ async function onPvPcsStart(payload = {}) {
 }
 
 async function onPvPcsStop(payload = {}) {
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsPvStop(payload.stsBranchId, payload.stsAssetId))
+    return
+  }
   const n = resolvePvNumber(payload)
   const m = resolvePvInverterNumber(payload)
   if (!n || !m) {
@@ -869,21 +917,29 @@ async function onPvPcsStop(payload = {}) {
 }
 
 async function onPvSetMax(payload = {}) {
-  const n = resolvePvNumber(payload)
-  const m = resolvePvInverterNumber(payload)
   const kw = Number(payload.powerKw)
-  if (!n || !m) {
-    ElMessage.error('无法解析光伏方阵')
-    return
-  }
   if (!Number.isFinite(kw) || kw < 0) {
     ElMessage.warning('请输入有效的最大放电功率（≥0）')
+    return
+  }
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsPvMaxDischarge(payload.stsBranchId, payload.stsAssetId, true, kw))
+    return
+  }
+  const n = resolvePvNumber(payload)
+  const m = resolvePvInverterNumber(payload)
+  if (!n || !m) {
+    ElMessage.error('无法解析光伏方阵')
     return
   }
   await runChannelCommand(`esscmd setpv${n} pcs ${m} maxpower ${kw}`)
 }
 
 async function onPvClearMax(payload = {}) {
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsPvMaxDischarge(payload.stsBranchId, payload.stsAssetId, false, 0))
+    return
+  }
   const n = resolvePvNumber(payload)
   const m = resolvePvInverterNumber(payload)
   if (!n || !m) {
@@ -909,26 +965,42 @@ async function onPvSetAlbedo(payload = {}) {
 }
 
 async function onBmsPowerOn(bmsNumber) {
+  if (bmsNumber && typeof bmsNumber === 'object' && bmsNumber.stsBranchId && bmsNumber.stsAssetId) {
+    await runSimpleCommand(() => postStsStorageStart(bmsNumber.stsBranchId, bmsNumber.stsAssetId))
+    return
+  }
   await runChannelCommand(`esscmd setbms${bmsNumber} power on`)
 }
 
 async function onBmsPowerOff(bmsNumber) {
+  if (bmsNumber && typeof bmsNumber === 'object' && bmsNumber.stsBranchId && bmsNumber.stsAssetId) {
+    await runSimpleCommand(() => postStsStorageStop(bmsNumber.stsBranchId, bmsNumber.stsAssetId))
+    return
+  }
   await runChannelCommand(`esscmd setbms${bmsNumber} power off`)
 }
 
 async function onBmsFaultClear(bmsNumber) {
+  if (bmsNumber && typeof bmsNumber === 'object' && bmsNumber.stsBranchId && bmsNumber.stsAssetId) {
+    ElMessage.info('受保护储能无锁存故障')
+    return
+  }
   await runChannelCommand(`esscmd bms${bmsNumber} fault clear`)
 }
 
 async function onBmsSetSoc(payload = {}) {
-  const bmsNumber = Number(payload.bmsNumber)
   const pct = Number(payload.socPercent)
-  if (!Number.isFinite(bmsNumber) || bmsNumber < 1) {
-    ElMessage.warning('无效的 BMS 舱号')
-    return
-  }
   if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
     ElMessage.warning('请输入 0~100 的 SOC(%)')
+    return
+  }
+  if (payload.stsBranchId && payload.stsAssetId) {
+    await runSimpleCommand(() => postStsStorageSoc(payload.stsBranchId, payload.stsAssetId, pct))
+    return
+  }
+  const bmsNumber = Number(payload.bmsNumber)
+  if (!Number.isFinite(bmsNumber) || bmsNumber < 1) {
+    ElMessage.warning('无效的 BMS 舱号')
     return
   }
   await runChannelCommand(`esscmd setbms${bmsNumber} soc ${pct}`)

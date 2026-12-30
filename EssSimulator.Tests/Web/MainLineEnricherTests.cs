@@ -406,4 +406,57 @@ public class MainLineEnricherTests : SimulatorHostTestBase
         Assert.NotNull(branch.Snapshot!.ProtectedOutput);
         Assert.Equal(600, branch.Snapshot.ProtectedOutput!.LoadActivePowerKw, 3);
     }
+
+    [Fact]
+    public void Build_uses_frozen_runtime_topology_snapshot_instead_of_saved_draft()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "esssim-mainline-snap-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var store = new EssSimulator.Web.Topology.TopologyStore(new TempHostEnv(root));
+            var applied = EssSimulator.Web.Topology.TopologyScaffold.BuildRadial(1, name: "运行工程");
+            store.SaveNamedProject(applied);
+            store.SaveRuntimeTopology(applied);
+            store.SaveRuntimeMode(new EssSimulator.Web.Topology.TopologyRuntimeMode
+            {
+                EngineeringMode = true,
+                ActiveProjectId = applied.Id,
+                ActiveProjectName = applied.Name
+            });
+
+            // 模拟组态编辑器中往同一工程里新增 STS 并仅点击「保存工程」（未应用到仿真）
+            var draft = store.LoadNamedProject(applied.Id)!;
+            draft.Nodes.Add(new EssSimulator.Web.Topology.TopologyNode
+            {
+                Id = "draft-sts-1",
+                TemplateId = "sts",
+                Label = "草稿STS"
+            });
+            store.SaveProject(draft);
+
+            var vm = MainLineEnricher.Build(new MainLineSnapshot(), channelCountOverride: 1, topologyStore: store);
+
+            Assert.True(vm.EngineeringMode);
+            Assert.NotNull(vm.Topology);
+            Assert.DoesNotContain(vm.Topology!.Nodes, n => n.Id == "draft-sts-1");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    private sealed class TempHostEnv : Microsoft.AspNetCore.Hosting.IWebHostEnvironment
+    {
+        public TempHostEnv(string root) => ContentRootPath = root;
+        public string ApplicationName { get; set; } = "Test";
+        public Microsoft.Extensions.FileProviders.IFileProvider WebRootFileProvider { get; set; } =
+            new Microsoft.Extensions.FileProviders.NullFileProvider();
+        public string WebRootPath { get; set; } = "";
+        public string EnvironmentName { get; set; } = "Development";
+        public string ContentRootPath { get; set; }
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+            new Microsoft.Extensions.FileProviders.NullFileProvider();
+    }
 }

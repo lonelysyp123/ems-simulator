@@ -17,9 +17,9 @@ import { comparePvu } from './pvuTree.js'
 const CARD_W = 132
 const CARD_GAP = 20
 const DIESEL_CARD_W = 168
-const DIESEL_CARD_H = 110
-const STS_CARD_W = 232
-const STS_CARD_H = 168
+const DIESEL_CARD_H = 156
+const STS_CARD_W = 188
+const STS_CARD_H = 176
 
 function truthy(v) {
   return v === true || v === 'true' || v === 1
@@ -101,22 +101,27 @@ export function makeGraph(nodes, edges) {
   return { nodes: nodes || [], edges: edges || [], byId, adj: listAdj }
 }
 
-/** 穿过一台断路器后的对端设备；对端仍是断路器再跳一层，避免双开关串联丢变压器/母线。 */
+/** 穿过串联断路器后的对端设备；最多穿透 4 台串联断路器（与后端保存校验一致），带防环集合。 */
 function farSideOfBreaker(graph, breakerNode, fromId, skipIds) {
   const far = []
-  for (const farId of neighborsOf(graph.adj, breakerNode.id)) {
-    if (farId === fromId || skipIds.has(farId)) continue
-    const n = graph.byId.get(farId)
-    if (!n) continue
-    if (n.templateId === 'ac_breaker') {
-      for (const far2Id of neighborsOf(graph.adj, n.id)) {
-        if (far2Id === breakerNode.id || far2Id === fromId || skipIds.has(far2Id)) continue
-        const n2 = graph.byId.get(far2Id)
-        if (!n2 || n2.templateId === 'ac_breaker') continue
-        far.push(n2)
+  const seenFar = new Set()
+  const seenBreakers = new Set([breakerNode.id])
+  const queue = [{ brk: breakerNode, prevId: fromId, depth: 1 }]
+  while (queue.length) {
+    const { brk, prevId, depth } = queue.shift()
+    for (const farId of neighborsOf(graph.adj, brk.id)) {
+      if (farId === prevId || farId === fromId || skipIds.has(farId)) continue
+      const n = graph.byId.get(farId)
+      if (!n) continue
+      if (n.templateId === 'ac_breaker') {
+        if (depth < 4 && !seenBreakers.has(n.id)) {
+          seenBreakers.add(n.id)
+          queue.push({ brk: n, prevId: brk.id, depth: depth + 1 })
+        }
+      } else if (!seenFar.has(n.id)) {
+        seenFar.add(n.id)
+        far.push(n)
       }
-    } else {
-      far.push(n)
     }
   }
   return far
@@ -216,6 +221,72 @@ function breakerClosed(node) {
   return !(node?.parameters?.closed === false || node?.parameters?.closed === 'false' || node?.parameters?.closed === 0)
 }
 
+/** 构建 STS 卡片展示数据（内联主接线与底部兜底共用同一逻辑）。 */
+function buildStsCardRecord(graph, n, x, y) {
+  const portNeighbor = prefix => {
+    const edge = (graph.edges || []).find(e =>
+      (e.fromNodeId === n.id && String(e.fromPortId || '').startsWith(prefix)) ||
+      (e.toNodeId === n.id && String(e.toPortId || '').startsWith(prefix)))
+    if (!edge) return null
+    const otherId = edge.fromNodeId === n.id ? edge.toNodeId : edge.fromNodeId
+    return graph.byId.get(otherId) || null
+  }
+  const profile = paramStr(n, 'voltageProfileId', '')
+  const aBus = endpointThroughBreaker(graph, n.id, 'a_in_a').node || portNeighbor('a_in_')
+  const bBus = endpointThroughBreaker(graph, n.id, 'b_in_a').node || portNeighbor('b_in_')
+  const protectedTarget = endpointThroughBreaker(graph, n.id, 'out_a').node || portNeighbor('out_')
+  const protectedAssets = collectStsProtectedAssets(graph, protectedTarget, n.id)
+  const protectedLoads = protectedAssets.loads
+  const protectedPvCount = protectedAssets.pvCount
+  const protectedStorageCount = protectedAssets.storageCount
+  const hasProtectedPortLoad = !!protectedTarget
+  const sourceA = aBus?.id || paramStr(n, 'sourceABusId', '')
+  const sourceB = bBus?.id || paramStr(n, 'sourceBBusId', '')
+  const sourceAText = aBus?.label || aBus?.parameters?.name || aBus?.id || sourceA
+  const sourceBText = bBus?.label || bBus?.parameters?.name || bBus?.id || sourceB
+  const protectedTargetName = protectedTarget
+    ? (protectedTarget.label || protectedTarget.parameters?.name || protectedTarget.id)
+    : ''
+  const protectedLoadLabel = !protectedTarget
+    ? ''
+    : protectedTarget.templateId === 'ac_bus'
+      ? `${protectedTargetName} · ${protectedLoads.length} 台负载`
+      : protectedTarget.templateId === 'load'
+        ? protectedTargetName
+        : protectedLoads.length > 0
+          ? `${protectedTargetName} · ${protectedLoads.length} 台负载`
+          : protectedTargetName
+  const profileLabel = profile === 'mv-35k' ? '35 kV'
+    : profile === 'lv-690' ? '690 V'
+      : profile === 'lv-380' ? '380 V'
+        : profile === 'mv-10k' ? '10 kV'
+          : (profile || '—')
+  return {
+    id: n.id,
+    node: n,
+    x,
+    y,
+    w: STS_CARD_W,
+    h: STS_CARD_H,
+    label: n.label || n.parameters?.name || 'STS',
+    profileId: profile,
+    profileLabel,
+    sourceAId: sourceA,
+    sourceBId: sourceB,
+    sourceAText,
+    sourceBText,
+    protectedLoadLabel,
+    protectedPvCount,
+    protectedStorageCount,
+    protectedLoadActivePowerKw: hasProtectedPortLoad
+      ? protectedLoads.reduce((sum, load) => sum + Math.max(0, -paramNum(load, 'activePowerKw', 0)), 0)
+      : paramNum(n, 'protectedLoadActivePowerKw', 0),
+    protectedLoadReactivePowerKvar: hasProtectedPortLoad
+      ? protectedLoads.reduce((sum, load) => sum + paramNum(load, 'reactivePowerKvar', 0), 0)
+      : paramNum(n, 'protectedLoadReactivePowerKvar', 0)
+  }
+}
+
 /** 递归汇总 STS 受保护输出网络中的负载、光伏与储能；分闸馈线及其下级整支路不投入。 */
 function collectStsProtectedAssets(graph, rootTarget, stsId) {
   const loads = []
@@ -234,7 +305,7 @@ function collectStsProtectedAssets(graph, rootTarget, stsId) {
       storageCount++
       return
     }
-    if (node.templateId === 'pv_unit') {
+    if (node.templateId === 'pv_unit' || node.templateId === 'pv_pcs') {
       pvCount++
       return
     }
@@ -322,7 +393,7 @@ function repX(bucket) {
   return x
 }
 
-function framesForWinding(graph, xfmr, attachments, fromNodeId, visitedBuses, visitedXfmrs) {
+function framesForWinding(graph, xfmr, attachments, fromNodeId, visitedBuses, visitedXfmrs, stsCtx = null) {
   const atts = attachments.filter(a => a.node.id !== fromNodeId)
   const buses = atts
     .filter(a => sldRole(a.node.templateId) === 'bus' && !visitedBuses.has(a.node.id))
@@ -347,7 +418,7 @@ function framesForWinding(graph, xfmr, attachments, fromNodeId, visitedBuses, vi
         visitedXfmrs.add(att.node.id)
         frame.xfmrs.push({
           xfmr: att.node,
-          downstreams: buildCouplingDownstreams(graph, att.node, xfmr.id, visitedBuses, visitedXfmrs),
+          downstreams: buildCouplingDownstreams(graph, att.node, xfmr.id, visitedBuses, visitedXfmrs, stsCtx),
           split: isSplitTransformer(att.node.templateId),
           viaBreaker: att.viaBreaker || null
         })
@@ -357,7 +428,7 @@ function framesForWinding(graph, xfmr, attachments, fromNodeId, visitedBuses, vi
 
   if (buses.length) {
     for (const busAtt of buses) {
-      const frame = buildBusFrame(graph, busAtt.node, xfmr.id, visitedBuses, visitedXfmrs)
+      const frame = buildBusFrame(graph, busAtt.node, xfmr.id, visitedBuses, visitedXfmrs, stsCtx)
       frame.incomingBreaker = busAtt.viaBreaker || null
       if (buses.length === 1) pushExtra(frame, busAtt.node)
       frames.push(frame)
@@ -375,7 +446,7 @@ function framesForWinding(graph, xfmr, attachments, fromNodeId, visitedBuses, vi
     visitedXfmrs.add(att.node.id)
     xfmrs.push({
       xfmr: att.node,
-      downstreams: buildCouplingDownstreams(graph, att.node, xfmr.id, visitedBuses, visitedXfmrs),
+      downstreams: buildCouplingDownstreams(graph, att.node, xfmr.id, visitedBuses, visitedXfmrs, stsCtx),
       split: isSplitTransformer(att.node.templateId),
       viaBreaker: att.viaBreaker || null
     })
@@ -394,19 +465,42 @@ function framesForWinding(graph, xfmr, attachments, fromNodeId, visitedBuses, vi
 
 /**
  * 耦合设备的下游帧。边上有绕组端口时按绕组分组；否则每条尚未走过的交流母线一路。
+ * 若光伏变压器仅通过 pvuId 与光伏 PCS 逻辑归属而未画显式交流边，补挂对应光伏支路，避免孤岛与断头变。
  * fromNodeId 是走过来的那一侧（母线或上一级耦合设备）。
  */
-function buildCouplingDownstreams(graph, xfmr, fromNodeId, visitedBuses, visitedXfmrs) {
+function buildCouplingDownstreams(graph, xfmr, fromNodeId, visitedBuses, visitedXfmrs, stsCtx = null) {
   const { recognized, grouped } = couplingAttachmentGroups(graph, xfmr)
+  const attachPvuFallback = frames => {
+    if (frames.length > 0 || xfmr.templateId !== 'transformer') return frames
+    const pvuId = paramStr(xfmr, 'pvuId')
+    if (!pvuId) return frames
+    const pvPcsNodes = graph.nodes
+      .filter(n => n.templateId === 'pv_pcs'
+        && paramStr(n, 'pvuId') === pvuId)
+      .sort((a, b) => (a.x - b.x) || (a.y - b.y) || String(a.id).localeCompare(String(b.id)))
+    if (!pvPcsNodes.length) return frames
+    return [{
+      node: null,
+      incomingXfmrId: xfmr.id,
+      hangs: pvPcsNodes.map(n => ({ node: n, viaBreaker: null })),
+      xfmrs: [],
+      stses: [],
+      busLinks: [],
+      synthetic: true,
+      incomingBreaker: null
+    }]
+  }
+
   if (!recognized) {
-    return xfmrConnectedBuses(graph, xfmr.id)
+    const frames = xfmrConnectedBuses(graph, xfmr.id)
       .filter(b => b.bus.id !== fromNodeId && !visitedBuses.has(b.bus.id))
       .sort((a, b) => (a.bus.x - b.bus.x) || (a.bus.y - b.bus.y) || String(a.bus.id).localeCompare(String(b.bus.id)))
       .map(far => {
-        const frame = buildBusFrame(graph, far.bus, xfmr.id, visitedBuses, visitedXfmrs)
+        const frame = buildBusFrame(graph, far.bus, xfmr.id, visitedBuses, visitedXfmrs, stsCtx)
         frame.incomingBreaker = far.viaBreaker || null
         return frame
       })
+    return attachPvuFallback(frames)
   }
 
   let incoming = ''
@@ -422,9 +516,9 @@ function buildCouplingDownstreams(graph, xfmr, fromNodeId, visitedBuses, visited
   entries.sort((a, b) => repX(a[1]) - repX(b[1]) || String(a[0]).localeCompare(String(b[0])))
   const frames = []
   for (const [, bucket] of entries) {
-    frames.push(...framesForWinding(graph, xfmr, [...bucket.values()], fromNodeId, visitedBuses, visitedXfmrs))
+    frames.push(...framesForWinding(graph, xfmr, [...bucket.values()], fromNodeId, visitedBuses, visitedXfmrs, stsCtx))
   }
-  return frames
+  return attachPvuFallback(frames)
 }
 
 function emuOwnsBreakerIn(idSet, graph, emuId) {
@@ -489,21 +583,82 @@ function hangKind(node) {
   return node.templateId
 }
 
-function buildBusFrame(graph, bus, incomingXfmrId, visitedBuses, visitedXfmrs) {
+function buildStsDownstreamFrame(graph, stsNode, visitedBuses, visitedXfmrs, stsCtx) {
+  const outHop = endpointThroughBreaker(graph, stsNode.id, 'out_a')
+  const outTarget = outHop.node
+  if (!outTarget) return null
+  if (outTarget.templateId === 'ac_bus') {
+    if (visitedBuses.has(outTarget.id)) return null
+    const frame = buildBusFrame(graph, outTarget, stsNode.id, visitedBuses, visitedXfmrs, stsCtx)
+    frame.incomingBreaker = outHop.viaBreaker || null
+    return frame
+  }
+  if (isTransformerLike(outTarget.templateId)) {
+    if (visitedXfmrs.has(outTarget.id)) return null
+    visitedXfmrs.add(outTarget.id)
+    const downstreams = buildCouplingDownstreams(graph, outTarget, stsNode.id, visitedBuses, visitedXfmrs, stsCtx)
+    return {
+      node: null,
+      incomingXfmrId: null,
+      hangs: [],
+      xfmrs: [{
+        xfmr: outTarget,
+        downstreams,
+        split: isSplitTransformer(outTarget.templateId),
+        viaBreaker: outHop.viaBreaker || null
+      }],
+      stses: [],
+      busLinks: [],
+      synthetic: true,
+      incomingBreaker: null
+    }
+  }
+  const role = sldRole(outTarget.templateId)
+  if (role === 'feeder' || role === 'tap' || role === 'unknown') {
+    return {
+      node: null,
+      incomingXfmrId: null,
+      hangs: [{ node: outTarget, viaBreaker: outHop.viaBreaker || null }],
+      xfmrs: [],
+      stses: [],
+      busLinks: [],
+      synthetic: true,
+      incomingBreaker: null
+    }
+  }
+  return null
+}
+
+function buildBusFrame(graph, bus, incomingXfmrId, visitedBuses, visitedXfmrs, stsCtx = null) {
   visitedBuses.add(bus.id)
   const skip = new Set([incomingXfmrId].filter(Boolean))
   const hangs = []
   const xfmrs = []
+  const stses = []
   const busLinks = []
   for (const hop of acHops(graph, bus.id, skip)) {
     const n = hop.node
     if (!n) continue
+    if (n.templateId === 'sts' && stsCtx) {
+      const parentInfo = stsCtx.parentByStsId.get(n.id)
+      if (parentInfo && parentInfo.busId === bus.id && !stsCtx.visitedStses.has(n.id)) {
+        stsCtx.visitedStses.add(n.id)
+        const downstream = buildStsDownstreamFrame(graph, n, visitedBuses, visitedXfmrs, stsCtx)
+        stses.push({
+          sts: n,
+          viaBreaker: parentInfo.viaBreaker || hop.viaBreaker || null,
+          inputSide: parentInfo.inputSide,
+          downstream
+        })
+      }
+      continue
+    }
     const role = sldRole(n.templateId)
     if (role === 'source' || role === 'dc' || role === 'virtual') continue
     if (role === 'coupling' || isTransformerLike(n.templateId)) {
       if (visitedXfmrs.has(n.id)) continue
       visitedXfmrs.add(n.id)
-      const downstreams = buildCouplingDownstreams(graph, n, bus.id, visitedBuses, visitedXfmrs)
+      const downstreams = buildCouplingDownstreams(graph, n, bus.id, visitedBuses, visitedXfmrs, stsCtx)
       xfmrs.push({
         xfmr: n,
         downstreams,
@@ -515,7 +670,7 @@ function buildBusFrame(graph, bus, incomingXfmrId, visitedBuses, visitedXfmrs) {
     if (role === 'bus' || n.templateId === 'ac_bus') {
       // 母线联络（经分段断路器透明 hop 或直接相连）：邻接母线递归为子帧，中间断路器随子帧绘制
       if (visitedBuses.has(n.id)) continue
-      const downstream = buildBusFrame(graph, n, null, visitedBuses, visitedXfmrs)
+      const downstream = buildBusFrame(graph, n, null, visitedBuses, visitedXfmrs, stsCtx)
       downstream.viaBusLink = true
       busLinks.push({ breaker: hop.viaBreaker || null, downstream })
       continue
@@ -524,7 +679,7 @@ function buildBusFrame(graph, bus, incomingXfmrId, visitedBuses, visitedXfmrs) {
       hangs.push({ node: n, viaBreaker: hop.viaBreaker || null })
     }
   }
-  return { node: bus, incomingXfmrId, hangs, xfmrs, busLinks, synthetic: false }
+  return { node: bus, incomingXfmrId, hangs, xfmrs, stses, busLinks, synthetic: false }
 }
 
 function walkFrames(frame, visit) {
@@ -532,6 +687,9 @@ function walkFrames(frame, visit) {
   visit(frame)
   for (const xf of frame.xfmrs || []) {
     for (const d of couplingDownstreams(xf)) walkFrames(d, visit)
+  }
+  for (const st of frame.stses || []) {
+    if (st.downstream) walkFrames(st.downstream, visit)
   }
   for (const bl of frame.busLinks || []) {
     if (bl.downstream) walkFrames(bl.downstream, visit)
@@ -674,6 +832,7 @@ function clusterSpan(hang) {
 
 function canvasX(slotItem) {
   if (slotItem.kind === 'xfmr') return slotItem.xf.xfmr.x || 0
+  if (slotItem.kind === 'sts') return slotItem.st.sts.x || 0
   if (slotItem.kind === 'buslink') return slotItem.bl.downstream?.node?.x || 0
   return slotItem.hang.node.x || 0
 }
@@ -1075,40 +1234,53 @@ export function buildTopologyMainLineLayout(topology) {
   const METER_H = 72
   const LOAD_SYMBOL_H = 36
   const SVG_CARD_W = 168
-  const SVG_CARD_H = 112
+  const SVG_CARD_H = 150
   const METER_HALF_W = 32
 
   const grid = nodes.find(n => n.templateId === 'grid') || null
-  // STS 输出下的受保护网络（含直接端点、保护母线、变压器及其下游）由 STS 卡片汇总，
-  // 不能当成站用母线或站级发电/负载单元重复成帧。
-  const stsProtectedBusIds = new Set()
-  const protectedQueue = []
-  const protectedTraversed = new Set()
-  for (const n of nodes.filter(n => n.templateId === 'sts')) {
-    const target = endpointThroughBreaker(graph, n.id, 'out_a').node
-    if (!target || protectedTraversed.has(target.id)) continue
-    protectedTraversed.add(target.id)
-    protectedQueue.push(target.id)
-    if (target.templateId === 'ac_bus') stsProtectedBusIds.add(target.id)
-  }
-  for (let qi = 0; qi < protectedQueue.length; qi++) {
-    const nodeId = protectedQueue[qi]
-    for (const e of graph.edges || []) {
-      const otherId = e.fromNodeId === nodeId ? e.toNodeId
-        : e.toNodeId === nodeId ? e.fromNodeId : null
-      if (!otherId) continue
-      const other = graph.byId.get(otherId)
-      if (!other || other.templateId === 'sts' || protectedTraversed.has(other.id)) continue
-      protectedTraversed.add(other.id)
-      protectedQueue.push(other.id)
-      if (other.templateId === 'ac_bus') stsProtectedBusIds.add(other.id)
+  const stsNodes = nodes
+    .filter(n => n.templateId === 'sts')
+    .sort((a, b) => (a.y - b.y) || (a.x - b.x) || String(a.id).localeCompare(String(b.id)))
+  // STS 电源侧母线与归属关系：有端口接线的 STS 作为其电源母线（A 路优先，否则 B 路）的正式下游槽位，
+  // 并在其正下方按实际电气拓扑展开受保护母线、变压器、负荷、储能与光伏，不再与主接线割裂。
+  const stsSourceBusIds = new Set()
+  const parentByStsId = new Map()
+  for (const n of stsNodes) {
+    const aHop = endpointThroughBreaker(graph, n.id, 'a_in_a')
+    const bHop = endpointThroughBreaker(graph, n.id, 'b_in_a')
+    if (aHop.node?.templateId === 'ac_bus') stsSourceBusIds.add(aHop.node.id)
+    if (bHop.node?.templateId === 'ac_bus') stsSourceBusIds.add(bHop.node.id)
+    if (aHop.node?.templateId === 'ac_bus') {
+      parentByStsId.set(n.id, { busId: aHop.node.id, viaBreaker: aHop.viaBreaker || null, inputSide: 'A' })
+    } else if (bHop.node?.templateId === 'ac_bus') {
+      parentByStsId.set(n.id, { busId: bHop.node.id, viaBreaker: bHop.viaBreaker || null, inputSide: 'B' })
+    }
+    for (const key of ['sourceABusId', 'sourceBBusId']) {
+      const bid = paramStr(n, key, '')
+      if (bid && graph.byId.get(bid)?.templateId === 'ac_bus') stsSourceBusIds.add(bid)
     }
   }
-  const acBuses = nodes.filter(n => n.templateId === 'ac_bus' && !stsProtectedBusIds.has(n.id)).sort((a, b) =>
+  // 按相直连 STS A/B 输入的柴发，跟随该 STS 卡片画在左侧。
+  const directDieselBySts = new Map()
+  for (const d of nodes.filter(n => n.templateId === 'diesel_generator')) {
+    const directEdge = (stsId, sidePortPrefix, phase) => {
+      const hop = endpointThroughBreaker(graph, d.id, `ac_${phase}`)
+      return hop.node?.id === stsId && hop.portId === `${sidePortPrefix}_in_${phase}`
+    }
+    const target = stsNodes.find(s =>
+      ['a', 'b'].some(side => ['a', 'b', 'c'].every(phase => directEdge(s.id, side, phase))))
+    if (!target) continue
+    const side = ['a', 'b'].find(s => ['a', 'b', 'c'].every(phase => directEdge(target.id, s, phase))).toUpperCase()
+    if (!directDieselBySts.has(target.id)) directDieselBySts.set(target.id, [])
+    directDieselBySts.get(target.id).push({ node: d, side })
+  }
+  const stsCtx = { parentByStsId, visitedStses: new Set() }
+
+  const acBuses = nodes.filter(n => n.templateId === 'ac_bus').sort((a, b) =>
     paramNum(b, 'nominalVoltage') - paramNum(a, 'nominalVoltage') || (a.x - b.x)
   )
   const feeders = nodes
-    .filter(n => sldRole(n.templateId) === 'feeder' && !protectedTraversed.has(n.id))
+    .filter(n => sldRole(n.templateId) === 'feeder')
     .sort((a, b) => (a.x - b.x) || (a.y - b.y))
 
   // 设备编号秩：按画布坐标 (Y,X,Id) 排序，与运行时转换器顺序保持一致
@@ -1130,10 +1302,10 @@ export function buildTopologyMainLineLayout(topology) {
   const stem = pathToFirstBus(graph, grid?.id)
   const startBus = stem.bus || acBuses[0] || null
   const roots = []
-  if (startBus) roots.push(buildBusFrame(graph, startBus, null, visitedBuses, visitedXfmrs))
+  if (startBus) roots.push(buildBusFrame(graph, startBus, null, visitedBuses, visitedXfmrs, stsCtx))
   for (const bus of acBuses) {
     if (!visitedBuses.has(bus.id)) {
-      roots.push(buildBusFrame(graph, bus, null, visitedBuses, visitedXfmrs))
+      roots.push(buildBusFrame(graph, bus, null, visitedBuses, visitedXfmrs, stsCtx))
     }
   }
 
@@ -1204,17 +1376,18 @@ export function buildTopologyMainLineLayout(topology) {
     }
   }
 
-  const kept = roots.filter(fr => fr.hangs.length > 0 || fr.xfmrs.length > 0 || fr === roots[0])
+  const kept = roots.filter(fr => fr.hangs.length > 0 || fr.xfmrs.length > 0 || (fr.stses || []).length > 0 || fr === roots[0])
   const forest = kept.length ? kept : roots
 
   function measure(frame) {
     const items = [
       ...frame.xfmrs.map(xf => ({ kind: 'xfmr', xf })),
+      ...(frame.stses || []).map(st => ({ kind: 'sts', st })),
       ...(frame.busLinks || []).map(bl => ({ kind: 'buslink', bl })),
       ...frame.hangs
         .filter(hang => hangKind(hang.node) === 'feeder')
         .map(hang => ({ kind: 'feeder', hang }))
-    ].sort((a, b) => canvasX(a) - canvasX(b) || String(a.hang?.node?.id || a.xf?.xfmr.id || a.bl?.downstream?.node?.id).localeCompare(String(b.hang?.node?.id || b.xf?.xfmr.id || b.bl?.downstream?.node?.id)))
+    ].sort((a, b) => canvasX(a) - canvasX(b) || String(a.hang?.node?.id || a.xf?.xfmr.id || a.st?.sts.id || a.bl?.downstream?.node?.id).localeCompare(String(b.hang?.node?.id || b.xf?.xfmr.id || b.st?.sts.id || b.bl?.downstream?.node?.id)))
     frame.taps = frame.hangs.filter(hang => {
       const r = sldRole(hang.node.templateId)
       return r === 'tap' || r === 'unknown'
@@ -1226,6 +1399,13 @@ export function buildTopologyMainLineLayout(topology) {
         downs.forEach(measure)
         const downW = downs.reduce((s, d) => s + (d.width || 0), 0) + BAY_GAP * Math.max(0, downs.length - 1)
         slots.push({ item, w: Math.max(downW, UNIT_W) })
+      } else if (item.kind === 'sts') {
+        if (item.st.downstream) measure(item.st.downstream)
+        const directCount = (directDieselBySts.get(item.st.sts.id) || []).length
+        const dieselSpan = directCount * (DIESEL_CARD_W + 16)
+        const stsBlockW = STS_CARD_W + dieselSpan * 2
+        const downW = item.st.downstream?.width || 0
+        slots.push({ item, w: Math.max(stsBlockW, downW, UNIT_W) })
       } else if (item.kind === 'buslink') {
         measure(item.bl.downstream)
         slots.push({ item, w: Math.max(item.bl.downstream.width || 0, UNIT_W) })
@@ -1235,17 +1415,45 @@ export function buildTopologyMainLineLayout(topology) {
     }
     frame.slots = slots
     const tapCount = frame.taps.length
-    // 母线联络结构 / 多台 PCS 并联支路必须画出母线横杠，不适用单挂件省略规则
+    // 母线联络结构 / 多台 PCS 并联支路 / STS 电源母线必须画出母线横杠，不适用单挂件省略规则
     const pcsTotal = slots.reduce((s, sl) => s + (sl.item.kind === 'feeder'
       ? Math.max(1, sl.item.hang.pcsCluster?.pcsNodes.length || 1)
       : 0), 0)
-    const structural = (frame.busLinks || []).length > 0 || !!frame.viaBusLink || pcsTotal > 1
+    const isStsSourceBus = !!(frame.node && stsSourceBusIds.has(frame.node.id))
+    const structural = (frame.busLinks || []).length > 0 || !!frame.viaBusLink || pcsTotal > 1 || isStsSourceBus
+    const slotsWidth = slots.length
+      ? slots.reduce((s, sl) => s + sl.w, 0) + BAY_GAP * (slots.length - 1)
+      : 0
+    const innerWidth = slots.length ? Math.max(UNIT_W, slotsWidth) : Math.max(UNIT_W, tapCount * HANG_W)
+    // 将左右两侧挂件（电表/负载/SVG/柴发）超出 slots 区域的宽度纳入 frame.width，
+    // 防止 tap 向左越出 viewBox 或向右与兄弟子帧/孤岛重叠。
+    let leftTapExtra = 0
+    let rightTapExtra = 0
+    if (tapCount > 0) {
+      const refBusX = frame.node?.x ?? 0
+      const leftCount = frame.taps.filter(t => (t.node.x || 0) < refBusX).length
+      const rightCount = tapCount - leftCount
+      const slotOffset0 = Math.max(0, (innerWidth - slotsWidth) / 2)
+      const firstStructX = slots.length ? slotOffset0 + slots[0].w / 2 : innerWidth / 2
+      const lastStructX = slots.length ? slotOffset0 + slotsWidth - slots[slots.length - 1].w / 2 : innerWidth / 2
+      const tapMargin = Math.max(HANG_W / 2, 64)
+      if (leftCount > 0) {
+        const minTapX = Math.min(innerWidth / 2, firstStructX) - leftCount * HANG_W
+        leftTapExtra = Math.max(0, Math.ceil(tapMargin - minTapX))
+      }
+      if (rightCount > 0) {
+        const maxTapX = Math.max(innerWidth / 2, lastStructX) + rightCount * HANG_W
+        rightTapExtra = Math.max(0, Math.ceil(maxTapX + tapMargin - innerWidth))
+      }
+    }
+    frame.innerWidth = innerWidth
+    frame.leftTapExtra = leftTapExtra
+    frame.rightTapExtra = rightTapExtra
+    frame.width = leftTapExtra + innerWidth + rightTapExtra
     if (!slots.length) {
-      frame.width = Math.max(UNIT_W, tapCount * HANG_W)
       frame.omit = tapCount <= 1 && !structural
       return
     }
-    frame.width = slots.reduce((s, sl) => s + sl.w, 0) + BAY_GAP * (slots.length - 1)
     frame.omit = (slots.length + tapCount) <= 1 && !structural
   }
   for (const root of forest) measure(root)
@@ -1265,13 +1473,19 @@ export function buildTopologyMainLineLayout(topology) {
     placements: []
   }
 
+  const placedStsIds = new Set()
+
   function placeFrame(frame, x0, yBus) {
     frame.x0 = x0
     frame.y = yBus
-    frame.width = Math.max(frame.width || UNIT_W, UNIT_W)
-    frame.x1 = x0 + 40
-    frame.x2 = x0 + frame.width - 40
-    frame.cx = x0 + frame.width / 2
+    const leftTapExtra = frame.leftTapExtra || 0
+    const rightTapExtra = frame.rightTapExtra || 0
+    const innerWidth = Math.max(frame.innerWidth || frame.width || UNIT_W, UNIT_W)
+    frame.width = Math.max(frame.width || UNIT_W, leftTapExtra + innerWidth + rightTapExtra)
+    const innerX0 = x0 + leftTapExtra
+    frame.x1 = innerX0 + 40
+    frame.x2 = innerX0 + innerWidth - 40
+    frame.cx = innerX0 + innerWidth / 2
     if (frame.node) {
       const v = paramNum(frame.node, 'nominalVoltage', 0)
       scene.buses.push({
@@ -1291,10 +1505,11 @@ export function buildTopologyMainLineLayout(topology) {
     const taps = frame.taps || []
     // 帧宽被抬到 UNIT_W 后，单挂件帧会在右侧留下空白；槽位右偏会导致
     // 变压器/母线中心与下游单元中心错位，最终被迫补一条多余的横向折线。
-    // 槽位按内容总宽在帧内居中，单下游帧即可与上游中心对齐。
+    // 槽位按内容总宽在主干区（innerWidth）内居中，单下游帧即可与上游中心对齐。
     const slotsWidth = slots.reduce((s, sl) => s + sl.w, 0) + BAY_GAP * Math.max(0, slots.length - 1)
-    const slotOffset = Math.max(0, (frame.width - slotsWidth) / 2)
+    const slotOffset = leftTapExtra + Math.max(0, (innerWidth - slotsWidth) / 2)
     const hasXfmr = slots.some(s => s.item.kind === 'xfmr')
+    const hasSts = slots.some(s => s.item.kind === 'sts')
     const hasTieBrk = slots.some(s => s.item.kind === 'buslink' && s.item.bl.breaker)
     const hasMeter = taps.some(t => t.node.templateId === 'ac_meter')
     const hasLoad = taps.some(t => t.node.templateId === 'load')
@@ -1303,12 +1518,13 @@ export function buildTopologyMainLineLayout(topology) {
     const hasUnknown = taps.some(t => sldRole(t.node.templateId) === 'unknown')
     const equipH = Math.max(
       hasXfmr ? XFMR_SPAN : 0,
+      hasSts ? STS_CARD_H : 0,
       hasTieBrk ? BRK_SPAN : 0,
       hasMeter ? METER_H : 0,
       hasUnknown ? METER_H : 0,
       hasDiesel ? DIESEL_CARD_H : 0,
       hasLoad ? LOAD_SYMBOL_H + LINK_STUB : 0,
-      hasSvg ? LOAD_SYMBOL_H + LINK_STUB : 0
+      hasSvg ? SVG_CARD_H + LINK_STUB : 0
     )
     const yEquip = yBus + LINK_STUB
     const structXs = []
@@ -1404,6 +1620,65 @@ export function buildTopologyMainLineLayout(topology) {
             }
           }
         }
+      } else if (item.kind === 'sts') {
+        const st = item.st
+        const stsNode = st.sts
+        placedStsIds.add(stsNode.id)
+        structXs.push(cx)
+        const inBrk = st.viaBreaker || null
+        const ySts = inBrk ? (yBus + LINK_STUB + BRK_SPAN + LINK_STUB) : yEquip
+        if (inBrk) {
+          const yTop = yBus + LINK_STUB
+          scene.wires.push({ x1: cx, y1: yBus, x2: cx, y2: yTop })
+          scene.branchBreakers.push(branchBreakerRecord(inBrk, cx, yTop, BRK_SPAN))
+          scene.wires.push({ x1: cx, y1: yTop + BRK_SPAN, x2: cx, y2: ySts })
+        } else {
+          scene.wires.push({ x1: cx, y1: yBus, x2: cx, y2: ySts })
+        }
+        scene.stses.push(buildStsCardRecord(graph, stsNode, cx, ySts))
+        const directDiesels = directDieselBySts.get(stsNode.id) || []
+        const dieselY = ySts + Math.round((STS_CARD_H - DIESEL_CARD_H) / 2)
+        directDiesels.forEach((direct, di) => {
+          const d = direct.node
+          const dieselX = cx - STS_CARD_W / 2 - 16 - DIESEL_CARD_W / 2 - di * (DIESEL_CARD_W + 16)
+          scene.diesels.push({
+            id: d.id,
+            node: d,
+            busId: null,
+            busY: null,
+            x: dieselX,
+            y: dieselY,
+            stub: 0,
+            w: DIESEL_CARD_W,
+            h: DIESEL_CARD_H,
+            label: d.label || d.parameters?.name || '柴发机组',
+            ratedPowerKw: paramNum(d, 'ratedPowerKw', 0),
+            ratedPowerFactor: paramNum(d, 'ratedPowerFactor', 0),
+            voltageV: paramNum(d, 'acNominalLineVoltageV', 0),
+            directToSts: true,
+            directStsInput: direct.side,
+            connectedStsId: stsNode.id,
+            targetX: cx - STS_CARD_W / 2,
+            targetY: dieselY + Math.round(DIESEL_CARD_H / 2)
+          })
+        })
+        if (st.downstream) {
+          const fromY = ySts + STS_CARD_H
+          const outBrk = st.downstream.incomingBreaker || null
+          const outExtra = outBrk ? (BRK_SPAN + LINK_STUB) : 0
+          const yChild = fromY + LINK_STUB + outExtra + (st.downstream.omit || st.downstream.synthetic ? LINK_STUB : 24)
+          if (outBrk) {
+            const yTop = fromY + LINK_STUB
+            scene.wires.push({ x1: cx, y1: fromY, x2: cx, y2: yTop })
+            scene.branchBreakers.push(branchBreakerRecord(outBrk, cx, yTop, BRK_SPAN))
+            scene.wires.push({ x1: cx, y1: yTop + BRK_SPAN, x2: cx, y2: yChild })
+          } else {
+            scene.wires.push({ x1: cx, y1: fromY, x2: cx, y2: yChild })
+          }
+          const childW = st.downstream.width || UNIT_W
+          const childX = x + Math.max(0, (slot.w - childW) / 2)
+          placeFrame(st.downstream, childX, yChild)
+        }
       } else if (item.kind === 'buslink') {
         // 母线联络：母线 → 分段断路器 → 子帧母线
         const brk = item.bl.breaker
@@ -1446,11 +1721,14 @@ export function buildTopologyMainLineLayout(topology) {
     const busX = frame.node?.x ?? frame.cx
     let rightX = Math.max(frame.cx, ...structXs)
     let leftX = Math.min(frame.cx, ...structXs)
+    const centerSingleSyntheticTap = frame.synthetic && slots.length === 0 && taps.length === 1
     for (const tap of taps) {
       const n = tap.node
       const toRight = (n.x || 0) >= busX
       let tapX
-      if (toRight) {
+      if (centerSingleSyntheticTap) {
+        tapX = frame.cx
+      } else if (toRight) {
         rightX += HANG_W
         tapX = rightX
       } else {
@@ -1705,32 +1983,19 @@ export function buildTopologyMainLineLayout(topology) {
     maxX = Math.max(maxX, d.x + (d.w || DIESEL_CARD_W) / 2 + 16)
     maxY = Math.max(maxY, d.y + (d.h || DIESEL_CARD_H) + 16)
   }
-
-  // STS 不通过电气连线接入，而是在参数中引用 A/B 两路运行时母线。
-  // 主接线图将其排在所有主设备下方，独立成行，避免与母线挂件/储能单元重叠；
-  // 卡片直接列出电压档案、A/B 绑定和受保护负荷，保证未连线也能完整呈现。
-  const stsNodes = nodes
-    .filter(n => n.templateId === 'sts')
-    .sort((a, b) => (a.y - b.y) || (a.x - b.x) || String(a.id).localeCompare(String(b.id)))
-  // 柴发没有挂到站用母线、而是按相直连 STS 的 A/B 输入时，跟随该 STS 卡片放在左侧。
-  const directDieselBySts = new Map()
-  for (const d of nodes.filter(n => n.templateId === 'diesel_generator')) {
-    if (scene.diesels.some(x => x.id === d.id)) continue
-    const directEdge = (stsId, sidePortPrefix, phase) => {
-      const hop = endpointThroughBreaker(graph, d.id, `ac_${phase}`)
-      return hop.node?.id === stsId && hop.portId === `${sidePortPrefix}_in_${phase}`
-    }
-    const target = stsNodes.find(s =>
-      ['a', 'b'].some(side => ['a', 'b', 'c'].every(phase => directEdge(s.id, side, phase))))
-    if (!target) continue
-    const side = ['a', 'b'].find(s => ['a', 'b', 'c'].every(phase => directEdge(target.id, s, phase))).toUpperCase()
-    if (!directDieselBySts.has(target.id)) directDieselBySts.set(target.id, [])
-    directDieselBySts.get(target.id).push({ node: d, side })
+  for (const s of scene.stses) {
+    maxX = Math.max(maxX, s.x + (s.w || STS_CARD_W) / 2 + 16)
+    maxY = Math.max(maxY, s.y + (s.h || STS_CARD_H) + 16)
   }
+
+  // 兜底：对于未通过端口连线接入站内交流母线的旧版 STS（仅在参数中引用 A/B 母线 Id），
+  // 仍排在所有主设备下方独立成行，保证旧工程完整呈现。
+  const unplacedStsNodes = stsNodes.filter(n => !placedStsIds.has(n.id))
   const stsY = maxY + 28
   let stsRowX = MARGIN_X
-  stsNodes.forEach(n => {
-    const directDiesels = directDieselBySts.get(n.id) || []
+  unplacedStsNodes.forEach(n => {
+    const directDiesels = (directDieselBySts.get(n.id) || [])
+      .filter(direct => !scene.diesels.some(x => x.id === direct.node.id))
     const x = stsRowX + directDiesels.length * (DIESEL_CARD_W + 16) + STS_CARD_W / 2
     for (const direct of directDiesels) {
       const d = direct.node
@@ -1759,68 +2024,7 @@ export function buildTopologyMainLineLayout(topology) {
       maxY = Math.max(maxY, stsY + DIESEL_CARD_H + 16)
       stsRowX += DIESEL_CARD_W + 16
     }
-    const portNeighbor = prefix => {
-      const edge = (graph.edges || []).find(e =>
-        (e.fromNodeId === n.id && String(e.fromPortId || '').startsWith(prefix)) ||
-        (e.toNodeId === n.id && String(e.toPortId || '').startsWith(prefix)))
-      if (!edge) return null
-      const otherId = edge.fromNodeId === n.id ? edge.toNodeId : edge.fromNodeId
-      return graph.byId.get(otherId) || null
-    }
-    const profile = paramStr(n, 'voltageProfileId', '')
-    const aBus = endpointThroughBreaker(graph, n.id, 'a_in_a').node || portNeighbor('a_in_')
-    const bBus = endpointThroughBreaker(graph, n.id, 'b_in_a').node || portNeighbor('b_in_')
-    const protectedTarget = endpointThroughBreaker(graph, n.id, 'out_a').node || portNeighbor('out_')
-    const protectedAssets = collectStsProtectedAssets(graph, protectedTarget, n.id)
-    const protectedLoads = protectedAssets.loads
-    const protectedPvCount = protectedAssets.pvCount
-    const protectedStorageCount = protectedAssets.storageCount
-    const hasProtectedPortLoad = !!protectedTarget
-    const sourceA = aBus?.id || paramStr(n, 'sourceABusId', '')
-    const sourceB = bBus?.id || paramStr(n, 'sourceBBusId', '')
-    const sourceAText = aBus?.label || aBus?.parameters?.name || aBus?.id || sourceA
-    const sourceBText = bBus?.label || bBus?.parameters?.name || bBus?.id || sourceB
-    const protectedTargetName = protectedTarget
-      ? (protectedTarget.label || protectedTarget.parameters?.name || protectedTarget.id)
-      : ''
-    const protectedLoadLabel = !protectedTarget
-      ? ''
-      : protectedTarget.templateId === 'ac_bus'
-        ? `${protectedTargetName} · ${protectedLoads.length} 台负载`
-        : protectedTarget.templateId === 'load'
-          ? protectedTargetName
-          : protectedLoads.length > 0
-            ? `${protectedTargetName} · ${protectedLoads.length} 台负载`
-            : protectedTargetName
-    const profileLabel = profile === 'mv-35k' ? '35 kV'
-      : profile === 'lv-690' ? '690 V'
-        : profile === 'lv-380' ? '380 V'
-          : profile === 'mv-10k' ? '10 kV'
-            : (profile || '—')
-    scene.stses.push({
-      id: n.id,
-      node: n,
-      x,
-      y: stsY,
-      w: STS_CARD_W,
-      h: STS_CARD_H,
-      label: n.label || n.parameters?.name || 'STS',
-      profileId: profile,
-      profileLabel,
-      sourceAId: sourceA,
-      sourceBId: sourceB,
-      sourceAText,
-      sourceBText,
-      protectedLoadLabel,
-      protectedPvCount,
-      protectedStorageCount,
-      protectedLoadActivePowerKw: hasProtectedPortLoad
-        ? protectedLoads.reduce((sum, load) => sum + Math.max(0, -paramNum(load, 'activePowerKw', 0)), 0)
-        : paramNum(n, 'protectedLoadActivePowerKw', 0),
-      protectedLoadReactivePowerKvar: hasProtectedPortLoad
-        ? protectedLoads.reduce((sum, load) => sum + paramNum(load, 'reactivePowerKvar', 0), 0)
-        : paramNum(n, 'protectedLoadReactivePowerKvar', 0)
-    })
+    scene.stses.push(buildStsCardRecord(graph, n, x, stsY))
     maxX = Math.max(maxX, x + STS_CARD_W / 2 + 16)
     maxY = Math.max(maxY, stsY + STS_CARD_H + 16)
     stsRowX = x + STS_CARD_W / 2 + 24

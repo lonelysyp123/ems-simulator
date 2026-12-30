@@ -779,7 +779,7 @@ function expandPvBranches(unit, origin, items) {
   pcsNodes.forEach((p, i) => {
     addItem(items, {
       key: `pv-pcs-${p.id}`,
-      templateId: 'pcs',
+      templateId: p.templateId || 'pv_pcs',
       kind: 'pcs',
       x: pcsXs[i],
       z: zPcs,
