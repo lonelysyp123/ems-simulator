@@ -252,7 +252,7 @@ try {
     New-Item -ItemType Directory -Force -Path $runtimeNativeDir | Out-Null
     Copy-Item -LiteralPath $nativeSrc -Destination (Join-Path $runtimeNativeDir 'iec61850.dll') -Force
 
-    foreach ($name in @('start.bat', 'README-Windows.txt')) {
+    foreach ($name in @('start.bat', 'start.ps1', 'README-Windows.txt')) {
         $src = Join-Path $Root "scripts\windows\$name"
         if (-not (Test-Path $src)) {
             throw "缺少发布辅助文件: $src"
