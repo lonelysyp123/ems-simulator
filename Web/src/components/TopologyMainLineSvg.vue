@@ -176,53 +176,31 @@
                 :x2="d.targetX"
                 :y2="d.targetY"
               />
-              <rect
+              <DieselCard
+                :card="d"
+                :live="dieselLive"
                 :x="d.x - (d.w || 168) / 2"
                 :y="d.y"
-                :width="d.w || 168"
-                :height="d.h || 96"
-                rx="6"
-                fill="#fff4ef"
-                stroke="#b03a2e"
-                stroke-width="1.5"
+                :w="d.w || 168"
+                :h="d.h || 110"
+                @diesel-start="$emit('diesel-start')"
+                @diesel-stop="$emit('diesel-stop')"
+                @diesel-reset="$emit('diesel-reset')"
               />
-              <text :x="d.x - (d.w || 168) / 2 + 12" :y="d.y + 22" class="label-text diesel-text">
-                {{ d.label }}
-              </text>
-              <text :x="d.x - (d.w || 168) / 2 + 12" :y="d.y + 44" class="value-text diesel-text">
-                {{ fmtKw(d.ratedPowerKw) }} · 35 kV 并网
-              </text>
-              <text :x="d.x - (d.w || 168) / 2 + 12" :y="d.y + 64" class="value-text diesel-text">
-                {{ d.directToSts ? `直连 STS ${d.directStsInput || 'B'} · ${dieselStatusText()}` : dieselStatusText() }}
-              </text>
             </g>
 
             <g v-for="s in layout.stses" :key="`sts-${s.id}`">
-              <rect
+              <StsCard
+                :card="s"
+                :live="stsBranchOf(s.id)"
                 :x="s.x - s.w / 2"
                 :y="s.y"
-                :width="s.w"
-                :height="s.h"
-                rx="6"
-                fill="#f6f2fb"
-                stroke="#6c4bb6"
-                stroke-width="1.5"
+                :w="s.w"
+                :h="s.h"
+                @sts-transfer="src => $emit('sts-transfer', { branchId: stsBranchOf(s.id)?.branchId, source: src })"
+                @sts-open="$emit('sts-open', { branchId: stsBranchOf(s.id)?.branchId })"
+                @sts-reset="$emit('sts-reset', { branchId: stsBranchOf(s.id)?.branchId })"
               />
-              <text :x="s.x - s.w / 2 + 12" :y="s.y + 22" class="label-text sts-text">
-                {{ s.label }} · {{ s.profileLabel }}
-              </text>
-              <text :x="s.x - s.w / 2 + 12" :y="s.y + 45" class="value-text sts-text">
-                A 路 {{ s.sourceAText || s.sourceAId || '未绑定' }}
-              </text>
-              <text :x="s.x - s.w / 2 + 12" :y="s.y + 65" class="value-text sts-text">
-                B 路 {{ s.sourceBText || s.sourceBId || '未绑定' }}
-              </text>
-              <text :x="s.x - s.w / 2 + 12" :y="s.y + 88" class="value-text sts-text">
-                受保护负载{{ s.protectedLoadLabel ? ` ${s.protectedLoadLabel}` : '' }} {{ fmtKw(s.protectedLoadActivePowerKw) }} / {{ fmtKvar(s.protectedLoadReactivePowerKvar) }}
-              </text>
-              <text v-if="s.protectedPvCount || s.protectedStorageCount" :x="s.x - s.w / 2 + 12" :y="s.y + 110" class="value-text sts-text">
-                保护母线：光伏 {{ s.protectedPvCount }} · 储能 {{ s.protectedStorageCount }}
-              </text>
             </g>
 
             <g v-for="(load, li) in layout.loads" :key="`load-${load.id}`">
@@ -474,7 +452,13 @@ defineEmits([
   'bms-fault-clear',
   'bms-set-soc',
   'svg-run',
-  'svg-set-reactive'
+  'svg-set-reactive',
+  'sts-transfer',
+  'sts-open',
+  'sts-reset',
+  'diesel-start',
+  'diesel-stop',
+  'diesel-reset'
 ])
 
 const zoom = ref(DEFAULT_ZOOM)
@@ -583,12 +567,29 @@ function meterTooltip(m) {
   return `${name} · 取样 ${live.sourceBusId || '—'} · 线电压 ${fmtVolt(live.lineVoltageV)} · 电流 ${Number(live.lineCurrentA || 0).toFixed(1)} A · P ${fmtKw(live.activePowerKw)} · Q ${fmtKvar(live.reactivePowerKvar)} · PF ${Number(live.powerFactor || 0).toFixed(3)} · ${fmtHz(live.frequencyHz)}`
 }
 const DG_STATE_LABELS = ['停机', '启动中', '待并网', '并网发电', '减载停机', '冷却中', '故障锁存', '孤岛建压', '孤岛带载']
-function dieselStatusText() {
-  const dg = props.snap?.dieselGenerator
-  if (!dg) return '未配置运行时数据'
-  const state = DG_STATE_LABELS[Number(dg.runState)] || '—'
-  const output = fmtKw(dg.outputActivePowerKw)
-  return `${state} · ${output}`
+const DG_ALARM_LABELS = [
+  [1, '启动超时'], [2, '同期超时'], [4, '过载'], [8, '逆功率'],
+  [16, '失网分闸'], [32, '紧急停机'], [64, '低油压'], [128, '冷却液高温'],
+  [256, '超速'], [512, '过压'], [1024, '欠压'], [2048, '过频'],
+  [4096, '欠频'], [8192, '过流'], [16384, '断路器故障'], [32768, '燃油液位低']
+]
+const STS_RUN_LABELS = ['开断', 'A 路供电', 'B 路供电', '故障锁存']
+const STS_MODE_LABELS = {
+  AConnected: 'A路带载',
+  BConnected: 'B路带载',
+  LocalGridForming: '本地构网',
+  DeEnergized: '失电'
+}
+/** 组态 STS 卡片 ↔ 运行时支路：按转换器写入的拓扑节点 Id 匹配。 */
+function stsBranchOf(nodeId) {
+  if (!nodeId) return null
+  return (props.snap?.stsBranches || []).find(b => b.topologyNodeId === nodeId) || null
+}
+const dieselLive = computed(() => props.snap?.dieselGenerator || null)
+function dgAlarmCompact(bits) {
+  const value = Number(bits || 0)
+  if (!value) return ''
+  return DG_ALARM_LABELS.filter(([bit]) => value & bit).map(([, label]) => label).join('、')
 }
 function pvLive(u) {
   const list = props.snap.pvUnits || []
@@ -1286,6 +1287,140 @@ const BmsCard = defineComponent({
     }
   }
 })
+
+/** STS 主接线卡片：静态 A/B 绑定 + 运行时供电状态与受保护输出网络数据，运行时可用时可切换/分闸/复位。 */
+const StsCard = defineComponent({
+  props: { card: Object, live: Object, x: Number, y: Number, w: Number, h: Number },
+  emits: ['sts-transfer', 'sts-open', 'sts-reset'],
+  setup(p, { emit }) {
+    return () => {
+      const c = p.card || {}
+      const live = p.live || null
+      const dev = live?.snapshot?.device
+      const net = live?.snapshot?.protectedOutput
+      const lines = [
+        `A 路 ${c.sourceAText || c.sourceAId || '未绑定'}`,
+        `B 路 ${c.sourceBText || c.sourceBId || '未绑定'}`,
+        `输出 ${c.protectedLoadLabel || '未接线'}`
+      ]
+      if (dev && net) {
+        const runLabel = STS_RUN_LABELS[Number(dev.runState)] ?? '—'
+        const modeLabel = STS_MODE_LABELS[net.supplyMode] || net.supplyMode || '—'
+        lines.push(`状态 ${runLabel} · ${modeLabel}`)
+        lines.push(`母线 ${fmtVolt(net.lineVoltageV)} · ${fmtHz(net.frequencyHz)}`)
+        lines.push(`已供 ${fmtKw(net.servedLoadActivePowerKw)} / 未供 ${fmtKw(net.unservedLoadActivePowerKw)}`)
+        lines.push(`PV ${fmtKw(net.pvUsedActivePowerKw)} / 可发 ${fmtKw(net.pvAvailableActivePowerKw)}`)
+        const charge = Number(net.storageChargePowerKw) || 0
+        const discharge = Number(net.storageDischargePowerKw) || 0
+        const soc = Number(net.weightedSoc)
+        const storageText = charge > 0.05
+          ? `储能 充${charge.toFixed(1)} kW`
+          : discharge > 0.05
+            ? `储能 放${discharge.toFixed(1)} kW`
+            : '储能 待机'
+        lines.push(`${storageText}${Number.isFinite(soc) && soc > 0 ? ` · SOC ${(soc * 100).toFixed(0)}%` : ''}`)
+        if (Array.isArray(net.transformers) && net.transformers.length) {
+          lines.push(`变压器 ${net.transformers.length} 台 · 损耗 ${fmtKw(net.transformerLossActivePowerKw)}`)
+        }
+      } else {
+        lines.push(`负载 P ${fmtKw(c.protectedLoadActivePowerKw)} / Q ${fmtKvar(c.protectedLoadReactivePowerKvar)}`)
+        if (c.protectedPvCount || c.protectedStorageCount) {
+          lines.push(`光伏 ${c.protectedPvCount || 0} · 储能 ${c.protectedStorageCount || 0}`)
+        }
+      }
+      const actions = live
+        ? h('div', { class: 'box-actions' }, [
+            h('button', {
+              type: 'button', class: 'act-btn act-on',
+              onClick: (e) => { e.stopPropagation(); emit('sts-transfer', 'A') }
+            }, '切A'),
+            h('button', {
+              type: 'button', class: 'act-btn act-on',
+              onClick: (e) => { e.stopPropagation(); emit('sts-transfer', 'B') }
+            }, '切B'),
+            h('button', {
+              type: 'button', class: 'act-btn act-off',
+              onClick: (e) => { e.stopPropagation(); emit('sts-open') }
+            }, '分闸'),
+            h('button', {
+              type: 'button', class: 'act-btn act-clear',
+              onClick: (e) => { e.stopPropagation(); emit('sts-reset') }
+            }, '复位')
+          ])
+        : h('div', { class: 'box-line muted' }, '运行时未加载')
+      return h('g', [
+        h('foreignObject', { x: p.x, y: p.y, width: p.w, height: p.h }, [
+          h('div', { xmlns: 'http://www.w3.org/1999/xhtml', class: 'svg-device-box sts-box' }, [
+            h('div', {
+              class: 'box-title',
+              title: `${c.label || 'STS'} · ${c.profileLabel || ''}`
+            }, [
+              c.label || 'STS',
+              h('span', { class: 'box-title-meta' }, ` · ${c.profileLabel || ''}`)
+            ]),
+            ...lines.map(t => h('div', { class: 'box-line' }, t)),
+            actions
+          ])
+        ])
+      ])
+    }
+  }
+})
+
+/** 柴发主接线卡片：运行时状态/出力/断路器/孤岛/告警 + 启停复位控制；无运行时回退静态铭牌。 */
+const DieselCard = defineComponent({
+  props: { card: Object, live: Object, x: Number, y: Number, w: Number, h: Number },
+  emits: ['diesel-start', 'diesel-stop', 'diesel-reset'],
+  setup(p, { emit }) {
+    return () => {
+      const c = p.card || {}
+      const live = p.live || null
+      const lines = []
+      if (live) {
+        const state = DG_STATE_LABELS[Number(live.runState)] ?? '—'
+        lines.push(`${state} · P ${fmtKw(live.outputActivePowerKw)} / Q ${fmtKvar(live.outputReactivePowerKvar)}`)
+        let breaker = `断路器 ${live.breakerClosed ? '合' : '分'}`
+        if (live.enableIslandMode) {
+          breaker += live.islandGridForming
+            ? ' · 构网带载'
+            : live.reconnectReady ? ' · 可回并' : ''
+        }
+        lines.push(breaker)
+        const alarmText = dgAlarmCompact(live.alarms)
+        if (alarmText) lines.push(`告警 ${alarmText}`)
+      } else {
+        lines.push(`额定 ${fmtKw(c.ratedPowerKw)} · 35 kV 并网`)
+        lines.push('运行时未加载')
+      }
+      if (c.directToSts) lines.push(`直连 STS ${c.directStsInput || 'B'}`)
+      const actions = live
+        ? h('div', { class: 'box-actions' }, [
+            h('button', {
+              type: 'button', class: 'act-btn act-on',
+              onClick: (e) => { e.stopPropagation(); emit('diesel-start') }
+            }, '启动'),
+            h('button', {
+              type: 'button', class: 'act-btn act-off',
+              onClick: (e) => { e.stopPropagation(); emit('diesel-stop') }
+            }, '停机'),
+            h('button', {
+              type: 'button', class: 'act-btn act-clear',
+              onClick: (e) => { e.stopPropagation(); emit('diesel-reset') }
+            }, '复位')
+          ])
+        : null
+      return h('g', [
+        h('foreignObject', { x: p.x, y: p.y, width: p.w, height: p.h }, [
+          h('div', { xmlns: 'http://www.w3.org/1999/xhtml', class: 'svg-device-box diesel-box' }, [
+            h('div', { class: 'box-title', title: c.label || '柴发机组' }, c.label || '柴发机组'),
+            ...lines.map(t => h('div', { class: 'box-line' }, t)),
+            actions
+          ])
+        ])
+      ])
+    }
+  }
+})
 </script>
 
 <style scoped>
@@ -1398,6 +1533,35 @@ const BmsCard = defineComponent({
 .svg-device-box.svg-station-box .power-input { height: 18px; padding: 0 3px; }
 .svg-device-box.svg-station-box .act-btn { height: 18px; padding: 0 4px; line-height: 16px; }
 .svg-device-box.svg-station-box .box-actions { margin-top: 3px; }
+.svg-device-box.sts-box {
+  background: #f6f2fb; border: 1px solid #6c4bb6; color: #303133;
+  padding: 3px 5px; font-size: 10px; line-height: 1.2;
+}
+.svg-device-box.sts-box .box-title {
+  margin-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: #4c3a86;
+}
+.svg-device-box.sts-box .box-title-meta { font-weight: 500; color: #606266; font-size: 10px; }
+.svg-device-box.sts-box .box-line {
+  margin-bottom: 0; line-height: 1.2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.svg-device-box.sts-box .box-controls { margin-top: 3px; padding-top: 0; }
+.svg-device-box.sts-box .box-actions { margin-top: 3px; }
+.svg-device-box.diesel-box {
+  background: #fff4ef; border: 1px solid #b03a2e; color: #303133;
+  padding: 3px 5px; font-size: 10px; line-height: 1.2;
+}
+.svg-device-box.diesel-box .box-title {
+  margin-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: #8c3a2e;
+}
+.svg-device-box.diesel-box .box-line {
+  margin-bottom: 0; line-height: 1.2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.svg-device-box.diesel-box .box-controls { margin-top: 3px; padding-top: 0; }
+.svg-device-box.diesel-box .box-actions { margin-top: 3px; }
 .svg-device-box .box-title { font-weight: 700; margin-bottom: 3px; color: #1e3a5f; }
 .svg-device-box.pcs-box .box-title,
 .svg-device-box.bms-box .box-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

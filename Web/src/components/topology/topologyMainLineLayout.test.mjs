@@ -1515,6 +1515,37 @@ describe('buildTopologyMainLineLayout diesel and STS', () => {
     assert.equal(opened.stses[0].protectedLoadActivePowerKw, 280)
     assert.equal(opened.stses[0].protectedLoadLabel, '关键负荷保护母线 · 1 台负载')
   })
+
+  it('resolves STS input through two series breakers to the real source, not the breaker', () => {
+    const nodes = [
+      node('grid', 'grid', '电网', 120, { outputVoltage: 220000 }),
+      { ...node('bus35', 'ac_bus', '35kV 电源母线', 120, { nominalVoltage: 35000 }), y: 120 },
+      {
+        ...node('sts1', 'sts', '双开关STS', 700, {
+          name: '双开关STS', voltageProfileId: 'mv-35k'
+        }),
+        y: 460
+      },
+      { ...node('brk1', 'ac_breaker', '上级开关', 500, { closed: true }), y: 260 },
+      { ...node('brk2', 'ac_breaker', '近端开关', 600, { closed: true }), y: 350 },
+      { ...node('load1', 'load', '受保护负载', 700, { activePowerKw: -100, reactivePowerKvar: 10 }), y: 720 }
+    ]
+    const edges = [{ fromNodeId: 'grid', fromPortId: 'a', toNodeId: 'bus35', toPortId: 'a' }]
+    for (const phase of ['a', 'b', 'c']) {
+      edges.push({ fromNodeId: 'bus35', fromPortId: `${phase}2`, toNodeId: 'brk1', toPortId: phase })
+      edges.push({ fromNodeId: 'brk1', fromPortId: `${phase}2`, toNodeId: 'brk2', toPortId: phase })
+      edges.push({ fromNodeId: 'brk2', fromPortId: `${phase}2`, toNodeId: 'sts1', toPortId: `a_in_${phase}` })
+      edges.push({ fromNodeId: 'sts1', fromPortId: `b_in_${phase}`, toNodeId: 'bus35', toPortId: `${phase}2` })
+      edges.push({ fromNodeId: 'sts1', fromPortId: `out_${phase}`, toNodeId: 'load1', toPortId: phase })
+    }
+
+    const layout = buildTopologyMainLineLayout({ nodes, edges }, [])
+    const s = layout.stses[0]
+    assert.equal(s.sourceAText, '35kV 电源母线')
+    assert.equal(s.sourceBText, '35kV 电源母线')
+    assert.equal(layout.buses.some(b => b.id === 'bus35'), true)
+    assert.equal(layout.unknowns.length, 0)
+  })
 })
 
 describe('buildTopologyMainLineLayout direct STS PV endpoint', () => {
@@ -1541,6 +1572,7 @@ describe('buildTopologyMainLineLayout direct STS PV endpoint', () => {
     const sts = layout.stses[0]
     assert.equal(sts.protectedPvCount, 1)
     assert.equal(sts.protectedStorageCount, 0)
+    assert.equal(sts.protectedLoadLabel, '直连光伏单元')
     // 端口接线模式不能继续使用属性里的旧静态负载值。
     assert.equal(sts.protectedLoadActivePowerKw, 0)
     assert.equal(layout.units.length, 0)
