@@ -249,6 +249,37 @@ public class TopologyStoreWorkflowTests : IDisposable
         Assert.Single(fromDisk.StsBranches);
     }
 
+    [Fact]
+    public void All_seed_projects_pass_save_validation_and_runtime_conversion()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        var seedDir = Path.Combine(repoRoot, "configs", "topology", "seed", "projects");
+        Assert.True(Directory.Exists(seedDir), $"未找到预置工程目录: {seedDir}");
+
+        var store = new TopologyStore(new FakeEnv(repoRoot));
+        var seedFiles = Directory.GetFiles(seedDir, "*.json");
+        Assert.NotEmpty(seedFiles);
+
+        foreach (var file in seedFiles)
+        {
+            var id = Path.GetFileNameWithoutExtension(file);
+            var json = File.ReadAllText(file);
+            var project = System.Text.Json.JsonSerializer.Deserialize<TopologyProject>(
+                json,
+                new System.Text.Json.JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true,
+                    Converters = { new ObjectJsonConverter() }
+                });
+            Assert.NotNull(project);
+            var save = TopologyValidator.ValidateProjectForSave(project!);
+            Assert.True(save.Ok, $"预置工程 {id}({project!.Name}) 保存校验失败: {save.Code} {save.Message}");
+            var (_, convert) = TopologyRuntimeConverter.ConvertForApply(project!);
+            Assert.True(convert.Ok, $"预置工程 {id}({project!.Name}) 运行时转换失败: {convert.Code} {convert.Message}");
+        }
+        _ = store;
+    }
+
     private sealed class FakeEnv : IWebHostEnvironment
     {
         public FakeEnv(string contentRoot) => ContentRootPath = contentRoot;

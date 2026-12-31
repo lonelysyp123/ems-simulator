@@ -651,5 +651,14 @@ public class StsProtectedOutputNetworkTests
         Assert.False(Assert.Single(stopped.Storages).Running);
         Assert.Equal(0, Assert.Single(stopped.Storages).DischargePowerKw, 3);
         Assert.False(Assert.Single(stopped.PvUnits).Running);
+
+        string loadId = Assert.Single(stopped.Loads).Id;
+        Assert.True(net.TrySetLoadPower(loadId, 240, 35, out _));
+        var afterLoad = branch.GetSnapshot().ProtectedOutput!;
+        Assert.Equal(240, afterLoad.LoadActivePowerKw, 1);
+        Assert.Equal(35, afterLoad.LoadReactivePowerKvar, 1);
+        Assert.Equal(240, Assert.Single(afterLoad.Loads).ActivePowerKw, 1);
+        Assert.Equal(35, Assert.Single(afterLoad.Loads).ReactivePowerKvar, 1);
+        Assert.False(net.TrySetLoadPower(loadId, -10, null, out _));
     }
 }

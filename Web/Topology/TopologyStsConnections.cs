@@ -197,7 +197,11 @@ namespace EssSimulator.Web.Topology
                 return new StsPortConnectionError("STS_SOURCE_B_UNSUPPORTED",
                     $"B 路已识别到「{b.Label}」电源出口，但当前径向运行时仅支持经同压交流母线或 35 kV 变压器/柴发绑定输入；请把该电源连到母线后再接 STS");
             }
-            else if (!mapping.BusRuntimeIds.TryGetValue(b.Id, out bRaw))
+            else if (mapping.BusRuntimeIds.TryGetValue(b.Id, out var bMapped))
+            {
+                bRaw = bMapped;
+            }
+            else
             {
                 return new StsPortConnectionError("STS_SOURCE_B_UNSUPPORTED",
                     $"B 路母线「{BusLabel(b)}」未映射到当前径向网络运行时母线");
@@ -846,7 +850,7 @@ namespace EssSimulator.Web.Topology
             var group = TopologyValidator.ListPvBranches(project)
                 .FirstOrDefault(g => g.Unit.Id == pvuId);
             var bound = TopologyValidator.TransformersOfPvu(project, pvuId);
-            if (group == null || bound.Count != 1 || bound[0].Id != xf.Id)
+            if (group.Unit == null || bound.Count != 1 || bound[0].Id != xf.Id)
             {
                 return new StsPortConnectionError("STS_OUTPUT_ASSET_INVALID",
                     $"受保护母线变压器「{LoadLabel(xf)}」必须唯一绑定一个含 pv_pcs 支路的光伏单元");

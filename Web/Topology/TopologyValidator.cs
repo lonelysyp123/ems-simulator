@@ -638,7 +638,9 @@ namespace EssSimulator.Web.Topology
             if (busMode)
             {
                 var grid = project.Nodes.FirstOrDefault(n => n.TemplateId == "grid");
-                targetFrequencyHz = TopologyParamHelper.GetDouble(grid?.Parameters, "frequencyHz", 50);
+                targetFrequencyHz = grid == null
+                    ? 50
+                    : TopologyParamHelper.GetDouble(grid.Parameters, "frequencyHz", 50);
                 if (!double.IsFinite(targetFrequencyHz) || targetFrequencyHz <= 0)
                     targetFrequencyHz = 50;
             }

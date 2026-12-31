@@ -248,7 +248,7 @@ namespace EssSimulator.Web.Topology
                     string pvuId = TopologyParamHelper.GetString(asset.Parameters, "pvuId");
                     var group = TopologyValidator.ListPvBranches(project)
                         .FirstOrDefault(g => g.Unit.Id == pvuId);
-                    if (group == null) continue;
+                    if (group.Unit == null) continue;
                     var unitConfig = TopologyRuntimeConverter.ToPvBranchUnit(project, group, oneBasedIndex * 100 + assetIndex);
                     pvUnits.Add(new StsOutputPvConfig
                     {
