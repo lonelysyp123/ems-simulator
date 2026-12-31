@@ -425,7 +425,11 @@ public class MainLineEnricherTests : SimulatorHostTestBase
                 ActiveProjectName = applied.Name
             });
 
+            var vmBefore = MainLineEnricher.Build(new MainLineSnapshot(), channelCountOverride: 1, topologyStore: store);
+            Assert.False(vmBefore.TopologyHasPendingChanges);
+
             // 模拟组态编辑器中往同一工程里新增 STS 并仅点击「保存工程」（未应用到仿真）
+            System.Threading.Thread.Sleep(15);
             var draft = store.LoadNamedProject(applied.Id)!;
             draft.Nodes.Add(new EssSimulator.Web.Topology.TopologyNode
             {
@@ -440,6 +444,15 @@ public class MainLineEnricherTests : SimulatorHostTestBase
             Assert.True(vm.EngineeringMode);
             Assert.NotNull(vm.Topology);
             Assert.DoesNotContain(vm.Topology!.Nodes, n => n.Id == "draft-sts-1");
+            Assert.True(vm.TopologyHasPendingChanges);
+            Assert.NotNull(vm.TopologyDraftUpdatedAtUtc);
+            Assert.NotNull(vm.TopologyRuntimeUpdatedAtUtc);
+            Assert.True(vm.TopologyDraftUpdatedAtUtc > vm.TopologyRuntimeUpdatedAtUtc);
+
+            // 重新应用到仿真后，待应用标记应清除
+            store.SaveRuntimeTopology(store.LoadNamedProject(applied.Id)!);
+            var vmAfterApply = MainLineEnricher.Build(new MainLineSnapshot(), channelCountOverride: 1, topologyStore: store);
+            Assert.False(vmAfterApply.TopologyHasPendingChanges);
         }
         finally
         {

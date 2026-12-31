@@ -1,5 +1,14 @@
 <template>
   <div>
+    <div v-if="snap.topologyHasPendingChanges" class="pending-banner" role="status">
+      <span class="pending-banner-text">
+        组态「{{ snap.activeProjectName || '当前工程' }}」已保存新修改，当前主接线仍按上次应用的运行态快照运行。
+      </span>
+      <button type="button" class="pending-banner-btn" @click="goToProjects">
+        前往工程配置应用
+      </button>
+    </div>
+
     <div class="card">
       <p class="card-title">电站概览</p>
       <div class="metric-grid">
@@ -229,7 +238,7 @@
 
       <p class="section-title">PCS 明细</p>
       <el-table :data="pcsRows" size="small" border stripe>
-        <el-table-column prop="unit" label="UNIT" width="88" fixed />
+        <el-table-column prop="unit" label="UNIT" width="116" fixed />
         <el-table-column prop="pcs" label="PCS" width="88" />
         <el-table-column prop="state" label="状态" min-width="120" />
         <el-table-column prop="startStop" label="启停" min-width="80" />
@@ -244,7 +253,7 @@
 
       <p class="section-title">BMS 明细</p>
       <el-table :data="bmsRows" size="small" border stripe>
-        <el-table-column prop="unit" label="UNIT" width="88" fixed />
+        <el-table-column prop="unit" label="UNIT" width="116" fixed />
         <el-table-column prop="bms" label="舱" width="80" />
         <el-table-column prop="compact" label="SOC / Vdc / Idc" min-width="180" />
         <el-table-column prop="run" label="运行" min-width="100" />
@@ -254,15 +263,17 @@
         <el-table-column prop="ac" label="空调" min-width="140" />
       </el-table>
 
-      <p class="section-title">单元变压器明细</p>
-      <el-table :data="transformerRows" size="small" border stripe>
-        <el-table-column prop="unit" label="UNIT" width="88" fixed />
-        <el-table-column prop="primary" label="一次" min-width="180" />
-        <el-table-column prop="secondary" label="二次" min-width="180" />
-        <el-table-column prop="power" label="功率" min-width="180" />
-        <el-table-column prop="load" label="负载率" width="90" />
-        <el-table-column prop="oil" label="油温" width="90" />
-      </el-table>
+      <template v-if="transformerRows.length">
+        <p class="section-title">单元变压器明细</p>
+        <el-table :data="transformerRows" size="small" border stripe>
+          <el-table-column prop="unit" label="UNIT" width="88" fixed />
+          <el-table-column prop="primary" label="一次" min-width="180" />
+          <el-table-column prop="secondary" label="二次" min-width="180" />
+          <el-table-column prop="power" label="功率" min-width="180" />
+          <el-table-column prop="load" label="负载率" width="90" />
+          <el-table-column prop="oil" label="油温" width="90" />
+        </el-table>
+      </template>
 
       <template v-if="hasBreakerRows">
         <p class="section-title">单元断路器明细</p>
@@ -305,7 +316,7 @@
     <div v-if="pvRows.length" class="card">
       <p class="card-title">光伏单元明细</p>
       <el-table :data="pvRows" size="small" border stripe>
-        <el-table-column prop="pv" label="PV" width="80" fixed />
+        <el-table-column prop="pv" label="PV" width="132" fixed />
         <el-table-column label="状态" min-width="140"><template #default="{ row }">{{ row.status }}</template></el-table-column>
         <el-table-column label="有功 P" min-width="180"><template #default="{ row }">{{ row.activePower }}</template></el-table-column>
         <el-table-column label="无功 Q" min-width="180"><template #default="{ row }">{{ row.reactivePower }}</template></el-table-column>
@@ -318,6 +329,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   getMainLine, postMainBreaker, postUnitBreaker, postCommand,
@@ -329,8 +341,13 @@ import {
 import { useRealtime, RealtimeMethods, RealtimeChannels } from '@/services/useRealtime.js'
 import MainLineSvg from '@/components/MainLineSvg.vue'
 import TopologyMainLineSvg from '@/components/TopologyMainLineSvg.vue'
+import { buildStsProtectedDetailRows } from './mainLineProtectedRows.js'
 
+const router = useRouter()
 const snap = ref({ units: [], pvUnits: [] })
+function goToProjects() {
+  router.push('/projects')
+}
 const useTopologyMainLine = computed(() =>
   !!(snap.value.engineeringMode && snap.value.topology?.nodes?.length)
 )
@@ -425,6 +442,16 @@ function unitLabel(u) {
   return `UNIT ${u.unitNumber ?? (u.unitIndex ?? 0) + 1}`
 }
 
+const stsProtectedRows = computed(() =>
+  buildStsProtectedDetailRows(snap.value.stsBranches, {
+    fmtVolt,
+    fmtHz,
+    fmtKw,
+    fmtKvar,
+    fmtPvArray
+  })
+)
+
 const pcsRows = computed(() => {
   const rows = []
   for (const u of snap.value.units || []) {
@@ -445,6 +472,7 @@ const pcsRows = computed(() => {
       })
     }
   }
+  rows.push(...stsProtectedRows.value.pcsRows)
   return rows
 })
 
@@ -465,6 +493,7 @@ const bmsRows = computed(() => {
       })
     }
   }
+  rows.push(...stsProtectedRows.value.bmsRows)
   return rows
 })
 
@@ -589,20 +618,23 @@ function fmtPvArray(a) {
   return parts.join(' ')
 }
 
-const pvRows = computed(() => (snap.value.pvUnits || []).map(p => {
-  const standby = p.standby === true
-    || (p.running === true
-      && Math.abs(Number(p.targetActivePowerKw) || 0) <= 0.01
-      && Math.abs(Number(p.activePowerKw) || 0) <= 0.01)
-  return {
-  pv: `PV ${p.pvNumber ?? p.pvIndex + 1}`,
-  status: `${standby ? '待机' : (p.running ? '运行' : '停机')} | 并网设备 ${p.gridConnectedDeviceCount ?? 0} 台`,
-  activePower: `设 ${fmtKw(p.targetActivePowerKw)} / 实 ${fmtKw(p.activePowerKw)}`,
-  reactivePower: `设 ${fmtKvar(p.targetReactivePowerKvar)} / 实 ${fmtKvar(p.reactivePowerKvar)}`,
-  arrayA: fmtPvArray(p.arrayA),
-  arrayB: fmtPvArray(p.arrayB)
-  }
-}))
+const pvRows = computed(() => [
+  ...(snap.value.pvUnits || []).map(p => {
+    const standby = p.standby === true
+      || (p.running === true
+        && Math.abs(Number(p.targetActivePowerKw) || 0) <= 0.01
+        && Math.abs(Number(p.activePowerKw) || 0) <= 0.01)
+    return {
+      pv: `PV ${p.pvNumber ?? p.pvIndex + 1}`,
+      status: `${standby ? '待机' : (p.running ? '运行' : '停机')} | 并网设备 ${p.gridConnectedDeviceCount ?? 0} 台`,
+      activePower: `设 ${fmtKw(p.targetActivePowerKw)} / 实 ${fmtKw(p.activePowerKw)}`,
+      reactivePower: `设 ${fmtKvar(p.targetReactivePowerKvar)} / 实 ${fmtKvar(p.reactivePowerKvar)}`,
+      arrayA: fmtPvArray(p.arrayA),
+      arrayB: fmtPvArray(p.arrayB)
+    }
+  }),
+  ...stsProtectedRows.value.pvRows
+])
 
 async function refreshSnap() {
   try {
@@ -1101,6 +1133,37 @@ useRealtime(RealtimeChannels.MainLine, {
 </script>
 
 <style scoped>
+.pending-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid #f3d19e;
+  border-radius: 6px;
+  background: #fdf6ec;
+  color: #b88230;
+  font-size: 13px;
+}
+.pending-banner-text {
+  line-height: 1.4;
+}
+.pending-banner-btn {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid #e6a23c;
+  border-radius: 4px;
+  background: #fff;
+  color: #b88230;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pending-banner-btn:hover {
+  background: #e6a23c;
+  color: #fff;
+}
+
 .card-hint { font-size: 12px; color: #909399; font-weight: normal; margin-left: 12px; }
 
 .section-title {
