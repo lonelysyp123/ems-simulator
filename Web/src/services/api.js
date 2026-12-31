@@ -49,6 +49,9 @@ export async function postStsOpen(id) {
 export async function postStsReset(id) {
   return (await api.post(`/sts/${encodeURIComponent(id)}/reset`)).data
 }
+export async function postStsLoadPower(branchId, assetId, body) {
+  return (await api.post(`/sts/${encodeURIComponent(branchId)}/loads/${encodeURIComponent(assetId)}/power`, body)).data
+}
 export async function postStsStorageStart(branchId, assetId) {
   return (await api.post(`/sts/${encodeURIComponent(branchId)}/storages/${encodeURIComponent(assetId)}/start`)).data
 }

@@ -181,6 +181,7 @@
         @sts-transfer="onStsTransfer"
         @sts-open="onStsOpen"
         @sts-reset="onStsReset"
+        @sts-load-set-power="onStsLoadSetPower"
         @diesel-start="onDieselStart"
         @diesel-stop="onDieselStop"
         @diesel-reset="onDieselReset"
@@ -320,7 +321,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   getMainLine, postMainBreaker, postUnitBreaker, postCommand,
-  postStsTransfer, postStsOpen, postStsReset,
+  postStsTransfer, postStsOpen, postStsReset, postStsLoadPower,
   postStsStorageStart, postStsStorageStop, postStsStoragePower, postStsStorageReactive, postStsStorageSoc,
   postStsPvStart, postStsPvStop, postStsPvPower, postStsPvReactive, postStsPvMaxDischarge, postStsPvClimate,
   postDieselStart, postDieselStop, postDieselReset
@@ -693,6 +694,19 @@ function onStsReset(payload = {}) {
     return
   }
   runSimpleCommand(() => postStsReset(branchId))
+}
+
+function onStsLoadSetPower(payload = {}) {
+  const branchId = String(payload.branchId || '').trim()
+  const assetId = String(payload.assetId || '').trim()
+  if (!branchId || !assetId) {
+    ElMessage.warning('该受保护负载尚未关联运行时数据')
+    return
+  }
+  const body = {}
+  if (payload.activePowerKw != null) body.activePowerKw = Number(payload.activePowerKw)
+  if (payload.reactivePowerKvar != null) body.reactivePowerKvar = Number(payload.reactivePowerKvar)
+  runSimpleCommand(() => postStsLoadPower(branchId, assetId, body))
 }
 
 function onDieselStart() { runSimpleCommand(postDieselStart) }

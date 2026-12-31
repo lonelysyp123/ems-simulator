@@ -205,13 +205,24 @@
 
             <g v-for="(load, li) in layout.loads" :key="`load-${load.id}`">
               <LoadSymbol :x="load.x" :y="load.busY + load.stub" />
-              <text :x="load.x + 16" :y="load.busY + load.stub + 12" class="label-text">{{ load.label }}</text>
-              <text :x="load.x + 16" :y="load.busY + load.stub + 28" class="value-text">
-                P {{ fmtKw(loadActivePower(load, li)) }}
-              </text>
-              <text :x="load.x + 16" :y="load.busY + load.stub + 42" class="value-text">
-                Q {{ fmtKvar(loadReactivePower(load, li)) }}
-              </text>
+              <template v-if="protectedLoadEntryOf(load)">
+                <ProtectedLoadCard
+                  :load="load"
+                  :entry="protectedLoadEntryOf(load)"
+                  :x="load.x"
+                  :y="load.busY + load.stub + 54"
+                  @sts-load-set-power="p => $emit('sts-load-set-power', p)"
+                />
+              </template>
+              <template v-else>
+                <text :x="load.x + 16" :y="load.busY + load.stub + 12" class="label-text">{{ load.label }}</text>
+                <text :x="load.x + 16" :y="load.busY + load.stub + 28" class="value-text">
+                  P {{ fmtKw(loadActivePower(load, li)) }}
+                </text>
+                <text :x="load.x + 16" :y="load.busY + load.stub + 42" class="value-text">
+                  Q {{ fmtKvar(loadReactivePower(load, li)) }}
+                </text>
+              </template>
             </g>
 
             <g v-for="u in layout.unknowns" :key="`unk-${u.id}`">
@@ -456,6 +467,7 @@ defineEmits([
   'sts-transfer',
   'sts-open',
   'sts-reset',
+  'sts-load-set-power',
   'diesel-start',
   'diesel-stop',
   'diesel-reset'
@@ -591,13 +603,17 @@ function dgAlarmCompact(bits) {
   if (!value) return ''
   return DG_ALARM_LABELS.filter(([bit]) => value & bit).map(([, label]) => label).join('、')
 }
-/** STS 受保护输出网络下的储能与光伏资产实时索引（按组态节点 Id 匹配）。 */
+/** STS 受保护输出网络下的负载、储能与光伏资产实时索引（按组态节点 Id 匹配）。 */
 const protectedAssetsMap = computed(() => {
+  const loads = new Map()
   const storages = new Map()
   const pvs = new Map()
   for (const b of props.snap?.stsBranches || []) {
     const net = b?.snapshot?.protectedOutput
     if (!net) continue
+    for (const l of net.loads || []) {
+      if (l?.id) loads.set(l.id, { branchId: b.branchId, load: l })
+    }
     for (const s of net.storages || []) {
       if (s?.id) storages.set(s.id, { branchId: b.branchId, storage: s, net })
     }
@@ -605,8 +621,12 @@ const protectedAssetsMap = computed(() => {
       if (p?.id) pvs.set(p.id, { branchId: b.branchId, pv: p, net })
     }
   }
-  return { storages, pvs }
+  return { loads, storages, pvs }
 })
+function protectedLoadEntryOf(load) {
+  if (!load?.id) return null
+  return protectedAssetsMap.value.loads.get(load.id) || null
+}
 function protectedPvEntryOf(u, card) {
   const map = protectedAssetsMap.value.pvs
   if (!map.size) return null
@@ -1450,6 +1470,66 @@ const BmsCard = defineComponent({
   }
 })
 
+/** STS 受保护负载实时调功卡片：对齐 .svg-device-box 规范，支持实时设定消耗 P（≥0）/ Q。 */
+const ProtectedLoadCard = defineComponent({
+  props: { load: Object, entry: Object, x: Number, y: Number },
+  emits: ['sts-load-set-power'],
+  setup(p, { emit }) {
+    return () => {
+      const ld = p.entry?.load || {}
+      const branchId = p.entry?.branchId || ''
+      const assetId = ld.id || p.load?.id || ''
+      const draftHost = { side: `stsload-${assetId}` }
+      const halfW = BOX_W / 2
+      return h('g', { transform: `translate(${p.x}, 0)` }, [
+        h('foreignObject', { x: -halfW, y: p.y, width: BOX_W, height: 102 }, [
+          h('div', { xmlns: 'http://www.w3.org/1999/xhtml', class: 'svg-device-box load-box' }, [
+            h('div', { class: 'box-title', title: p.load?.label || ld.name || '受保护负载' },
+              p.load?.label || ld.name || '受保护负载'),
+            h('div', { class: 'box-line' }, `P:${fmtKw(ld.activePowerKw)} · Q:${fmtKvar(ld.reactivePowerKvar)}`),
+            h('div', { class: 'box-controls' }, [
+              h('div', { class: 'power-row' }, [
+                h('label', { class: 'power-label' }, 'P(kW)'),
+                h('input', {
+                  type: 'text', inputMode: 'decimal', class: 'power-input',
+                  value: getDraft(draftHost, 'p', ld.activePowerKw ?? 0),
+                  onInput: (e) => setDraft(draftHost, 'p', e.target.value)
+                }),
+                h('button', {
+                  type: 'button', class: 'act-btn act-set',
+                  onClick: (e) => {
+                    e.stopPropagation()
+                    const kw = Number(getDraft(draftHost, 'p', ld.activePowerKw))
+                    if (!Number.isFinite(kw) || kw < 0) return
+                    emit('sts-load-set-power', { branchId, assetId, activePowerKw: kw })
+                  }
+                }, '设定')
+              ]),
+              h('div', { class: 'power-row' }, [
+                h('label', { class: 'power-label' }, 'Q(kvar)'),
+                h('input', {
+                  type: 'text', inputMode: 'decimal', class: 'power-input',
+                  value: getDraft(draftHost, 'q', ld.reactivePowerKvar ?? 0),
+                  onInput: (e) => setDraft(draftHost, 'q', e.target.value)
+                }),
+                h('button', {
+                  type: 'button', class: 'act-btn act-set',
+                  onClick: (e) => {
+                    e.stopPropagation()
+                    const kvar = Number(getDraft(draftHost, 'q', ld.reactivePowerKvar))
+                    if (!Number.isFinite(kvar)) return
+                    emit('sts-load-set-power', { branchId, assetId, reactivePowerKvar: kvar })
+                  }
+                }, '设定')
+              ])
+            ])
+          ])
+        ])
+      ])
+    }
+  }
+})
+
 /** STS 主接线卡片：对齐全站设备卡规范（标题+状态徽标 / 分层数据行 / 贴底 .box-controls）。 */
 const StsCard = defineComponent({
   props: { card: Object, live: Object, x: Number, y: Number, w: Number, h: Number },
@@ -1754,6 +1834,10 @@ const DieselCard = defineComponent({
   background: #fff5f2; border: 1px solid #b03a2e; color: #303133;
 }
 .svg-device-box.diesel-box .box-title { color: #8c3a2e; }
+.svg-device-box.load-box {
+  background: #fef6f6; border: 1px solid #c0392b; color: #303133;
+}
+.svg-device-box.load-box .box-title { color: #922b21; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .svg-device-box .box-title-flex {
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
 }

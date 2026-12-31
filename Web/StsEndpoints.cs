@@ -42,6 +42,12 @@ namespace EssSimulator.Web
             public double PowerKw { get; set; }
         }
 
+        public sealed class StsLoadPowerRequest
+        {
+            public double? ActivePowerKw { get; set; }
+            public double? ReactivePowerKvar { get; set; }
+        }
+
         public sealed class StsClimateRequest
         {
             public double? TemperatureC { get; set; }
@@ -118,6 +124,16 @@ namespace EssSimulator.Web
                     : ToResult(
                         DeviceControlFacade.TrySetStsAutoRetransfer(id, req.Enabled, out var message),
                         message));
+
+            // 受保护输出网络下的负载实时调功
+            g.MapPost("/{id}/loads/{assetId}/power", (string id, string assetId, StsLoadPowerRequest? req) =>
+                req == null
+                    ? Results.Ok(CommandResult.Fail("请求体为空"))
+                    : WithProtectedNetwork(id, net =>
+                    {
+                        bool ok = net.TrySetLoadPower(assetId, req.ActivePowerKw, req.ReactivePowerKvar, out var msg);
+                        return (ok, msg);
+                    }));
 
             // 受保护输出网络下的储能控制
             g.MapPost("/{id}/storages/{assetId}/start", (string id, string assetId) =>

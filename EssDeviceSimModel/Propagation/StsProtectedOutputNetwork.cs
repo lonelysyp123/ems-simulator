@@ -53,6 +53,14 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public StsOutputPvArraySnapshot? ArrayA { get; init; }
     }
 
+    public sealed class StsOutputLoadSnapshot
+    {
+        public string Id { get; init; } = "";
+        public string Name { get; init; } = "";
+        public double ActivePowerKw { get; init; }
+        public double ReactivePowerKvar { get; init; }
+    }
+
     public sealed class StsOutputTransformerSnapshot
     {
         public string Id { get; init; } = "";
@@ -104,6 +112,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         public double TotalStorageEnergyKwh { get; init; }
         public double TotalStorageRatedEnergyKwh { get; init; }
         public double WeightedSoc { get; init; }
+        public IReadOnlyList<StsOutputLoadSnapshot> Loads { get; init; } = Array.Empty<StsOutputLoadSnapshot>();
         public IReadOnlyList<StsOutputStorageSnapshot> Storages { get; init; } = Array.Empty<StsOutputStorageSnapshot>();
         public IReadOnlyList<StsOutputPvSnapshot> PvUnits { get; init; } = Array.Empty<StsOutputPvSnapshot>();
         public IReadOnlyList<StsOutputTransformerSnapshot> Transformers { get; init; } = Array.Empty<StsOutputTransformerSnapshot>();
@@ -336,23 +345,66 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
             }
         }
 
+        public bool TrySetLoadPower(string loadId, double? activePowerKw, double? reactivePowerKvar, out string message)
+        {
+            lock (_controlLock)
+            {
+                var load = _loads.FirstOrDefault(l => string.Equals(l.Id, loadId, StringComparison.Ordinal));
+                if (load == null) { message = $"未找到受保护负载 {loadId}"; return false; }
+                if (activePowerKw.HasValue)
+                {
+                    if (!double.IsFinite(activePowerKw.Value) || activePowerKw.Value < 0)
+                    {
+                        message = "受保护负载有功消耗须为非负数（kW ≥ 0）";
+                        return false;
+                    }
+                    load.ActivePowerKw = activePowerKw.Value;
+                }
+                if (reactivePowerKvar.HasValue)
+                {
+                    if (!double.IsFinite(reactivePowerKvar.Value))
+                    {
+                        message = "受保护负载无功设定值无效";
+                        return false;
+                    }
+                    load.ReactivePowerKvar = reactivePowerKvar.Value;
+                }
+                RefreshSnapshotAfterControl();
+                message = $"受保护负载 {load.Name} 已更新：P={load.ActivePowerKw:0.#} kW / Q={load.ReactivePowerKvar:0.#} kvar";
+                return true;
+            }
+        }
+
         /// <summary>控制命令写入后立即同步刷新 LastSnapshot，确保前端紧跟的 GET /api/mainline 一次即看到最新状态。</summary>
         private void RefreshSnapshotAfterControl()
         {
             var prev = LastSnapshot;
+            var loadSnaps = BuildLoadSnapshots();
             var storageSnaps = _storages.Select(s => s.BuildSnapshot(prev.OutputBusEnergized && prev.LocalGridFormingActive)).ToList();
             var pvSnaps = _pvEntries.Select(p => p.BuildSnapshot()).ToList();
             double rated = _storages.Sum(s => s.Config.RatedEnergyKwh);
             double totalEnergy = _storages.Sum(s => s.EnergyKwh);
             LastSnapshot = prev with
             {
+                LoadActivePowerKw = SumLoadActive(),
+                LoadReactivePowerKvar = SumLoadReactive(),
                 TotalStorageEnergyKwh = totalEnergy,
                 TotalStorageRatedEnergyKwh = rated,
                 WeightedSoc = rated > 1e-9 ? totalEnergy / rated : 0,
+                Loads = loadSnaps,
                 Storages = storageSnaps,
                 PvUnits = pvSnaps
             };
         }
+
+        private List<StsOutputLoadSnapshot> BuildLoadSnapshots() =>
+            _loads.Select(l => new StsOutputLoadSnapshot
+            {
+                Id = l.Id,
+                Name = l.Name,
+                ActivePowerKw = Math.Max(0, l.ActivePowerKw),
+                ReactivePowerKvar = l.ReactivePowerKvar
+            }).ToList();
 
         /// <summary>
         /// 只预测“若现在把受保护输出接到一个同档外部电源”时的净有功/无功需求（含本地 PV 与储能计划），
@@ -360,33 +412,39 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         /// </summary>
         public StsProtectedOutputSnapshot PredictGridExchange()
         {
-            return CommitGridConnected(
-                StsSourceId.A,
-                _profile.NominalLineVoltageV,
-                _profile.NominalFrequencyHz,
-                TimeSpan.Zero,
-                commit: false);
+            lock (_controlLock)
+            {
+                return CommitGridConnected(
+                    StsSourceId.A,
+                    _profile.NominalLineVoltageV,
+                    _profile.NominalFrequencyHz,
+                    TimeSpan.Zero,
+                    commit: false);
+            }
         }
 
         /// <summary>用本周期受保护母线状态推进各光伏单元，得到其交流侧可用功率。</summary>
         internal void PreparePhotovoltaics(
             DateTime simTime, TimeSpan elapsed, bool busEnergized, double voltageV, double frequencyHz)
         {
-            if (!busEnergized || voltageV <= 1 || frequencyHz <= 1)
+            lock (_controlLock)
             {
-                foreach (var pv in _pvDevices)
+                if (!busEnergized || voltageV <= 1 || frequencyHz <= 1)
                 {
-                    pv.UpdateGridState(0, 0, false);
-                    pv.Update(simTime, elapsed);
+                    foreach (var pv in _pvDevices)
+                    {
+                        pv.UpdateGridState(0, 0, false);
+                        pv.Update(simTime, elapsed);
+                    }
+                    return;
                 }
-                return;
-            }
-            UpdatePhotovoltaics(_rootBranch.PvDevices, simTime, elapsed, voltageV, frequencyHz);
-            foreach (var branch in _transformerBranches)
-            {
-                UpdatePhotovoltaics(
-                    branch.PvDevices, simTime, elapsed,
-                    branch.Config!.SecondaryVoltageV, frequencyHz);
+                UpdatePhotovoltaics(_rootBranch.PvDevices, simTime, elapsed, voltageV, frequencyHz);
+                foreach (var branch in _transformerBranches)
+                {
+                    UpdatePhotovoltaics(
+                        branch.PvDevices, simTime, elapsed,
+                        branch.Config!.SecondaryVoltageV, frequencyHz);
+                }
             }
         }
 
@@ -410,6 +468,13 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         /// </summary>
         internal StsProtectedOutputSnapshot CommitGridConnected(
             StsSourceId source, double voltageV, double frequencyHz, TimeSpan elapsed, bool commit = true)
+        {
+            lock (_controlLock)
+                return CommitGridConnectedCore(source, voltageV, frequencyHz, elapsed, commit);
+        }
+
+        private StsProtectedOutputSnapshot CommitGridConnectedCore(
+            StsSourceId source, double voltageV, double frequencyHz, TimeSpan elapsed, bool commit)
         {
             ClearStorageAllocations();
             string mode = source == StsSourceId.A ? "AConnected"
@@ -499,6 +564,12 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
         /// <summary>输出侧构网运行：本地储能建立额定 V/f，独立平衡 PV、负载和储能 SOC。</summary>
         internal StsProtectedOutputSnapshot CommitIsland(TimeSpan elapsed, bool allowGridForming = true)
         {
+            lock (_controlLock)
+                return CommitIslandCore(elapsed, allowGridForming);
+        }
+
+        private StsProtectedOutputSnapshot CommitIslandCore(TimeSpan elapsed, bool allowGridForming)
+        {
             ClearStorageAllocations();
             double loadP = SumLoadActive();
             double loadQ = SumLoadReactive();
@@ -582,13 +653,16 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
 
         internal StsProtectedOutputSnapshot CommitDeEnergized()
         {
-            ClearStorageAllocations();
-            ComputeBranchFlows(false, 0, out _, out _);
-            double pvAvailable = _pvDevices.Sum(p => Math.Max(0, p.HvActivePowerKw));
-            var result = BuildSnapshot("DeEnergized", false, false, 0, 0,
-                pvAvailable, 0, 0, 0, 0, 0, 0, 0, 0, SumLoadActive(), SumLoadReactive(), pvAvailable);
-            LastSnapshot = result;
-            return result;
+            lock (_controlLock)
+            {
+                ClearStorageAllocations();
+                ComputeBranchFlows(false, 0, out _, out _);
+                double pvAvailable = _pvDevices.Sum(p => Math.Max(0, p.HvActivePowerKw));
+                var result = BuildSnapshot("DeEnergized", false, false, 0, 0,
+                    pvAvailable, 0, 0, 0, 0, 0, 0, 0, 0, SumLoadActive(), SumLoadReactive(), pvAvailable);
+                LastSnapshot = result;
+                return result;
+            }
         }
 
         private double AllocateStorage(
@@ -848,6 +922,7 @@ namespace EssSimulator.EssDeviceSimModel.Propagation
                 TotalStorageEnergyKwh = totalEnergy,
                 TotalStorageRatedEnergyKwh = rated,
                 WeightedSoc = rated > 1e-9 ? totalEnergy / rated : 0,
+                Loads = BuildLoadSnapshots(),
                 Storages = storageSnaps,
                 PvUnits = pvSnaps,
                 Transformers = transformerSnaps

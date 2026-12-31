@@ -1968,8 +1968,8 @@ export function buildTopologyMainLineLayout(topology) {
   }
   for (const l of scene.loads) {
     maxX = Math.max(maxX, l.x + 80)
-    // 负荷符号本体高 52（箭头底部），从母线引下线端点开始绘制
-    maxY = Math.max(maxY, l.busY + (l.stub || 0) + 52 + 16)
+    // 负荷符号高 52，若受保护负载下方渲染调功卡片需额外预留高度，防止被 viewBox 裁切
+    maxY = Math.max(maxY, l.busY + (l.stub || 0) + 52 + 116)
   }
   for (const s of scene.svgs) {
     maxX = Math.max(maxX, s.x + (s.cardW || 0) / 2 + 16)
