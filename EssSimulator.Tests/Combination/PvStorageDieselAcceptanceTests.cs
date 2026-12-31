@@ -5,6 +5,7 @@ using EssSimulator.EssDeviceSimModel.Station;
 
 namespace EssSimulator.Tests.Combination;
 
+[Trait("Category", "Slow")]
 public class PvStorageDieselAcceptanceTests
 {
     private static SimulatorConfig CreatePvDieselConfig(double loadActiveKw = 1200, int pvStringCount = 12)

@@ -5,6 +5,7 @@ using EssSimulator.EssDeviceSimModel.Model;
 
 namespace EssSimulator.Tests.Devices;
 
+[Trait("Category", "Slow")]
 public class IslandJoinReactiveShareTests
 {
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(100);

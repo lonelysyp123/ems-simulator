@@ -6,6 +6,7 @@ using EssSimulator.EssDeviceSimModel.Propagation;
 
 namespace EssSimulator.Tests.Devices;
 
+[Trait("Category", "Slow")]
 public class PcsIdleTerminalVoltageTests
 {
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(200);
