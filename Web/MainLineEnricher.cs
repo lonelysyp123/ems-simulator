@@ -109,16 +109,17 @@ namespace EssSimulator.Web
 
                 // 优先使用「应用到仿真时」冻结的运行态拓扑快照，避免组态编辑保存草稿直接篡改正在运行的主接线图；
                 // 旧环境尚未生成快照时再回退读取命名工程 / 当前工程。
-                TopologyProject? project = store.LoadRuntimeTopology();
-                if (project != null
+                TopologyProject? runtimeProject = store.LoadRuntimeTopology();
+                if (runtimeProject != null
                     && !string.IsNullOrWhiteSpace(mode.ActiveProjectId)
-                    && !string.Equals(project.Id, mode.ActiveProjectId, StringComparison.OrdinalIgnoreCase))
+                    && !string.Equals(runtimeProject.Id, mode.ActiveProjectId, StringComparison.OrdinalIgnoreCase))
                 {
-                    project = null;
+                    runtimeProject = null;
                 }
-                if (project == null && !string.IsNullOrWhiteSpace(mode.ActiveProjectId))
-                    project = store.LoadNamedProject(mode.ActiveProjectId!);
-                project ??= store.LoadProject();
+                TopologyProject? draftProject = !string.IsNullOrWhiteSpace(mode.ActiveProjectId)
+                    ? store.LoadNamedProject(mode.ActiveProjectId!)
+                    : store.LoadProject();
+                TopologyProject? project = runtimeProject ?? draftProject ?? store.LoadProject();
                 if (project == null || project.Nodes.Count == 0) return;
 
                 vm.EngineeringMode = true;
@@ -126,6 +127,15 @@ namespace EssSimulator.Web
                 vm.TopologyTemplates = TopologyTemplates.All.ToList();
                 vm.ActiveProjectName = mode.ActiveProjectName ?? project.Name;
                 vm.HasTopologyLoad = project.Nodes.Any(n => n.TemplateId == "load");
+
+                if (runtimeProject != null && draftProject != null
+                    && string.Equals(runtimeProject.Id, draftProject.Id, StringComparison.OrdinalIgnoreCase)
+                    && draftProject.UpdatedAtUtc > runtimeProject.UpdatedAtUtc.AddMilliseconds(1))
+                {
+                    vm.TopologyHasPendingChanges = true;
+                    vm.TopologyDraftUpdatedAtUtc = draftProject.UpdatedAtUtc;
+                    vm.TopologyRuntimeUpdatedAtUtc = runtimeProject.UpdatedAtUtc;
+                }
 
                 // 工程模式且无负载节点：概览负载冻结为 0，前端置灰不可改
                 if (!vm.HasTopologyLoad)
@@ -540,6 +550,10 @@ namespace EssSimulator.Web
         public bool EngineeringMode { get; set; }
         /// <summary>工程模式组态中是否存在「负载」节点；无则概览负载置灰冻结。</summary>
         public bool HasTopologyLoad { get; set; }
+        /// <summary>激活工程的组态草稿是否比当前仿真运行态快照更新（保存后尚未应用并重启）。</summary>
+        public bool TopologyHasPendingChanges { get; set; }
+        public DateTime? TopologyDraftUpdatedAtUtc { get; set; }
+        public DateTime? TopologyRuntimeUpdatedAtUtc { get; set; }
         public string? ActiveProjectName { get; set; }
         public TopologyProject? Topology { get; set; }
         public List<TopologyTemplate>? TopologyTemplates { get; set; }
