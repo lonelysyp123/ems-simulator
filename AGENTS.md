@@ -50,7 +50,8 @@ develop --(merge --no-ff)--> master --(tag vX.Y.Z)--> GitHub Actions 出 Windows
 
 ```bash
 dotnet build EssSimulator.csproj                 # 编译
-dotnet test EssSimulator.Tests/EssSimulator.Tests.csproj   # 1300+ 用例
+dotnet test EssSimulator.Tests/EssSimulator.Tests.csproj --filter "Category!=Slow" # 快速回归（秒级，跳过多单元长时仿真）
+dotnet test EssSimulator.Tests/EssSimulator.Tests.csproj   # 1300+ 全量用例
 ./scripts/dev-up.sh                              # 开发态前后端
 ./scripts/publish-windows.sh                     # 出 Windows 包
 ```

@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 namespace EssSimulator.Tests.Devices;
 
 /// <summary>双单元黑启动：单元2 合闸后再开机，采集 Q/V/相位轨迹（不改产品逻辑）。</summary>
+[Trait("Category", "Slow")]
 public class DualUnitQvDroopTraceTests
 {
     private readonly ITestOutputHelper _out;

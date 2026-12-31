@@ -18,6 +18,7 @@ using PcsDeviceConfig = EssSimulator.Configuration.PcsDeviceConfig;
 
 namespace EssSimulator.Tests.SiteControl;
 
+[Trait("Category", "Slow")]
 public class SelBlackStartScenarioTests : SimulatorHostTestBase
 {
     [Fact]

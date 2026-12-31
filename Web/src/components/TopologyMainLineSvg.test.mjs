@@ -6,8 +6,10 @@ import { reactive } from 'vue'
 import { buildTopologyMainLineLayout } from './topology/topologyMainLineLayout.js'
 
 const source = readFileSync(new URL('./TopologyMainLineSvg.vue', import.meta.url), 'utf8')
+const pvCardsSource = readFileSync(new URL('./mainline/PvCards.js', import.meta.url), 'utf8')
+const storageCardsSource = readFileSync(new URL('./mainline/StorageCards.js', import.meta.url), 'utf8')
 const start = source.indexOf('const powerDrafts = reactive({})')
-const end = source.indexOf('const PvXfmrCard =', start)
+const end = source.indexOf('const { PvXfmrCard', start)
 assert.ok(start >= 0 && end > start)
 
 function createDrafts() {
@@ -68,9 +70,9 @@ describe('TopologyMainLineSvg input drafts', () => {
   it('shows photovoltaic pcs and array titles from the pcs chain', () => {
     assert.match(source, /\{\{ c\.title \}\}/)
     assert.match(source, /c\.tone === 'pvArray'/)
-    assert.match(source, /最大放电/)
-    assert.match(source, /panel\.open/)
-    const chain = source.slice(source.indexOf('const PvChainArrayCard'), source.indexOf('const PcsCard'))
+    assert.match(pvCardsSource, /最大放电/)
+    assert.match(pvCardsSource, /panel\.open/)
+    const chain = pvCardsSource.slice(pvCardsSource.indexOf('const PvChainArrayCard'))
     assert.match(chain, /环境℃/)
     assert.match(chain, /入射角°/)
     assert.match(chain, /pv-set-temp/)
@@ -82,12 +84,12 @@ describe('TopologyMainLineSvg input drafts', () => {
     const unloaded = source.indexOf('运行时未加载')
     assert.ok(arrayBranch >= 0 && unloaded > arrayBranch)
     assert.ok(pcsBranch >= 0 && unloaded > pcsBranch)
-    const pcsCard = source.slice(source.indexOf('const PvChainPcsCard'), source.indexOf('const PvChainArrayCard'))
+    const pcsCard = pvCardsSource.slice(pvCardsSource.indexOf('const PvChainPcsCard'), pvCardsSource.indexOf('const PvChainArrayCard'))
     assert.match(pcsCard, /P设:/)
     assert.match(pcsCard, /P实:/)
     assert.match(pcsCard, /可发:/)
     assert.equal(pcsCard.includes('disabled'), false)
-    assert.match(source, /黑启动|pcsBlackStart/)
+    assert.match(storageCardsSource, /黑启动|pcsBlackStart/)
     const nodes = [
       { id: 'grid', templateId: 'grid', label: '电网', x: 0, y: 0, parameters: { outputVoltage: 220000 } },
       { id: 'bus', templateId: 'ac_bus', label: '35kV', x: 0, y: 0, parameters: { nominalVoltage: 35000 } },
